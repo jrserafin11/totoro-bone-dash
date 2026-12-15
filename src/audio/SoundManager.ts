@@ -1,0 +1,328 @@
+import { STORAGE_KEYS } from '../game/config';
+
+export class SoundManager {
+  private ctx: AudioContext | null = null;
+  private muted: boolean;
+
+  constructor() {
+    this.muted = localStorage.getItem(STORAGE_KEYS.muted) === '1';
+  }
+
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    localStorage.setItem(STORAGE_KEYS.muted, muted ? '1' : '0');
+  }
+
+  public toggleMute(): boolean {
+    this.setMuted(!this.muted);
+    return this.muted;
+  }
+
+  public unlock(): void {
+    const ctx = this.ensureContext();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+  }
+
+  public playBoneStart(): void {
+    // Crunchy double snap + ascending cartoon chirp
+    this.playTone(320, 620, 0.14, 'triangle', 0.18);
+    this.playNoise(0.06, 1200, 0.16);
+    setTimeout(() => this.playTone(540, 880, 0.12, 'sine', 0.14), 70);
+  }
+
+  public playSpotted(): void {
+    // Classic Looney Tunes springy boing!
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.28);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.40);
+
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.44);
+  }
+
+  public playJump(): void {
+    // Slide-whistle up!
+    this.playTone(360, 1080, 0.18, 'sine', 0.16);
+  }
+
+  public playLand(): void {
+    this.playTone(170, 75, 0.08, 'triangle', 0.11);
+  }
+
+  public playSlide(): void {
+    this.playNoise(0.16, 950, 0.12);
+    this.playTone(460, 180, 0.16, 'sine', 0.10);
+  }
+
+  public playLaneSwitch(): void {
+    this.playTone(320, 460, 0.06, 'sine', 0.08);
+  }
+
+  public playTurn(): void {
+    this.playTone(380, 740, 0.12, 'triangle', 0.14);
+    this.playNoise(0.08, 1600, 0.08);
+  }
+
+  public playCollectBone(streak = 0): void {
+    const pitch = Math.min(1150, 620 + (streak % 6) * 65);
+    this.playTone(pitch, pitch * 1.28, 0.09, 'sine', 0.14);
+  }
+
+  public playCollectChicken(): void {
+    this.playTone(523, 659, 0.09, 'triangle', 0.16);
+    setTimeout(() => this.playTone(659, 880, 0.14, 'triangle', 0.16), 75);
+    setTimeout(() => this.playTone(880, 1046, 0.18, 'sine', 0.14), 150);
+  }
+
+  public playCollectSalmon(): void {
+    const notes = [587, 740, 880, 1175];
+    notes.forEach((freq, idx) => {
+      setTimeout(() => this.playTone(freq, freq * 1.06, 0.13, 'triangle', 0.15), idx * 55);
+    });
+  }
+
+  public playStumble(): void {
+    // Cartoon bonk + dizzy descending warble
+    this.playTone(230, 82, 0.18, 'sawtooth', 0.22);
+    this.playNoise(0.10, 650, 0.18);
+    setTimeout(() => this.playTone(620, 390, 0.22, 'sine', 0.10), 90);
+  }
+
+  public playHydrantSplash(): void {
+    this.playNoise(0.32, 1800, 0.18);
+    this.playTone(280, 120, 0.22, 'triangle', 0.16);
+  }
+
+  public playRcCarIncoming(): void {
+    // Playful electric toy-motor whirr + double cartoon mini-horn chirp
+    this.playTone(260, 540, 0.34, 'triangle', 0.14);
+    setTimeout(() => this.playTone(920, 1040, 0.08, 'sine', 0.14), 80);
+    setTimeout(() => this.playTone(920, 1040, 0.10, 'sine', 0.15), 200);
+  }
+
+  public playRcBump(): void {
+    this.playTone(680, 420, 0.14, 'square', 0.14);
+    this.playStumble();
+  }
+
+  public playCapture(): void {
+    // Classic descending cartoon slide whistle + net thump
+    this.playTone(980, 190, 0.56, 'sine', 0.18);
+    setTimeout(() => {
+      this.playTone(160, 62, 0.18, 'square', 0.16);
+      this.playNoise(0.14, 700, 0.18);
+    }, 340);
+  }
+
+  public playFootstep(): void {
+    this.playTone(190 + Math.random() * 45, 110, 0.03, 'triangle', 0.045);
+  }
+
+  public playAnvilWhistle(): void {
+    // Classic Looney Tunes descending falling whistle with light vibrato
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dur = 1.05;
+    const osc = ctx.createOscillator();
+    const harm = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const gain = ctx.createGain();
+    const harmGain = ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1750, now);
+    osc.frequency.exponentialRampToValueAtTime(260, now + dur);
+
+    harm.type = 'triangle';
+    harm.frequency.setValueAtTime(875, now);
+    harm.frequency.exponentialRampToValueAtTime(130, now + dur);
+
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(14, now);
+    lfoGain.gain.setValueAtTime(28, now);
+    lfo.connect(lfoGain).connect(osc.frequency);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.002, now + dur);
+
+    harmGain.gain.setValueAtTime(0.04, now);
+    harmGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc.connect(gain).connect(ctx.destination);
+    harm.connect(harmGain).connect(ctx.destination);
+
+    lfo.start(now);
+    osc.start(now);
+    harm.start(now);
+    lfo.stop(now + dur + 0.02);
+    osc.stop(now + dur + 0.02);
+    harm.stop(now + dur + 0.02);
+  }
+
+  public playAnvilSlam(): void {
+    // Heavy metallic cartoon CLANG + ground thud
+    this.playTone(150, 48, 0.22, 'triangle', 0.24);
+    this.playNoise(0.16, 650, 0.22);
+    this.playTone(880, 860, 0.34, 'sine', 0.11);
+    this.playTone(1318, 1290, 0.28, 'triangle', 0.08);
+    this.playTone(1975, 1930, 0.22, 'sine', 0.06);
+  }
+
+  public playMissionComplete(): void {
+    const notes = [523, 659, 784, 1046];
+    notes.forEach((freq, idx) => {
+      setTimeout(() => this.playTone(freq, freq * 1.04, 0.14, 'triangle', 0.15), idx * 65);
+    });
+  }
+
+  public playStampEarned(): void {
+    // Crisp rubber-stamp thump + sparkling chime
+    this.playTone(170, 65, 0.11, 'square', 0.15);
+    this.playNoise(0.07, 500, 0.14);
+    setTimeout(() => this.playTone(784, 820, 0.15, 'triangle', 0.14), 90);
+    setTimeout(() => this.playTone(1175, 1220, 0.22, 'sine', 0.15), 165);
+  }
+
+  public playSprinklerWarn(): void {
+    // Crisp high-pressure hiss warning
+    this.playNoise(0.18, 2400, 0.11);
+    this.playTone(540, 820, 0.14, 'sine', 0.08);
+  }
+
+  public playSprinklerSpray(): void {
+    // Bubbly cartoon lawn sprinkler splash
+    this.playNoise(0.32, 1650, 0.14);
+    this.playTone(320, 580, 0.16, 'triangle', 0.09);
+  }
+
+  public playIceCreamJingle(): void {
+    // Cheerful 5-note cartoon ice cream truck chime: E5-G5-C6-B5-G5
+    const notes = [659, 784, 1046, 988, 784];
+    notes.forEach((freq, idx) => {
+      setTimeout(() => this.playTone(freq, freq * 1.01, 0.14, 'triangle', 0.13), idx * 90);
+    });
+  }
+
+  public playPowerReady(): void {
+    const notes = [587, 880, 1175];
+    notes.forEach((freq, idx) => {
+      setTimeout(() => this.playTone(freq, freq * 1.03, 0.14, 'sine', 0.14), idx * 55);
+    });
+  }
+
+  public playPowerActivate(power: 'magnet' | 'zoomies'): void {
+    if (power === 'magnet') {
+      this.playTone(220, 660, 0.28, 'triangle', 0.16);
+      setTimeout(() => this.playTone(440, 880, 0.22, 'sine', 0.15), 90);
+    } else {
+      // Rising Looney turbo zoomies swoosh + bright power chord
+      this.playTone(280, 1480, 0.36, 'sawtooth', 0.12);
+      this.playNoise(0.26, 1500, 0.13);
+      setTimeout(() => this.playTone(784, 1568, 0.24, 'triangle', 0.15), 120);
+    }
+  }
+
+  public playSmashObstacle(): void {
+    // Punchy Looney Tunes obstacle bash
+    this.playTone(320, 120, 0.14, 'square', 0.16);
+    this.playNoise(0.12, 900, 0.16);
+    setTimeout(() => this.playTone(620, 960, 0.10, 'triangle', 0.12), 40);
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (this.ctx) return this.ctx;
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return null;
+    try {
+      this.ctx = new Ctor();
+    } catch {
+      this.ctx = null;
+    }
+    return this.ctx;
+  }
+
+  private getReadyContext(): AudioContext | null {
+    if (this.muted) return null;
+    const ctx = this.ensureContext();
+    if (!ctx) return null;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+    return ctx;
+  }
+
+  private playTone(
+    startFreq: number,
+    endFreq: number,
+    duration: number,
+    type: OscillatorType,
+    volume: number
+  ): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(30, startFreq), now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), now + duration);
+
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  private playNoise(duration: number, filterFreq: number, volume: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = filterFreq;
+    filter.Q.value = 1.1;
+
+    const gain = ctx.createGain();
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.start(now);
+  }
+}

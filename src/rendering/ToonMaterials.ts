@@ -1,0 +1,1117 @@
+import * as THREE from 'three';
+import type { BiomeId } from '../game/types';
+
+let cachedGradientMap: THREE.DataTexture | null = null;
+let textureMaxAnisotropy = 4;
+const managedTextures = new Set<THREE.Texture>();
+
+export function setTextureMaxAnisotropy(anisotropy: number): void {
+  textureMaxAnisotropy = Math.max(1, anisotropy);
+  for (const tex of managedTextures) {
+    tex.anisotropy = textureMaxAnisotropy;
+    tex.needsUpdate = true;
+  }
+}
+
+function registerCrispTexture(tex: THREE.CanvasTexture): THREE.CanvasTexture {
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = textureMaxAnisotropy;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  managedTextures.add(tex);
+  return tex;
+}
+
+export function getToonGradientMap(): THREE.DataTexture {
+  if (cachedGradientMap) return cachedGradientMap;
+  const data = new Uint8Array([
+    88, 88, 88, 255,
+    152, 152, 152, 255,
+    218, 218, 218, 255,
+    255, 255, 255, 255,
+  ]);
+  const tex = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  cachedGradientMap = tex;
+  return tex;
+}
+
+export const OUTLINE_MATERIAL = new THREE.MeshBasicMaterial({
+  color: 0x161221,
+  side: THREE.BackSide,
+});
+
+export interface ToonMaterialOptions {
+  emissive?: number;
+  emissiveIntensity?: number;
+  transparent?: boolean;
+  opacity?: number;
+  side?: THREE.Side;
+  map?: THREE.Texture;
+}
+
+const toonCache = new Map<string, THREE.MeshToonMaterial>();
+
+export function getToonMaterial(
+  color: number,
+  options: ToonMaterialOptions = {}
+): THREE.MeshToonMaterial {
+  const key = [
+    color,
+    options.emissive ?? 0,
+    options.emissiveIntensity ?? 0,
+    options.transparent ? 1 : 0,
+    options.opacity ?? 1,
+    options.side ?? THREE.FrontSide,
+    options.map ? options.map.uuid : 'none',
+  ].join(':');
+
+  const existing = toonCache.get(key);
+  if (existing) return existing;
+
+  const mat = new THREE.MeshToonMaterial({
+    color,
+    gradientMap: getToonGradientMap(),
+    emissive: options.emissive !== undefined ? new THREE.Color(options.emissive) : new THREE.Color(0x000000),
+    emissiveIntensity: options.emissiveIntensity ?? 0,
+    transparent: options.transparent ?? false,
+    opacity: options.opacity ?? 1,
+    side: options.side ?? THREE.FrontSide,
+    map: options.map ?? null,
+  });
+
+  toonCache.set(key, mat);
+  return mat;
+}
+
+export function addCartoonOutline(
+  mesh: THREE.Mesh,
+  scale: number | [number, number, number] = 1.06
+): THREE.Mesh {
+  const outline = new THREE.Mesh(mesh.geometry, OUTLINE_MATERIAL);
+  if (Array.isArray(scale)) {
+    outline.scale.set(scale[0], scale[1], scale[2]);
+  } else {
+    outline.scale.setScalar(scale);
+  }
+  outline.castShadow = false;
+  outline.receiveShadow = false;
+  outline.userData.isOutline = true;
+  mesh.add(outline);
+  return outline;
+}
+
+function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Could not acquire 2D canvas context');
+  }
+  return [canvas, ctx];
+}
+
+let boardwalkTex: THREE.CanvasTexture | null = null;
+export function createBoardwalkTexture(): THREE.CanvasTexture {
+  if (boardwalkTex) return boardwalkTex;
+  const [canvas, ctx] = makeCanvas(1024, 1024);
+
+  // Rich sunlit honey wood planks
+  ctx.fillStyle = '#e5a451';
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  const plankHeight = 128;
+  const colors = ['#ebad5b', '#df9b45', '#f1b86c', '#d9933c'];
+
+  for (let row = 0; row < 8; row++) {
+    const y = row * plankHeight;
+    ctx.fillStyle = colors[row % colors.length];
+    ctx.fillRect(0, y, 1024, plankHeight);
+
+    // Crisp cartoon wood grain streaks
+    ctx.strokeStyle = 'rgba(116, 62, 18, 0.25)';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(64, y + 36);
+    ctx.bezierCurveTo(280, y + 22, 460, y + 52, 740, y + 32);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(190, y + 88);
+    ctx.bezierCurveTo(420, y + 70, 680, y + 102, 940, y + 84);
+    ctx.stroke();
+
+    // Top warm plank bevel highlight
+    ctx.fillStyle = 'rgba(255, 246, 214, 0.40)';
+    ctx.fillRect(0, y, 1024, 8);
+
+    // Crisp dark ink plank seam
+    ctx.fillStyle = '#3a2010';
+    ctx.fillRect(0, y + plankHeight - 8, 1024, 8);
+
+    // Staggered vertical plank divider + crisp nail heads
+    const splitX = row % 2 === 0 ? 340 : 680;
+    ctx.fillStyle = '#3a2010';
+    ctx.fillRect(splitX, y, 7, plankHeight);
+
+    const drawNail = (nx: number, ny: number) => {
+      ctx.fillStyle = '#24150d';
+      ctx.beginPath();
+      ctx.arc(nx, ny, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 244, 210, 0.35)';
+      ctx.beginPath();
+      ctx.arc(nx - 2, ny - 2, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawNail(58, y + 32);
+    drawNail(58, y + 92);
+    drawNail(966, y + 32);
+    drawNail(966, y + 92);
+    drawNail(splitX - 24, y + 32);
+    drawNail(splitX + 30, y + 92);
+  }
+
+  // Side boardwalk curb trim + ink line
+  ctx.fillStyle = '#8e4e1c';
+  ctx.fillRect(0, 0, 38, 1024);
+  ctx.fillRect(986, 0, 38, 1024);
+  ctx.fillStyle = '#1d1424';
+  ctx.fillRect(38, 0, 8, 1024);
+  ctx.fillRect(978, 0, 8, 1024);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  boardwalkTex = tex;
+  return tex;
+}
+
+let grassTex: THREE.CanvasTexture | null = null;
+export function createGrassTexture(): THREE.CanvasTexture {
+  if (grassTex) return grassTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  ctx.fillStyle = '#53c743';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Mowed cartoon lawn stripes
+  ctx.fillStyle = '#47b438';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.fillRect(0, 256, 512, 128);
+
+  // Crisp grass tuft accents
+  ctx.fillStyle = '#7de66a';
+  for (let i = 0; i < 32; i++) {
+    const gx = (i * 113 + 29) % 480;
+    const gy = (i * 157 + 17) % 480;
+    ctx.fillRect(gx, gy, 14, 6);
+    ctx.fillRect(gx + 5, gy - 7, 6, 10);
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  grassTex = tex;
+  return tex;
+}
+
+let crosswalkTex: THREE.CanvasTexture | null = null;
+export function createCrosswalkTexture(): THREE.CanvasTexture {
+  if (crosswalkTex) return crosswalkTex;
+  const [canvas, ctx] = makeCanvas(512, 256);
+
+  ctx.fillStyle = '#ffd43b';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Bold diagonal cartoon warning stripes
+  ctx.fillStyle = '#1e1b2e';
+  for (let x = -256; x < 768; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 32, 0);
+    ctx.lineTo(x - 64, 256);
+    ctx.lineTo(x - 96, 256);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Thick comic outline frame
+  ctx.strokeStyle = '#1e1b2e';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, 498, 242);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  crosswalkTex = tex;
+  return tex;
+}
+
+let paintedTunnelTex: THREE.CanvasTexture | null = null;
+export function createPaintedTunnelTexture(): THREE.CanvasTexture {
+  if (paintedTunnelTex) return paintedTunnelTex;
+  const [canvas, ctx] = makeCanvas(512, 320);
+
+  // Red brick wall background
+  ctx.fillStyle = '#d9483b';
+  ctx.fillRect(0, 0, 512, 320);
+
+  const bh = 32;
+  const bw = 64;
+  for (let row = 0; row < 10; row++) {
+    const y = row * bh;
+    const offset = row % 2 === 0 ? 0 : bw / 2;
+    for (let col = -1; col < 9; col++) {
+      const x = col * bw + offset;
+      ctx.fillStyle = (row + col) % 3 === 0 ? '#c83e31' : (row + col) % 2 === 0 ? '#e35648' : '#d44638';
+      ctx.fillRect(x + 3, y + 3, bw - 6, bh - 6);
+    }
+  }
+
+  // Mortar lines
+  ctx.strokeStyle = '#f3d8c7';
+  ctx.lineWidth = 3;
+  for (let row = 0; row <= 10; row++) {
+    ctx.beginPath();
+    ctx.moveTo(0, row * bh);
+    ctx.lineTo(512, row * bh);
+    ctx.stroke();
+  }
+
+  // Classic Looney Tunes painted fake tunnel arch!
+  const cx = 256;
+  const archTop = 76;
+  const archW = 196;
+
+  // White/stone painted arch border
+  ctx.fillStyle = '#252136';
+  ctx.beginPath();
+  ctx.arc(cx, archTop + archW / 2, archW / 2 + 18, Math.PI, 0);
+  ctx.lineTo(cx + archW / 2 + 18, 320);
+  ctx.lineTo(cx - archW / 2 - 18, 320);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#736d86';
+  ctx.beginPath();
+  ctx.arc(cx, archTop + archW / 2, archW / 2 + 10, Math.PI, 0);
+  ctx.lineTo(cx + archW / 2 + 10, 320);
+  ctx.lineTo(cx - archW / 2 - 10, 320);
+  ctx.closePath();
+  ctx.fill();
+
+  // Pitch-black painted tunnel void
+  ctx.fillStyle = '#120f1c';
+  ctx.beginPath();
+  ctx.arc(cx, archTop + archW / 2, archW / 2, Math.PI, 0);
+  ctx.lineTo(cx + archW / 2, 320);
+  ctx.lineTo(cx - archW / 2, 320);
+  ctx.closePath();
+  ctx.fill();
+
+  // Fake painted vanishing-point road & horizon dot inside the tunnel
+  ctx.fillStyle = '#504b63';
+  ctx.beginPath();
+  ctx.moveTo(cx - 72, 320);
+  ctx.lineTo(cx - 10, 210);
+  ctx.lineTo(cx + 10, 210);
+  ctx.lineTo(cx + 72, 320);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = '#ffd43b';
+  ctx.lineWidth = 4;
+  ctx.setLineDash([12, 10]);
+  ctx.beginPath();
+  ctx.moveTo(cx, 315);
+  ctx.lineTo(cx, 214);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Wall ink border
+  ctx.strokeStyle = '#1a1626';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 502, 310);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  paintedTunnelTex = tex;
+  return tex;
+}
+
+let acmeCrateTex: THREE.CanvasTexture | null = null;
+export function createAcmeCrateTexture(): THREE.CanvasTexture {
+  if (acmeCrateTex) return acmeCrateTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  // Warm timber base
+  ctx.fillStyle = '#d99342';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Plank horizontal lines
+  ctx.fillStyle = '#b46f27';
+  for (let y = 84; y < 512; y += 88) {
+    ctx.fillRect(40, y, 432, 8);
+  }
+
+  // Diagonal cross brace
+  ctx.strokeStyle = '#c47b2e';
+  ctx.lineWidth = 46;
+  ctx.beginPath();
+  ctx.moveTo(52, 52);
+  ctx.lineTo(460, 460);
+  ctx.stroke();
+
+  // Outer frame
+  ctx.strokeStyle = '#f2b866';
+  ctx.lineWidth = 52;
+  ctx.strokeRect(26, 26, 460, 460);
+
+  // Cartoon ink outline
+  ctx.strokeStyle = '#161221';
+  ctx.lineWidth = 16;
+  ctx.strokeRect(8, 8, 496, 496);
+  ctx.strokeRect(52, 52, 408, 408);
+
+  // Bold ACME stencil banner
+  ctx.fillStyle = '#161221';
+  ctx.fillRect(84, 184, 344, 144);
+  ctx.fillStyle = '#ffef9f';
+  ctx.font = '900 96px Impact, "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ACME', 256, 260);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  acmeCrateTex = tex;
+  return tex;
+}
+
+let netTex: THREE.CanvasTexture | null = null;
+export function createNetTexture(): THREE.CanvasTexture {
+  if (netTex) return netTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  // Completely transparent interior cells so Totoro's shocked face & body stay crystal clear inside
+  ctx.clearRect(0, 0, 512, 512);
+
+  const drawGrid = (color: string, width: number) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    const step = 102.4;
+    for (let i = -512; i <= 1024; i += step) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 512, 512);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(i, 512);
+      ctx.lineTo(i + 512, 0);
+      ctx.stroke();
+    }
+  };
+
+  // Thin crisp ink-bordered twine strands
+  drawGrid('rgba(22, 18, 33, 0.48)', 5);
+  drawGrid('rgba(255, 255, 255, 0.94)', 2.8);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  netTex = tex;
+  return tex;
+}
+
+let tennisBallTex: THREE.CanvasTexture | null = null;
+export function createTennisBallTexture(): THREE.CanvasTexture {
+  if (tennisBallTex) return tennisBallTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  ctx.fillStyle = '#d9ff2b';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Classic curved white tennis ball seams
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 36;
+  ctx.lineCap = 'round';
+
+  ctx.beginPath();
+  ctx.arc(0, 256, 176, -Math.PI * 0.45, Math.PI * 0.45);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(512, 256, 176, Math.PI * 0.55, Math.PI * 1.45);
+  ctx.stroke();
+
+  // Crisp ink accent next to seam
+  ctx.strokeStyle = '#161221';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.arc(0, 256, 156, -Math.PI * 0.45, Math.PI * 0.45);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(512, 256, 156, Math.PI * 0.55, Math.PI * 1.45);
+  ctx.stroke();
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tennisBallTex = tex;
+  return tex;
+}
+
+const arrowTexCache = new Map<string, THREE.CanvasTexture>();
+export function createSignArrowTexture(kind: 'left' | 'right' | 'tee'): THREE.CanvasTexture {
+  const existing = arrowTexCache.get(kind);
+  if (existing) return existing;
+
+  const [canvas, ctx] = makeCanvas(512, 256);
+  ctx.fillStyle = '#ffd43b';
+  ctx.fillRect(0, 0, 512, 256);
+
+  ctx.strokeStyle = '#161221';
+  ctx.lineWidth = 22;
+  ctx.strokeRect(11, 11, 490, 234);
+
+  const drawArrow = (x: number, y: number, dir: -1 | 1, scale = 1) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(dir * scale, scale);
+    ctx.fillStyle = '#e63946';
+    ctx.strokeStyle = '#161221';
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.moveTo(-96, -28);
+    ctx.lineTo(24, -28);
+    ctx.lineTo(24, -68);
+    ctx.lineTo(108, 0);
+    ctx.lineTo(24, 68);
+    ctx.lineTo(24, 28);
+    ctx.lineTo(-96, 28);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  if (kind === 'left') {
+    drawArrow(256, 128, -1, 1.35);
+  } else if (kind === 'right') {
+    drawArrow(256, 128, 1, 1.35);
+  } else {
+    drawArrow(144, 128, -1, 0.92);
+    drawArrow(368, 128, 1, 0.92);
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  arrowTexCache.set(kind, tex);
+  return tex;
+}
+
+let totoroBlackFurTex: THREE.CanvasTexture | null = null;
+export function createTotoroBlackFurTexture(): THREE.CanvasTexture {
+  if (totoroBlackFurTex) return totoroBlackFurTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  // Rich vintage charcoal-black base
+  ctx.fillStyle = '#1d1a26';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Painterly fur sheen & warm shadow brushstrokes matching reference art
+  for (let i = 0; i < 160; i++) {
+    const x = (i * 73) % 512;
+    const y = (i * 137) % 512;
+    const len = 28 + (i % 5) * 14;
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(68, 66, 86, 0.36)' : 'rgba(14, 12, 20, 0.42)';
+    ctx.lineWidth = 3 + (i % 3);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + len * 0.5, y + ((i % 2 === 0 ? 1 : -1) * 5), x + len, y + 3);
+    ctx.stroke();
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  totoroBlackFurTex = tex;
+  return tex;
+}
+
+let totoroTanFurTex: THREE.CanvasTexture | null = null;
+export function createTotoroTanFurTexture(): THREE.CanvasTexture {
+  if (totoroTanFurTex) return totoroTanFurTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  // Warm golden-caramel fur base
+  ctx.fillStyle = '#de8d3c';
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 140; i++) {
+    const x = (i * 89) % 512;
+    const y = (i * 127) % 512;
+    const len = 24 + (i % 4) * 12;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(242, 168, 86, 0.35)' : 'rgba(182, 102, 34, 0.28)';
+    ctx.lineWidth = 3 + (i % 2);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + len * 0.5, y + 4, x + len, y + 2);
+    ctx.stroke();
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  totoroTanFurTex = tex;
+  return tex;
+}
+
+let desertRoadTex: THREE.CanvasTexture | null = null;
+export function createDesertRoadTexture(): THREE.CanvasTexture {
+  if (desertRoadTex) return desertRoadTex;
+  const [canvas, ctx] = makeCanvas(1024, 1024);
+
+  // Classic Chuck Jones dark slate Road Runner desert asphalt
+  ctx.fillStyle = '#364047';
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  // Subtle asphalt painterly streaks
+  for (let i = 0; i < 90; i++) {
+    const x = 60 + ((i * 149) % 880);
+    const y = (i * 97) % 1024;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(72, 84, 92, 0.28)' : 'rgba(30, 36, 40, 0.28)';
+    ctx.fillRect(x, y, 16, 42);
+  }
+
+  // Sunlit golden-ochre desert road shoulders
+  ctx.fillStyle = '#e7a94e';
+  ctx.fillRect(0, 0, 56, 1024);
+  ctx.fillRect(968, 0, 56, 1024);
+
+  // Crisp ink road-edge lines
+  ctx.fillStyle = '#161221';
+  ctx.fillRect(54, 0, 10, 1024);
+  ctx.fillRect(960, 0, 10, 1024);
+
+  // Warm yellow highway edge accent inside curb
+  ctx.fillStyle = '#ffd43b';
+  ctx.fillRect(84, 0, 10, 1024);
+  ctx.fillRect(930, 0, 10, 1024);
+
+  // Bold Road Runner dashed lane dividers
+  ctx.fillStyle = '#ffd43b';
+  for (const laneX of [340, 684]) {
+    for (let y = 32; y < 1024; y += 170) {
+      ctx.fillRect(laneX - 9, y, 18, 96);
+    }
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  desertRoadTex = tex;
+  return tex;
+}
+
+let desertSandTex: THREE.CanvasTexture | null = null;
+export function createDesertSandTexture(): THREE.CanvasTexture {
+  if (desertSandTex) return desertSandTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  // Sunlit golden-ochre desert plain matching image_2.png & image_3.png
+  ctx.fillStyle = '#eeb85f';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Painterly sand dune bands
+  ctx.fillStyle = '#e4a649';
+  ctx.fillRect(0, 0, 512, 118);
+  ctx.fillRect(0, 260, 512, 104);
+
+  ctx.strokeStyle = 'rgba(186, 104, 34, 0.25)';
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  for (let y = 52; y < 512; y += 110) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(170, y - 22, 340, y + 22, 512, y);
+    ctx.stroke();
+  }
+
+  // Scattered terracotta desert pebbles
+  for (let i = 0; i < 26; i++) {
+    const px = (i * 117 + 31) % 484;
+    const py = (i * 163 + 19) % 484;
+    ctx.fillStyle = i % 2 === 0 ? '#bd4c28' : '#8d4324';
+    ctx.beginPath();
+    ctx.ellipse(px, py, 9 + (i % 4) * 3, 5 + (i % 3) * 2, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  desertSandTex = tex;
+  return tex;
+}
+
+let mesaRockTex: THREE.CanvasTexture | null = null;
+export function createMesaRockTexture(): THREE.CanvasTexture {
+  if (mesaRockTex) return mesaRockTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  // Iconic Chuck Jones crimson-terracotta sandstone
+  ctx.fillStyle = '#cc4121';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Horizontal sedimentary rock strata
+  const strataColors = ['#b6341a', '#da512b', '#c23a1e', '#e36136'];
+  for (let row = 0; row < 8; row++) {
+    ctx.fillStyle = strataColors[row % strataColors.length];
+    ctx.fillRect(0, row * 64, 512, 34);
+  }
+
+  // Bold hand-inked vertical cliff fissures & cracks
+  ctx.strokeStyle = '#1b1118';
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  for (let col = 0; col < 6; col++) {
+    const x = 44 + col * 84;
+    ctx.beginPath();
+    ctx.moveTo(x, 12);
+    ctx.lineTo(x + (col % 2 === 0 ? 12 : -10), 180);
+    ctx.lineTo(x + (col % 2 === 0 ? -8 : 14), 360);
+    ctx.lineTo(x + 4, 496);
+    ctx.stroke();
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  mesaRockTex = tex;
+  return tex;
+}
+
+const skyDomeTexCache = new Map<BiomeId, THREE.CanvasTexture>();
+export function createSkyDomeTexture(biome: BiomeId): THREE.CanvasTexture {
+  const existing = skyDomeTexCache.get(biome);
+  if (existing) return existing;
+
+  const [canvas, ctx] = makeCanvas(1024, 512);
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, 290);
+
+  if (biome === 'park') {
+    skyGrad.addColorStop(0, '#369ee6');
+    skyGrad.addColorStop(0.55, '#86d6ff');
+    skyGrad.addColorStop(1, '#fff3cf');
+  } else {
+    // Classic turquoise-cerulean -> aqua -> warm apricot desert horizon (image_2 & image_3)
+    skyGrad.addColorStop(0, '#1986b3');
+    skyGrad.addColorStop(0.52, '#7fd0dc');
+    skyGrad.addColorStop(1, '#f8deb0');
+  }
+
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, 1024, 290);
+
+  // Lower hemisphere tint below horizon
+  ctx.fillStyle = biome === 'park' ? '#6bc95a' : '#eeb85f';
+  ctx.fillRect(0, 286, 1024, 226);
+
+  // Glowing Looney Tunes sun disc + soft concentric halo
+  const sunX = 250;
+  const sunY = 142;
+  const sunHalo = ctx.createRadialGradient(sunX, sunY, 14, sunX, sunY, 96);
+  sunHalo.addColorStop(0, 'rgba(255, 250, 214, 0.96)');
+  sunHalo.addColorStop(0.32, 'rgba(255, 240, 166, 0.45)');
+  sunHalo.addColorStop(1, 'rgba(255, 240, 166, 0)');
+  ctx.fillStyle = sunHalo;
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, 96, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#fff9d6';
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, 26, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sculpted painterly Chuck Jones cumulus clouds above the horizon
+  const drawCloud = (cx: number, cy: number, scale: number, tint: string) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = tint;
+    ctx.beginPath();
+    ctx.arc(0, 0, 34, 0, Math.PI * 2);
+    ctx.arc(36, 8, 28, 0, Math.PI * 2);
+    ctx.arc(-34, 10, 26, 0, Math.PI * 2);
+    ctx.arc(18, -22, 24, 0, Math.PI * 2);
+    ctx.fillRect(-52, 8, 108, 28);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  const cloudTint = 'rgba(255, 252, 242, 0.84)';
+  drawCloud(420, 178, 1.15, cloudTint);
+  drawCloud(760, 164, 1.35, cloudTint);
+  drawCloud(96, 198, 0.95, cloudTint);
+  drawCloud(960, 196, 0.95, cloudTint);
+
+  // Hazy distant blue-lavender horizon mesas & buttes in Red Rock Canyon!
+  if (biome === 'canyon') {
+    ctx.fillStyle = '#8b99b8';
+    const mesas: [number, number, number][] = [
+      [80, 74, 34],
+      [280, 56, 26],
+      [480, 92, 42],
+      [690, 62, 28],
+      [870, 84, 38],
+    ];
+    for (const [mx, mw, mh] of mesas) {
+      ctx.beginPath();
+      ctx.moveTo(mx - mw, 268);
+      ctx.lineTo(mx - mw * 0.55, 268 - mh);
+      ctx.lineTo(mx + mw * 0.55, 268 - mh);
+      ctx.lineTo(mx + mw, 268);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  skyDomeTexCache.set(biome, tex);
+  return tex;
+}
+
+let anvilTargetTex: THREE.CanvasTexture | null = null;
+export function createAnvilTargetTexture(): THREE.CanvasTexture {
+  if (anvilTargetTex) return anvilTargetTex;
+  const [canvas, ctx] = makeCanvas(256, 256);
+
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Outer bold dark ink circle
+  ctx.beginPath();
+  ctx.arc(128, 128, 116, 0, Math.PI * 2);
+  ctx.fillStyle = '#161221';
+  ctx.fill();
+
+  // Bright cartoon danger red ring
+  ctx.beginPath();
+  ctx.arc(128, 128, 106, 0, Math.PI * 2);
+  ctx.fillStyle = '#ff3b30';
+  ctx.fill();
+
+  // Inner hazard yellow ring
+  ctx.beginPath();
+  ctx.arc(128, 128, 76, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffd43b';
+  ctx.fill();
+
+  // Dark bullseye ring
+  ctx.beginPath();
+  ctx.arc(128, 128, 42, 0, Math.PI * 2);
+  ctx.fillStyle = '#161221';
+  ctx.fill();
+
+  // Red bullseye dot
+  ctx.beginPath();
+  ctx.arc(128, 128, 30, 0, Math.PI * 2);
+  ctx.fillStyle = '#ff3b30';
+  ctx.fill();
+
+  // Crosshair ticks
+  ctx.strokeStyle = '#161221';
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(128, 6);
+  ctx.lineTo(128, 44);
+  ctx.moveTo(128, 212);
+  ctx.lineTo(128, 250);
+  ctx.moveTo(6, 128);
+  ctx.lineTo(44, 128);
+  ctx.moveTo(212, 128);
+  ctx.lineTo(250, 128);
+  ctx.stroke();
+
+  // Crisp cartoon exclamation point in center
+  ctx.fillStyle = '#fff9db';
+  ctx.font = '900 44px "Arial Black", Impact, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('!', 128, 130);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  anvilTargetTex = tex;
+  return tex;
+}
+
+let anvilLabelTex: THREE.CanvasTexture | null = null;
+export function createAnvilLabelTexture(): THREE.CanvasTexture {
+  if (anvilLabelTex) return anvilLabelTex;
+  const [canvas, ctx] = makeCanvas(256, 128);
+
+  // Forged dark iron base
+  ctx.fillStyle = '#252734';
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Beveled metallic highlight & rivets
+  ctx.fillStyle = '#3a3f54';
+  ctx.fillRect(8, 8, 240, 18);
+  ctx.fillStyle = '#161822';
+  ctx.fillRect(0, 108, 256, 20);
+
+  for (const [rx, ry] of [
+    [22, 24],
+    [234, 24],
+    [22, 102],
+    [234, 102],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#74809e';
+    ctx.fill();
+  }
+
+  // Bold white ACME stencil
+  ctx.fillStyle = '#f8f9fa';
+  ctx.strokeStyle = '#12131b';
+  ctx.lineWidth = 6;
+  ctx.font = '900 54px "Arial Black", Impact, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.strokeText('ACME', 128, 68);
+  ctx.fillText('ACME', 128, 68);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  anvilLabelTex = tex;
+  return tex;
+}
+
+let sidewalkTex: THREE.CanvasTexture | null = null;
+export function createSidewalkTexture(): THREE.CanvasTexture {
+  if (sidewalkTex) return sidewalkTex;
+  const [canvas, ctx] = makeCanvas(1024, 1024);
+
+  const slabColors = ['#ebe3d3', '#e1d8c6', '#eee7d8', '#ddd4c1'];
+  const slabH = 256;
+  for (let row = 0; row < 4; row++) {
+    const y = row * slabH;
+    ctx.fillStyle = slabColors[row % slabColors.length];
+    ctx.fillRect(0, y, 1024, slabH);
+
+    // Subtle concrete speckles
+    for (let i = 0; i < 42; i++) {
+      const px = 64 + ((i * 157 + row * 71) % 896);
+      const py = y + 18 + ((i * 97 + row * 43) % (slabH - 36));
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(130, 120, 105, 0.22)' : 'rgba(255, 252, 244, 0.35)';
+      ctx.fillRect(px, py, 7, 7);
+    }
+
+    // Highlight lip + dark cartoon ink slab expansion seam
+    ctx.fillStyle = 'rgba(255, 253, 246, 0.55)';
+    ctx.fillRect(0, y, 1024, 8);
+    ctx.fillStyle = '#3c3547';
+    ctx.fillRect(0, y + slabH - 7, 1024, 7);
+
+    // Staggered vertical sidewalk seam
+    const splitX = row % 2 === 0 ? 340 : 684;
+    ctx.fillStyle = '#4b4453';
+    ctx.fillRect(splitX - 3, y, 6, slabH);
+  }
+
+  // Soft subtle lane guide dashes
+  ctx.fillStyle = 'rgba(104, 92, 82, 0.24)';
+  for (const laneX of [340, 684]) {
+    for (let y = 38; y < 1024; y += 160) {
+      ctx.fillRect(laneX - 6, y, 12, 82);
+    }
+  }
+
+  // Raised concrete stone curbs on edges + ink trim
+  ctx.fillStyle = '#c8c0b0';
+  ctx.fillRect(0, 0, 50, 1024);
+  ctx.fillRect(974, 0, 50, 1024);
+  ctx.fillStyle = '#1d1424';
+  ctx.fillRect(48, 0, 8, 1024);
+  ctx.fillRect(968, 0, 8, 1024);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  sidewalkTex = tex;
+  return tex;
+}
+
+let meadowPathTex: THREE.CanvasTexture | null = null;
+export function createMeadowPathTexture(): THREE.CanvasTexture {
+  if (meadowPathTex) return meadowPathTex;
+  const [canvas, ctx] = makeCanvas(1024, 1024);
+
+  // Lush sunlit mowed grass base
+  ctx.fillStyle = '#5bc644';
+  ctx.fillRect(0, 0, 1024, 1024);
+  ctx.fillStyle = '#4fb83a';
+  ctx.fillRect(0, 0, 1024, 256);
+  ctx.fillRect(0, 512, 1024, 256);
+
+  // Warm beaten dirt park trail down the center corridor
+  ctx.fillStyle = '#d8b878';
+  ctx.fillRect(78, 0, 868, 1024);
+
+  // Darker worn trail ruts & warm ochre shading
+  ctx.fillStyle = '#cca764';
+  ctx.fillRect(156, 0, 148, 1024);
+  ctx.fillRect(438, 0, 148, 1024);
+  ctx.fillRect(720, 0, 148, 1024);
+
+  // Scalloped soft grass borders creeping onto path edges
+  const drawBorderTuft = (x: number, y: number, r: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  for (let y = 32; y < 1024; y += 96) {
+    drawBorderTuft(72 + ((y * 7) % 18), y, 36, '#1d1424');
+    drawBorderTuft(72 + ((y * 7) % 18), y, 30, '#53c743');
+    drawBorderTuft(952 - ((y * 5) % 18), y + 32, 36, '#1d1424');
+    drawBorderTuft(952 - ((y * 5) % 18), y + 32, 30, '#53c743');
+  }
+
+  // Scattered path pebbles
+  for (let i = 0; i < 48; i++) {
+    const px = 110 + ((i * 173) % 804);
+    const py = (i * 127) % 1024;
+    ctx.fillStyle = i % 2 === 0 ? '#a97c46' : '#e6cc93';
+    ctx.beginPath();
+    ctx.ellipse(px, py, 8 + (i % 4) * 3, 5 + (i % 3) * 2, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Tiny wildflower daisies along the green outer edge
+  const flowerColors = ['#fff9db', '#ff85a1', '#ffd43b', '#a5f3fc'];
+  for (let i = 0; i < 16; i++) {
+    const sideX = i % 2 === 0 ? 34 + (i % 3) * 8 : 984 - (i % 3) * 8;
+    const fy = 40 + i * 62;
+    ctx.fillStyle = flowerColors[i % flowerColors.length];
+    ctx.beginPath();
+    ctx.arc(sideX, fy, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ff922b';
+    ctx.beginPath();
+    ctx.arc(sideX, fy, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  meadowPathTex = tex;
+  return tex;
+}
+
+let fitnessTrackTex: THREE.CanvasTexture | null = null;
+export function createFitnessTrackTexture(): THREE.CanvasTexture {
+  if (fitnessTrackTex) return fitnessTrackTex;
+  const [canvas, ctx] = makeCanvas(1024, 1024);
+
+  // Vibrant terracotta-coral rubberized athletic track surface
+  ctx.fillStyle = '#d96a41';
+  ctx.fillRect(0, 0, 1024, 1024);
+  ctx.fillStyle = '#e3754a';
+  ctx.fillRect(0, 0, 1024, 256);
+  ctx.fillRect(0, 512, 1024, 256);
+
+  // Subtle rubber granule speckles
+  for (let i = 0; i < 120; i++) {
+    const px = 62 + ((i * 149) % 900);
+    const py = (i * 113) % 1024;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 224, 194, 0.22)' : 'rgba(130, 42, 18, 0.24)';
+    ctx.fillRect(px, py, 6, 6);
+  }
+
+  // Crisp bright white lane lines dividing the 3 fitness lanes
+  ctx.fillStyle = '#f8f9fa';
+  for (const laneX of [340, 684]) {
+    ctx.fillRect(laneX - 9, 0, 18, 1024);
+  }
+
+  // Distance pace ticks along center lanes
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  for (let y = 64; y < 1024; y += 256) {
+    ctx.fillRect(140, y, 60, 8);
+    ctx.fillRect(482, y, 60, 8);
+    ctx.fillRect(824, y, 60, 8);
+  }
+
+  // Bright cyan/teal athletic border trim + crisp dark ink outlines
+  ctx.fillStyle = '#38b6ff';
+  ctx.fillRect(0, 0, 52, 1024);
+  ctx.fillRect(972, 0, 52, 1024);
+  ctx.fillStyle = '#161221';
+  ctx.fillRect(50, 0, 9, 1024);
+  ctx.fillRect(965, 0, 9, 1024);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  fitnessTrackTex = tex;
+  return tex;
+}
+
+let sprinklerTargetTex: THREE.CanvasTexture | null = null;
+export function createSprinklerTargetTexture(): THREE.CanvasTexture {
+  if (sprinklerTargetTex) return sprinklerTargetTex;
+  const [canvas, ctx] = makeCanvas(256, 256);
+
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Dark comic outer ring
+  ctx.beginPath();
+  ctx.arc(128, 128, 114, 0, Math.PI * 2);
+  ctx.strokeStyle = '#161221';
+  ctx.lineWidth = 22;
+  ctx.stroke();
+
+  // Bright cyan spray hazard circle
+  ctx.beginPath();
+  ctx.arc(128, 128, 114, 0, Math.PI * 2);
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 14;
+  ctx.stroke();
+
+  // Inner dashed warning yellow ring
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(128, 128, 76, 0, Math.PI * 2);
+  ctx.setLineDash([18, 12]);
+  ctx.strokeStyle = '#ffd43b';
+  ctx.lineWidth = 10;
+  ctx.stroke();
+  ctx.restore();
+
+  // Water droplet ticks around circumference
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const dx = 128 + Math.cos(a) * 95;
+    const dy = 128 + Math.sin(a) * 95;
+    ctx.beginPath();
+    ctx.arc(dx, dy, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#161221';
+    ctx.stroke();
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  sprinklerTargetTex = tex;
+  return tex;
+}
+
+

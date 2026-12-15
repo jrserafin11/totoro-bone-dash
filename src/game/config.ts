@@ -1,0 +1,327 @@
+import * as THREE from 'three';
+import type {
+  AccessoryDef,
+  BiomeId,
+  DirIndex,
+  PaceMode,
+  PowerUpDef,
+  StageDef,
+  StampSlotDef,
+} from './types';
+
+export const TRACK_WIDTH = 7.2;
+export const LANE_WIDTH = 2.1;
+export const LANE_OFFSETS = [-2.1, 0, 2.1] as const;
+
+export const GRAVITY = -46;
+export const JUMP_VELOCITY = 16.2;
+export const FAST_DROP_VELOCITY = -34;
+export const SLIDE_DURATION = 0.68;
+
+export const STUMBLE_DANGER_DURATION = 6.5;
+export const DANGER_DECAY_DURATION = 8.0;
+export const MAGNET_DURATION = 6.0;
+export const ZOOMIES_DURATION = 6.0;
+export const POWER_CHARGE_BONES = 12;
+export const SALMON_MULT_DURATION = 7.0;
+
+export const POWER_UPS: PowerUpDef[] = [
+  {
+    id: 'magnet',
+    name: 'Super Magnet',
+    shortName: 'Magnet',
+    icon: '🧲',
+    desc: 'Pulls all nearby treats straight to Totoro',
+    duration: 7.5,
+    accentColor: '#ff8a3d',
+  },
+  {
+    id: 'zoomies',
+    name: 'Invincible Zoomies',
+    shortName: 'Zoomies',
+    icon: '⚡',
+    desc: 'Turbo speed + smash right through obstacles!',
+    duration: ZOOMIES_DURATION,
+    accentColor: '#38bdf8',
+  },
+];
+
+export const JUMP_BUFFER_WINDOW = 0.14;
+export const LANE_SWITCH_SPEED = 14.5;
+
+export const READY_BONE_S = 5.8;
+export const ZONE_LENGTH = 200;
+export const PLAYABLE_BIOMES: BiomeId[] = ['park', 'canyon'];
+
+export interface PacePreset {
+  label: string;
+  tagline: string;
+  startSpeed: number;
+  maxSpeed: number;
+  accelPerSec: number;
+  warmupDist: number;
+  firstTurnDist: number;
+  ballStartDist: number;
+  turnZoneApproach: number;
+  earlyBufferDist: number;
+  obstacleSpacingMin: number;
+  obstacleSpacingMax: number;
+}
+
+export const PACE_PRESETS: Record<PaceMode, PacePreset> = {
+  chill: {
+    label: 'Chill',
+    tagline: 'Super gentle slow stroll',
+    startSpeed: 9.2,
+    maxSpeed: 18.5,
+    accelPerSec: 0.13,
+    warmupDist: 140,
+    firstTurnDist: 165,
+    ballStartDist: 420,
+    turnZoneApproach: 9.5,
+    earlyBufferDist: 17.5,
+    obstacleSpacingMin: 20,
+    obstacleSpacingMax: 27,
+  },
+  classic: {
+    label: 'Classic',
+    tagline: 'Slow breezy start, steady chase',
+    startSpeed: 12.0,
+    maxSpeed: 24.0,
+    accelPerSec: 0.18,
+    warmupDist: 125,
+    firstTurnDist: 155,
+    ballStartDist: 340,
+    turnZoneApproach: 9.5,
+    earlyBufferDist: 17.0,
+    obstacleSpacingMin: 17,
+    obstacleSpacingMax: 24,
+  },
+  turbo: {
+    label: 'Turbo Zoomies',
+    tagline: 'Fast & frantic Looney dash',
+    startSpeed: 17.5,
+    maxSpeed: 33.0,
+    accelPerSec: 0.34,
+    warmupDist: 65,
+    firstTurnDist: 125,
+    ballStartDist: 165,
+    turnZoneApproach: 9.5,
+    earlyBufferDist: 18.0,
+    obstacleSpacingMin: 13.5,
+    obstacleSpacingMax: 19,
+  },
+};
+
+export const ACCESSORIES: AccessoryDef[] = [
+  {
+    id: 'none',
+    name: 'Classic Totoro',
+    icon: '🐾',
+    desc: 'Pure vintage pup look',
+    costBones: 0,
+    costChickens: 0,
+    costSalmon: 0,
+  },
+  {
+    id: 'bandana',
+    name: 'Red Bandana',
+    icon: '🧣',
+    desc: 'Polka-dot canyon neckerchief',
+    costBones: 20,
+    costChickens: 0,
+    costSalmon: 0,
+  },
+  {
+    id: 'goggles',
+    name: 'Aviator Goggles',
+    icon: '🕶️',
+    desc: 'Vintage pilot shades for high-speed dashes',
+    costBones: 50,
+    costChickens: 0,
+    costSalmon: 0,
+  },
+  {
+    id: 'bowtie',
+    name: 'Dapper Bowtie',
+    icon: '🎀',
+    desc: 'Snazzy red cartoon bowtie',
+    costBones: 0,
+    costChickens: 3,
+    costSalmon: 0,
+  },
+  {
+    id: 'propeller',
+    name: 'Propeller Cap',
+    icon: '🧢',
+    desc: 'Spins faster as Totoro speeds up!',
+    costBones: 100,
+    costChickens: 0,
+    costSalmon: 2,
+  },
+  {
+    id: 'crown',
+    name: 'Golden Crown',
+    icon: '👑',
+    desc: 'Royalty of the Looney Park',
+    costBones: 200,
+    costChickens: 0,
+    costSalmon: 5,
+  },
+];
+
+export const BIOME_LABELS: Record<BiomeId, { title: string; shortLabel: string; fogHex: number }> = {
+  park: {
+    title: '🏡 SUNNY PARK!',
+    shortLabel: '🏡 Sunny Park',
+    fogHex: 0x9ee2ff,
+  },
+  canyon: {
+    title: '🏜️ RED ROCK CANYON!',
+    shortLabel: '🏜️ Red Rock Canyon',
+    fogHex: 0xf0d8a8,
+  },
+};
+
+export const STAGES: StageDef[] = [
+  {
+    id: 'park',
+    name: 'Sunny Park',
+    shortName: 'Park',
+    icon: '🏡',
+    color: '#40c057',
+    available: true,
+    desc: 'Sunlit boardwalk, picket fences & classic park chase.',
+    costBones: 0,
+    costChickens: 0,
+    costSalmon: 0,
+  },
+  {
+    id: 'canyon',
+    name: 'Red Rock Canyon',
+    shortName: 'Canyon',
+    icon: '🏜️',
+    color: '#e8590c',
+    available: true,
+    desc: 'Desert highway, rolling tumbleweeds & Falling ACME Anvils!',
+    costBones: 30,
+    costChickens: 0,
+    costSalmon: 0,
+  },
+  {
+    id: 'alley',
+    name: 'Moonlit Alley',
+    shortName: 'Alley',
+    icon: '🌙',
+    color: '#5c7cfa',
+    available: false,
+    desc: 'Coming Soon — Rooftop moonlit chase',
+    costBones: 0,
+    costChickens: 0,
+    costSalmon: 0,
+  },
+  {
+    id: 'alps',
+    name: 'Snowy Alps',
+    shortName: 'Alps',
+    icon: '🏔️',
+    color: '#3bc9db',
+    available: false,
+    desc: 'Coming Soon — Slippery alpine slalom',
+    costBones: 0,
+    costChickens: 0,
+    costSalmon: 0,
+  },
+];
+
+export const STAMP_CARD_SLOTS: StampSlotDef[] = [
+  {
+    id: 'park',
+    name: 'Sunny Park',
+    icon: '🏡',
+    color: '#40c057',
+    available: true,
+    subtitle: 'Reach 200m in Park',
+  },
+  {
+    id: 'canyon',
+    name: 'Red Rock Canyon',
+    icon: '🏜️',
+    color: '#e8590c',
+    available: true,
+    subtitle: 'Reach 200m in Canyon',
+  },
+  {
+    id: 'alley',
+    name: 'Moonlit Alley',
+    icon: '🌙',
+    color: '#5c7cfa',
+    available: false,
+    subtitle: 'Coming Soon',
+  },
+  {
+    id: 'alps',
+    name: 'Snowy Alps',
+    icon: '🏔️',
+    color: '#3bc9db',
+    available: false,
+    subtitle: 'Coming Soon',
+  },
+];
+
+export const STORAGE_KEYS = {
+  bestScore: 'totoro_bone_dash_best_v1',
+  muted: 'totoro_bone_dash_muted_v1',
+  pace: 'totoro_bone_dash_pace_v3',
+  bank: 'totoro_bone_dash_bank_v1',
+  stages: 'totoro_bone_dash_stages_v1',
+  missions: 'totoro_bone_dash_missions_v1',
+  stamps: 'totoro_bone_dash_stamps_v1',
+  powerUp: 'totoro_bone_dash_powerup_v1',
+} as const;
+
+export function dirForward(d: DirIndex, out = new THREE.Vector3()): THREE.Vector3 {
+  switch (d) {
+    case 0:
+      return out.set(0, 0, -1);
+    case 1:
+      return out.set(1, 0, 0);
+    case 2:
+      return out.set(0, 0, 1);
+    case 3:
+      return out.set(-1, 0, 0);
+  }
+}
+
+export function dirRight(d: DirIndex, out = new THREE.Vector3()): THREE.Vector3 {
+  switch (d) {
+    case 0:
+      return out.set(1, 0, 0);
+    case 1:
+      return out.set(0, 0, 1);
+    case 2:
+      return out.set(-1, 0, 0);
+    case 3:
+      return out.set(0, 0, -1);
+  }
+}
+
+export function turnRight(d: DirIndex): DirIndex {
+  return ((d + 1) % 4) as DirIndex;
+}
+
+export function turnLeft(d: DirIndex): DirIndex {
+  return ((d + 3) % 4) as DirIndex;
+}
+
+export function dirYaw(d: DirIndex): number {
+  return -d * (Math.PI / 2);
+}
+
+export function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+export function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}

@@ -1,0 +1,2469 @@
+import * as THREE from 'three';
+import {
+  dirForward,
+  dirRight,
+  dirYaw,
+  LANE_OFFSETS,
+  LANE_WIDTH,
+  PACE_PRESETS,
+  READY_BONE_S,
+  TRACK_WIDTH,
+  turnLeft,
+  turnRight,
+} from '../game/config';
+import type {
+  AnimatedSceneryProp,
+  BiomeId,
+  CollectibleInstance,
+  CollectibleKind,
+  DirIndex,
+  JunctionKind,
+  ObstacleInstance,
+  PaceMode,
+  ParkZoneId,
+  TrackHazardEvent,
+  TrackSegment,
+  TumbleweedProp,
+} from '../game/types';
+import {
+  addCartoonOutline,
+  createCrosswalkTexture,
+  createDesertRoadTexture,
+  createDesertSandTexture,
+  createFitnessTrackTexture,
+  createGrassTexture,
+  createMeadowPathTexture,
+  createMesaRockTexture,
+  createPaintedTunnelTexture,
+  createSidewalkTexture,
+  createSignArrowTexture,
+  getToonMaterial,
+} from '../rendering/ToonMaterials';
+import {
+  createBoneMesh,
+  createChickenMesh,
+  createSalmonMesh,
+} from '../entities/Collectibles';
+import {
+  createAcmeCratesObstacle,
+  createClotheslineObstacle,
+  createDoghouseObstacle,
+  createFallingAnvilObstacle,
+  createGateObstacle,
+  createHurdleObstacle,
+  createHydrantObstacle,
+  createIceCreamRushObstacle,
+  createParkBenchObstacle,
+  createParkBranchObstacle,
+  createParkCartObstacle,
+  createParkConesObstacle,
+  createRcCarObstacle,
+  createRcKidControllerProp,
+  createSprinklerObstacle,
+  createTennisBallObstacle,
+} from '../entities/Obstacles';
+
+export class TrackManager {
+  private readonly scene: THREE.Scene;
+  private nextSegmentId = 1;
+  private nextCollectibleId = 1;
+  private segments: TrackSegment[] = [];
+  private retiredSegments: TrackSegment[] = [];
+  private pace: PaceMode = 'classic';
+  private stage: BiomeId = 'park';
+  private stubGroups: THREE.Group[] = [];
+  private segmentPathDist = new Map<number, number>();
+  private segmentOrder = new Map<number, number>();
+  private nextParkSetPiece: 'sprinkler' | 'icecream' = 'sprinkler';
+
+  constructor(scene: THREE.Scene) {
+    this.scene = scene;
+  }
+
+  public reset(pace: PaceMode, stage: BiomeId = 'park'): TrackSegment {
+    this.clearAll();
+    this.pace = pace;
+    this.stage = stage;
+    this.nextParkSetPiece = 'sprinkler';
+
+    const preset = PACE_PRESETS[pace];
+    const firstLength = preset.firstTurnDist;
+    const firstJunction: JunctionKind = Math.random() < 0.5 ? 'left' : 'right';
+
+    const root = this.createSegment(
+      new THREE.Vector3(0, 0, 0),
+      0,
+      firstLength,
+      firstJunction,
+      true,
+      0,
+      0
+    );
+
+    this.ensureOutgoingBranches(root);
+    return root;
+  }
+
+  public setPace(pace: PaceMode): void {
+    this.pace = pace;
+  }
+
+  private retireIncomingHazards(segment: TrackSegment): void {
+    for (const obs of segment.obstacles) {
+      if (obs.kind === 'rccar' || obs.kind === 'tennisball' || obs.kind === 'icecream_rush') {
+        obs.hit = true;
+        obs.activated = false;
+        obs.mesh.visible = false;
+      }
+    }
+  }
+
+  public commitTurn(segment: TrackSegment, turnDir: -1 | 1): TrackSegment {
+    const chosen = turnDir === -1 ? segment.leftBranch : segment.rightBranch;
+    const unchosen = turnDir === -1 ? segment.rightBranch : segment.leftBranch;
+
+    if (!chosen) {
+      throw new Error(`Invalid turn direction ${turnDir} for junction ${segment.junctionKind}`);
+    }
+
+    this.retireIncomingHazards(segment);
+    segment.passedAt = performance.now();
+    this.retiredSegments.push(segment);
+
+    if (unchosen) {
+      this.retireIncomingHazards(unchosen);
+      unchosen.passedAt = performance.now() - 1200;
+      this.retiredSegments.push(unchosen);
+    }
+
+    this.cleanupStubsForSegment(chosen);
+    this.ensureOutgoingBranches(chosen);
+    return chosen;
+  }
+
+  public updateReadyScenery(dt: number, time: number, activeSegment: TrackSegment): void {
+    for (const tw of activeSegment.tumbleweeds) {
+      const travel = Math.sin(time * tw.speed + tw.phase) * tw.range * tw.dir;
+      tw.mesh.position.x = tw.baseX + travel;
+      tw.mesh.position.y = 0.54 + Math.abs(Math.sin(time * 4.4 + tw.phase)) * 0.24;
+      tw.mesh.rotation.z -= dt * tw.speed * tw.dir * 5.2;
+      tw.mesh.rotation.x += dt * 1.4;
+    }
+    for (const prop of activeSegment.animatedProps) {
+      prop.update(time, dt);
+    }
+  }
+
+  public update(
+    dt: number,
+    time: number,
+    activeSegment: TrackSegment,
+    totoroS: number,
+    currentSpeed = 14
+  ): TrackHazardEvent[] {
+    const events: TrackHazardEvent[] = [];
+    const liveSegments: TrackSegment[] = [activeSegment];
+    if (activeSegment.leftBranch) liveSegments.push(activeSegment.leftBranch);
+    if (activeSegment.rightBranch) liveSegments.push(activeSegment.rightBranch);
+
+    for (const seg of liveSegments) {
+      if (seg.signMesh) {
+        seg.signMesh.position.y = 3.65 + Math.sin(time * 4.5 + seg.id) * 0.10;
+      }
+
+      for (const col of seg.collectibles) {
+        if (col.collected) continue;
+        col.mesh.rotation.y += dt * (col.kind === 'bone' ? 2.6 : 3.2);
+        if (!col.magnetized) {
+          col.y = col.baseY + Math.sin(time * 4.2 + col.phase) * 0.14;
+          col.mesh.position.y = col.y;
+        }
+      }
+
+      for (const tw of seg.tumbleweeds) {
+        const travel = Math.sin(time * tw.speed + tw.phase) * tw.range * tw.dir;
+        tw.mesh.position.x = tw.baseX + travel;
+        tw.mesh.position.y = 0.54 + Math.abs(Math.sin(time * 4.4 + tw.phase)) * 0.24;
+        tw.mesh.rotation.z -= dt * tw.speed * tw.dir * 5.2;
+        tw.mesh.rotation.x += dt * 1.4;
+      }
+
+      for (const prop of seg.animatedProps) {
+        prop.update(time, dt);
+      }
+
+      for (const obs of seg.obstacles) {
+        if (obs.laundryItems) {
+          for (let i = 0; i < obs.laundryItems.length; i++) {
+            obs.laundryItems[i].rotation.x = Math.sin(time * 5.2 + i * 1.4 + obs.id) * 0.22;
+          }
+        }
+
+        if (obs.kind === 'tennisball' && !obs.hit) {
+          if (seg !== activeSegment) {
+            obs.mesh.visible = false;
+          } else {
+            const distAhead = obs.s - totoroS;
+            if (!obs.activated && totoroS >= 1.5 && distAhead <= 50 && distAhead >= 10) {
+              obs.activated = true;
+              obs.mesh.visible = true;
+            }
+            if (obs.activated) {
+              obs.s -= obs.speed * dt;
+              obs.mesh.position.z = -obs.s;
+              if (obs.ballVisual) {
+                obs.ballVisual.rotation.x -= (obs.speed * dt) / 0.86;
+                const bounce = Math.abs(Math.sin(time * 7.5 + obs.id)) * 0.26;
+                obs.ballVisual.position.y = 0.86 + bounce;
+              }
+              if (obs.s <= 1.2 || obs.s < totoroS - 4.0) {
+                obs.hit = true;
+                obs.activated = false;
+                obs.mesh.visible = false;
+              }
+            }
+          }
+        }
+
+        if (obs.kind === 'rccar' && !obs.hit) {
+          if (seg !== activeSegment) {
+            obs.mesh.visible = false;
+          } else {
+            const distAhead = obs.s - totoroS;
+            if (!obs.activated && totoroS >= 1.5 && distAhead <= 50 && distAhead >= 10) {
+              obs.activated = true;
+              obs.mesh.visible = true;
+              events.push({
+                type: 'rc_warn',
+                worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.35),
+                playAudio: true,
+              });
+            }
+            if (obs.activated) {
+              obs.s -= obs.speed * dt;
+              obs.mesh.position.z = -obs.s;
+              if (obs.rcWheels) {
+                const spin = (obs.speed * dt) / 0.20;
+                for (const wheel of obs.rcWheels) {
+                  wheel.rotation.x += spin;
+                }
+              }
+              if (obs.rcCarVisual) {
+                obs.rcCarVisual.position.y = Math.abs(Math.sin(time * 24 + obs.id)) * 0.032;
+                obs.rcCarVisual.rotation.z = Math.sin(time * 16 + obs.id) * 0.035;
+              }
+              if (obs.rcHeadlightGlow) {
+                const pulse = 0.94 + Math.sin(time * 20 + obs.id) * 0.10;
+                obs.rcHeadlightGlow.scale.set(pulse, 1, pulse);
+              }
+              obs.rcDustTimer = (obs.rcDustTimer ?? 0) + dt;
+              if (obs.rcDustTimer >= 0.10 && distAhead > -2 && distAhead < 55) {
+                obs.rcDustTimer = 0;
+                events.push({
+                  type: 'rc_dust',
+                  worldPos: this.segmentWorldPos(seg, obs.s + 0.72, obs.centerX, 0.12),
+                  playAudio: false,
+                });
+              }
+              if (obs.s <= 1.2 || obs.s < totoroS - 4.0) {
+                obs.hit = true;
+                obs.activated = false;
+                obs.mesh.visible = false;
+              }
+            }
+          }
+        }
+
+        if (obs.kind === 'icecream_rush' && !obs.hit) {
+          if (seg !== activeSegment) {
+            obs.mesh.visible = false;
+          } else {
+            const distAhead = obs.s - totoroS;
+            if (!obs.activated && totoroS >= 1.5 && distAhead <= 50 && distAhead >= 10) {
+              obs.activated = true;
+              obs.mesh.visible = true;
+              events.push({
+                type: 'icecream_warn',
+                worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.8),
+                playAudio: true,
+              });
+            }
+            if (obs.activated) {
+              obs.s -= obs.speed * dt;
+              obs.mesh.position.z = -obs.s;
+              if (obs.iceCreamWheels) {
+                const spin = (obs.speed * dt) / 0.22;
+                for (const wheel of obs.iceCreamWheels) {
+                  wheel.rotation.x += spin;
+                }
+              }
+              if (obs.iceCreamCone) {
+                obs.iceCreamCone.rotation.y += dt * 3.4;
+                obs.iceCreamCone.position.y = 1.36 + Math.sin(time * 10 + obs.id) * 0.05;
+              }
+              if (obs.iceCreamVisual) {
+                obs.iceCreamVisual.position.y = Math.abs(Math.sin(time * 18 + obs.id)) * 0.04;
+                obs.iceCreamVisual.rotation.z = Math.sin(time * 12 + obs.id) * 0.036;
+              }
+              if (obs.iceCreamGlow) {
+                const pulse = 0.92 + Math.sin(time * 18 + obs.id) * 0.14;
+                obs.iceCreamGlow.scale.set(pulse, 1, pulse);
+              }
+              obs.iceCreamDustTimer = (obs.iceCreamDustTimer ?? 0) + dt;
+              if (obs.iceCreamDustTimer >= 0.09 && distAhead > -2 && distAhead < 55) {
+                obs.iceCreamDustTimer = 0;
+                events.push({
+                  type: 'icecream_dust',
+                  worldPos: this.segmentWorldPos(seg, obs.s + 0.95, obs.centerX, 0.24),
+                  playAudio: false,
+                });
+              }
+              if (obs.s <= 1.2 || obs.s < totoroS - 4.0) {
+                obs.hit = true;
+                obs.activated = false;
+                obs.mesh.visible = false;
+              }
+            }
+          }
+        }
+
+        if (obs.kind === 'sprinkler' && !obs.hit) {
+          const distAhead =
+            seg === activeSegment ? obs.s - totoroS : obs.s + (activeSegment.length - totoroS);
+          const triggerDist = Math.max(26, currentSpeed * 2.25);
+
+          if (obs.sprinklerState === 'idle') {
+            if (obs.sprinklerHead) {
+              obs.sprinklerHead.rotation.y += dt * 1.4;
+            }
+            if (obs.sprinklerWarningRing) {
+              const p = 0.88 + Math.sin(time * 6 + obs.id) * 0.08;
+              obs.sprinklerWarningRing.scale.setScalar(p);
+            }
+            if (seg === activeSegment && distAhead <= triggerDist && distAhead > 0) {
+              obs.sprinklerState = 'warning';
+              obs.sprinklerTimer = 0;
+              obs.activated = true;
+              events.push({
+                type: 'sprinkler_warn',
+                worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.25),
+                playAudio: true,
+              });
+            }
+          } else if (obs.sprinklerState === 'warning') {
+            obs.sprinklerTimer = (obs.sprinklerTimer ?? 0) + dt;
+            if (obs.sprinklerHead) {
+              obs.sprinklerHead.rotation.y += dt * 6.5;
+            }
+            if (obs.sprinklerWarningRing) {
+              const p = 1.0 + Math.sin(obs.sprinklerTimer * 26) * 0.14;
+              obs.sprinklerWarningRing.scale.setScalar(p);
+              obs.sprinklerWarningRing.rotation.z += dt * 2.8;
+            }
+            if (obs.sprinklerTimer >= 0.48 || distAhead <= Math.max(11, currentSpeed * 0.85)) {
+              obs.sprinklerState = 'spraying';
+              obs.sprinklerTimer = 0;
+              obs.halfWidth = obs.sprinklerMaxHalfWidth ?? 0.92;
+              obs.halfDepth = 0.88;
+              obs.maxY = 0.95;
+              events.push({
+                type: 'sprinkler_spray',
+                worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.4),
+                playAudio: true,
+              });
+            }
+          } else if (obs.sprinklerState === 'spraying') {
+            obs.sprinklerTimer = (obs.sprinklerTimer ?? 0) + dt;
+            if (obs.sprinklerHead) {
+              obs.sprinklerHead.rotation.y += dt * 14.0;
+            }
+            if (obs.sprinklerWarningRing) {
+              const p = 0.98 + Math.sin(time * 16) * 0.06;
+              obs.sprinklerWarningRing.scale.setScalar(p);
+            }
+            if (obs.sprinklerRings) {
+              const maxR = obs.sprinklerMaxHalfWidth ?? 0.92;
+              for (let i = 0; i < obs.sprinklerRings.length; i++) {
+                const ring = obs.sprinklerRings[i];
+                const phase = (obs.sprinklerTimer / 0.65 + i * 0.5) % 1;
+                ring.visible = true;
+                const sc = 0.26 + phase * (maxR / 0.95);
+                ring.scale.set(sc, sc, 0.9 + Math.sin(phase * Math.PI) * 0.45);
+                ring.position.y = 0.28 + Math.sin(phase * Math.PI) * 0.42;
+                const mat = ring.material as THREE.MeshBasicMaterial;
+                mat.opacity = Math.max(0.08, (1 - phase) * 0.82);
+              }
+            }
+          }
+        }
+
+        if (obs.kind === 'anvil') {
+          const distAhead =
+            seg === activeSegment ? obs.s - totoroS : obs.s + (activeSegment.length - totoroS);
+          const triggerDist = Math.max(24, currentSpeed * 2.15);
+
+          if (obs.anvilState === 'idle') {
+            if (obs.anvilWarningRing) {
+              const p = 0.82 + Math.sin(time * 5 + obs.id) * 0.06;
+              obs.anvilWarningRing.scale.setScalar(p);
+            }
+            if (distAhead <= triggerDist && distAhead > -1) {
+              obs.anvilState = 'warning';
+              obs.anvilTimer = 0;
+              obs.activated = true;
+              events.push({
+                type: 'anvil_warn',
+                worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.2),
+                playAudio: Boolean(obs.anvilPlayAudio),
+              });
+            }
+          } else if (obs.anvilState === 'warning') {
+            obs.anvilTimer = (obs.anvilTimer ?? 0) + dt;
+            if (obs.anvilWarningRing) {
+              const pulse = 1.0 + Math.sin(obs.anvilTimer * 28) * 0.14;
+              obs.anvilWarningRing.scale.setScalar(pulse);
+              obs.anvilWarningRing.rotation.z += dt * 3.2;
+            }
+            if (obs.anvilShadow) {
+              const sp = 0.25 + Math.min(1, obs.anvilTimer / 0.62) * 0.43;
+              obs.anvilShadow.scale.setScalar(sp);
+            }
+            if (obs.anvilTimer >= 0.62 || distAhead < Math.max(9, currentSpeed * 0.72)) {
+              obs.anvilState = 'falling';
+              obs.anvilTimer = 0;
+              if (obs.anvilVisual) obs.anvilVisual.visible = true;
+            }
+          } else if (obs.anvilState === 'falling') {
+            obs.anvilTimer = (obs.anvilTimer ?? 0) + dt;
+            const p = Math.min(1, obs.anvilTimer / 0.40);
+            const y = 22 * (1 - p * p);
+            obs.anvilY = y;
+            if (obs.anvilVisual) obs.anvilVisual.position.y = y;
+            if (obs.anvilShadow) obs.anvilShadow.scale.setScalar(0.68 + p * 0.44);
+            if (obs.anvilWarningRing) {
+              const pulse = 1.05 + Math.sin(obs.anvilTimer * 36) * 0.16;
+              obs.anvilWarningRing.scale.setScalar(pulse);
+            }
+
+            if (y <= 2.3) {
+              obs.minY = Math.max(0, y);
+              obs.maxY = y + 1.48;
+            } else {
+              obs.minY = 10;
+              obs.maxY = 12;
+            }
+
+            if (p >= 1) {
+              obs.anvilState = 'landed';
+              obs.anvilY = 0;
+              obs.minY = 0;
+              obs.maxY = 1.48;
+              obs.anvilBounce = 0.24;
+              if (obs.anvilVisual) obs.anvilVisual.position.y = 0;
+              if (obs.anvilWarningRing) obs.anvilWarningRing.visible = false;
+              if (obs.anvilShadow) obs.anvilShadow.scale.setScalar(1.12);
+              events.push({
+                type: 'anvil_slam',
+                worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.1),
+                playAudio: Boolean(obs.anvilPlayAudio),
+              });
+            }
+          } else if (obs.anvilState === 'landed' && (obs.anvilBounce ?? 0) > 0 && obs.anvilVisual) {
+            obs.anvilBounce = Math.max(0, (obs.anvilBounce ?? 0) - dt);
+            const b = obs.anvilBounce / 0.24;
+            obs.anvilVisual.scale.set(1 + b * 0.22, 1 - b * 0.28, 1 + b * 0.22);
+          }
+        }
+      }
+    }
+
+    const now = performance.now();
+    for (let i = this.retiredSegments.length - 1; i >= 0; i--) {
+      const seg = this.retiredSegments[i];
+      if (now - (seg.passedAt ?? now) > 1900) {
+        this.disposeSegment(seg);
+        this.retiredSegments.splice(i, 1);
+      }
+    }
+
+    return events;
+  }
+
+  private segmentWorldPos(
+    seg: TrackSegment,
+    s: number,
+    lateralX: number,
+    y: number
+  ): THREE.Vector3 {
+    const fwd = dirForward(seg.dirIndex);
+    const right = dirRight(seg.dirIndex);
+    return seg.origin
+      .clone()
+      .addScaledVector(fwd, s)
+      .addScaledVector(right, lateralX)
+      .add(new THREE.Vector3(0, y, 0));
+  }
+
+  public clearAll(): void {
+    for (const seg of this.segments) {
+      this.scene.remove(seg.group);
+    }
+    for (const seg of this.retiredSegments) {
+      this.scene.remove(seg.group);
+    }
+    for (const stub of this.stubGroups) {
+      this.scene.remove(stub);
+    }
+    this.segments = [];
+    this.retiredSegments = [];
+    this.stubGroups = [];
+    this.segmentPathDist.clear();
+    this.segmentOrder.clear();
+  }
+
+  private computeBiomeAt(): BiomeId {
+    return this.stage;
+  }
+
+  private parkZoneForOrder(order: number): ParkZoneId {
+    const idx = ((order % 3) + 3) % 3;
+    return idx === 0 ? 'sidewalk' : idx === 1 ? 'meadow' : 'fitness';
+  }
+
+  private getDeckTexture(biome: BiomeId, parkZone?: ParkZoneId): THREE.CanvasTexture {
+    if (biome !== 'park') return createDesertRoadTexture();
+    switch (parkZone) {
+      case 'meadow':
+        return createMeadowPathTexture();
+      case 'fitness':
+        return createFitnessTrackTexture();
+      case 'sidewalk':
+      default:
+        return createSidewalkTexture();
+    }
+  }
+
+  private ensureOutgoingBranches(segment: TrackSegment): void {
+    const fwd = dirForward(segment.dirIndex);
+    const right = dirRight(segment.dirIndex);
+    const jCenter = segment.origin
+      .clone()
+      .addScaledVector(fwd, segment.length + TRACK_WIDTH / 2);
+
+    const parentDist = this.segmentPathDist.get(segment.id) ?? 0;
+    const childDist = parentDist + segment.length + TRACK_WIDTH;
+    const parentOrder = this.segmentOrder.get(segment.id) ?? 0;
+    const childOrder = parentOrder + 1;
+
+    const makeChildJunction = (): JunctionKind => {
+      const r = Math.random();
+      if (r < 0.36) return 'left';
+      if (r < 0.72) return 'right';
+      return 'tee';
+    };
+
+    if (segment.junctionKind === 'left' || segment.junctionKind === 'tee') {
+      if (!segment.leftBranch) {
+        const leftOrigin = jCenter.clone().addScaledVector(right, -TRACK_WIDTH / 2);
+        const leftDir = turnLeft(segment.dirIndex);
+        const len =
+          this.stage === 'park' && childDist >= 385
+            ? 64 + Math.floor(Math.random() * 12)
+            : 54 + Math.floor(Math.random() * 14);
+        segment.leftBranch = this.createSegment(
+          leftOrigin,
+          leftDir,
+          len,
+          makeChildJunction(),
+          false,
+          childDist,
+          childOrder
+        );
+        this.addPreviewStubs(segment.leftBranch);
+      }
+    }
+
+    if (segment.junctionKind === 'right' || segment.junctionKind === 'tee') {
+      if (!segment.rightBranch) {
+        const rightOrigin = jCenter.clone().addScaledVector(right, TRACK_WIDTH / 2);
+        const rightDir = turnRight(segment.dirIndex);
+        const len =
+          this.stage === 'park' && childDist >= 385
+            ? 64 + Math.floor(Math.random() * 12)
+            : 54 + Math.floor(Math.random() * 14);
+        segment.rightBranch = this.createSegment(
+          rightOrigin,
+          rightDir,
+          len,
+          makeChildJunction(),
+          false,
+          childDist,
+          childOrder
+        );
+        this.addPreviewStubs(segment.rightBranch);
+      }
+    }
+  }
+
+  private addPreviewStubs(branch: TrackSegment): void {
+    const fwd = dirForward(branch.dirIndex);
+    const right = dirRight(branch.dirIndex);
+    const jCenter = branch.origin
+      .clone()
+      .addScaledVector(fwd, branch.length + TRACK_WIDTH / 2);
+
+    const branchOrder = this.segmentOrder.get(branch.id) ?? 0;
+    const nextParkZone =
+      branch.biome === 'park' ? this.parkZoneForOrder(branchOrder + 1) : undefined;
+    const baseDeckTex = this.getDeckTexture(branch.biome, nextParkZone);
+
+    const addStub = (origin: THREE.Vector3, dir: DirIndex) => {
+      const stub = new THREE.Group();
+      stub.position.copy(origin);
+      stub.rotation.y = dirYaw(dir);
+      stub.userData.ownerSegId = branch.id;
+
+      const deckMat = getToonMaterial(0xffffff, { map: baseDeckTex });
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(TRACK_WIDTH, 0.22, 16), deckMat);
+      deck.position.set(0, -0.11, -8);
+      deck.receiveShadow = true;
+      stub.add(deck);
+
+      this.scene.add(stub);
+      this.stubGroups.push(stub);
+    };
+
+    if (branch.junctionKind === 'left' || branch.junctionKind === 'tee') {
+      addStub(jCenter.clone().addScaledVector(right, -TRACK_WIDTH / 2), turnLeft(branch.dirIndex));
+    }
+    if (branch.junctionKind === 'right' || branch.junctionKind === 'tee') {
+      addStub(jCenter.clone().addScaledVector(right, TRACK_WIDTH / 2), turnRight(branch.dirIndex));
+    }
+  }
+
+  private cleanupStubsForSegment(_chosen: TrackSegment): void {
+    for (const stub of this.stubGroups) {
+      this.scene.remove(stub);
+    }
+    this.stubGroups = [];
+  }
+
+  private disposeSegment(seg: TrackSegment): void {
+    this.scene.remove(seg.group);
+    this.segmentPathDist.delete(seg.id);
+    this.segmentOrder.delete(seg.id);
+    const idx = this.segments.indexOf(seg);
+    if (idx !== -1) {
+      this.segments.splice(idx, 1);
+    }
+  }
+
+  private createSegment(
+    origin: THREE.Vector3,
+    dirIndex: DirIndex,
+    length: number,
+    junctionKind: JunctionKind,
+    isFirst: boolean,
+    pathDist: number,
+    segOrder = 0
+  ): TrackSegment {
+    const biome = this.computeBiomeAt();
+    const parkZone: ParkZoneId | undefined =
+      biome === 'park' ? this.parkZoneForOrder(segOrder) : undefined;
+    const group = new THREE.Group();
+    group.position.copy(origin);
+    group.rotation.y = dirYaw(dirIndex);
+
+    // 1. Road / Park Section deck
+    const baseDeckTex = this.getDeckTexture(biome, parkZone);
+    const deckTex = baseDeckTex.clone();
+    deckTex.needsUpdate = true;
+    deckTex.repeat.set(1, Math.max(1, Math.round(length / 7.5)));
+    const deckMat = getToonMaterial(0xffffff, { map: deckTex });
+
+    const boardwalk = new THREE.Mesh(new THREE.BoxGeometry(TRACK_WIDTH, 0.24, length), deckMat);
+    boardwalk.position.set(0, -0.12, -length / 2);
+    boardwalk.receiveShadow = true;
+    group.add(boardwalk);
+
+    // 2. Junction square at the end
+    const jMat = getToonMaterial(0xffffff, { map: baseDeckTex });
+    const junctionDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(TRACK_WIDTH, 0.24, TRACK_WIDTH),
+      jMat
+    );
+    junctionDeck.position.set(0, -0.12, -(length + TRACK_WIDTH / 2));
+    junctionDeck.receiveShadow = true;
+    group.add(junctionDeck);
+
+    // 3. Yellow/black striped Turn Approach Crosswalk mat
+    const crosswalkMat = getToonMaterial(0xffffff, { map: createCrosswalkTexture() });
+    const crosswalk = new THREE.Mesh(
+      new THREE.PlaneGeometry(TRACK_WIDTH - 0.55, 8.2),
+      crosswalkMat
+    );
+    crosswalk.rotation.x = -Math.PI / 2;
+    crosswalk.position.set(0, 0.022, -(length - 4.3));
+    crosswalk.receiveShadow = true;
+    group.add(crosswalk);
+
+    // 4. Looney Tunes Painted Brick Tunnel Wall (framed by desert mesa cliff in Canyon!)
+    const wallMat = getToonMaterial(0xffffff, { map: createPaintedTunnelTexture() });
+    const wallBackingMat = getToonMaterial(biome === 'park' ? 0xa43429 : 0xb6341a);
+    const brickWall = new THREE.Mesh(
+      new THREE.BoxGeometry(TRACK_WIDTH + 0.6, 4.3, 0.75),
+      [wallBackingMat, wallBackingMat, wallBackingMat, wallBackingMat, wallMat, wallBackingMat]
+    );
+    brickWall.position.set(0, 2.15, -(length + TRACK_WIDTH + 0.36));
+    brickWall.castShadow = true;
+    brickWall.receiveShadow = true;
+    addCartoonOutline(brickWall, 1.02);
+    group.add(brickWall);
+
+    if (biome !== 'park') {
+      const rockMat = getToonMaterial(0xffffff, {
+        map: createMesaRockTexture(),
+      });
+      for (const side of [-1, 1]) {
+        const cliff = new THREE.Mesh(new THREE.BoxGeometry(4.4, 8.2, 3.6), rockMat);
+        cliff.position.set(side * (TRACK_WIDTH / 2 + 2.2), 4.1, -(length + TRACK_WIDTH + 1.6));
+        cliff.castShadow = true;
+        addCartoonOutline(cliff, 1.03);
+        group.add(cliff);
+      }
+      const capCliff = new THREE.Mesh(new THREE.BoxGeometry(TRACK_WIDTH + 6.4, 2.8, 3.2), rockMat);
+      capCliff.position.set(0, 5.7, -(length + TRACK_WIDTH + 1.4));
+      addCartoonOutline(capCliff, 1.02);
+      group.add(capCliff);
+    }
+
+    // 5. Tall Cartoon Arrow Signpost mounted prominently above the tunnel wall
+    const signMesh = this.buildArrowSignpost(junctionKind);
+    signMesh.position.set(0, 3.65, -(length + TRACK_WIDTH - 0.25));
+    group.add(signMesh);
+
+    const tumbleweeds: TumbleweedProp[] = [];
+    const animatedProps: AnimatedSceneryProp[] = [];
+
+    // 6. Biome-specific verges, fences/rails & landmark scenery
+    if (biome === 'park') {
+      this.buildParkScenery(
+        group,
+        length,
+        junctionKind,
+        isFirst,
+        parkZone ?? 'sidewalk',
+        animatedProps
+      );
+    } else {
+      this.buildCanyonScenery(group, length, junctionKind, isFirst, tumbleweeds);
+    }
+
+    const segment: TrackSegment = {
+      id: this.nextSegmentId++,
+      origin: origin.clone(),
+      dirIndex,
+      length,
+      junctionKind,
+      biome,
+      parkZone,
+      group,
+      obstacles: [],
+      collectibles: [],
+      tumbleweeds,
+      animatedProps,
+      leftBranch: null,
+      rightBranch: null,
+      signMesh,
+    };
+
+    this.segmentPathDist.set(segment.id, pathDist);
+    this.segmentOrder.set(segment.id, segOrder);
+    this.populateGameplayItems(segment, isFirst, pathDist);
+
+    this.scene.add(group);
+    this.segments.push(segment);
+    return segment;
+  }
+
+  private buildArrowSignpost(kind: JunctionKind): THREE.Group {
+    const g = new THREE.Group();
+    const poleMat = getToonMaterial(0x7c4a1d);
+    const boardMat = getToonMaterial(0xffffff, { map: createSignArrowTexture(kind) });
+    const frameMat = getToonMaterial(0xffd43b);
+
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.5, 8), poleMat);
+    post.position.y = 0.2;
+    addCartoonOutline(post, 1.08);
+    g.add(post);
+
+    const signBox = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 1.55, 0.24),
+      [frameMat, frameMat, frameMat, frameMat, boardMat, frameMat]
+    );
+    signBox.position.y = 1.05;
+    signBox.castShadow = true;
+    addCartoonOutline(signBox, 1.04);
+    g.add(signBox);
+
+    return g;
+  }
+
+  private buildParkScenery(
+    group: THREE.Group,
+    length: number,
+    junctionKind: JunctionKind,
+    isFirst: boolean,
+    parkZone: ParkZoneId,
+    animatedProps: AnimatedSceneryProp[]
+  ): void {
+    const grassWidth = 24;
+    const makeGrassPatch = (w: number, d: number, x: number, z: number) => {
+      const tex = createGrassTexture().clone();
+      tex.needsUpdate = true;
+      tex.repeat.set(Math.max(1, Math.round(w / 6)), Math.max(1, Math.round(d / 6)));
+      const mat = getToonMaterial(0xffffff, { map: tex });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), mat);
+      mesh.position.set(x, -0.22, z);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    };
+
+    makeGrassPatch(grassWidth, length, -(TRACK_WIDTH / 2 + grassWidth / 2), -length / 2);
+    makeGrassPatch(grassWidth, length, TRACK_WIDTH / 2 + grassWidth / 2, -length / 2);
+
+    if (isFirst) {
+      makeGrassPatch(TRACK_WIDTH + grassWidth * 2, 18, 0, 9);
+      const startDeck = new THREE.Mesh(
+        new THREE.BoxGeometry(TRACK_WIDTH, 0.24, 14),
+        getToonMaterial(0xffffff, { map: this.getDeckTexture('park', parkZone) })
+      );
+      startDeck.position.set(0, -0.12, 7);
+      startDeck.receiveShadow = true;
+      group.add(startDeck);
+    }
+
+    makeGrassPatch(TRACK_WIDTH + grassWidth * 2, 18, 0, -(length + TRACK_WIDTH + 9));
+
+    const addZoneEdge = (x: number, centerZ: number, runLen: number) => {
+      if (parkZone === 'sidewalk') {
+        this.addSidewalkCurbRun(group, x, centerZ, runLen);
+      } else if (parkZone === 'fitness') {
+        this.addFitnessCurbRun(group, x, centerZ, runLen);
+      } else {
+        this.addGrassBorderRun(group, x + Math.sign(x) * 0.24, centerZ, runLen);
+      }
+    };
+
+    if (junctionKind === 'left') {
+      makeGrassPatch(
+        grassWidth,
+        TRACK_WIDTH,
+        TRACK_WIDTH / 2 + grassWidth / 2,
+        -(length + TRACK_WIDTH / 2)
+      );
+      addZoneEdge(TRACK_WIDTH / 2 + 0.16, -(length + TRACK_WIDTH / 2), TRACK_WIDTH - 0.6);
+    } else if (junctionKind === 'right') {
+      makeGrassPatch(
+        grassWidth,
+        TRACK_WIDTH,
+        -(TRACK_WIDTH / 2 + grassWidth / 2),
+        -(length + TRACK_WIDTH / 2)
+      );
+      addZoneEdge(-(TRACK_WIDTH / 2 + 0.16), -(length + TRACK_WIDTH / 2), TRACK_WIDTH - 0.6);
+    }
+
+    const edgeRunLen = isFirst ? length + 13.2 : length - 0.8;
+    const edgeCenterZ = isFirst ? -(length - 14) / 2 : -length / 2;
+    for (const side of [-1, 1]) {
+      addZoneEdge(side * (TRACK_WIDTH / 2 + 0.16), edgeCenterZ, edgeRunLen);
+    }
+
+    if (isFirst) {
+      const peekBush = this.buildBush(1.38);
+      peekBush.position.set(3.85, 0, 1.35);
+      group.add(peekBush);
+
+      const startHouseL = this.buildHouse(0xffd6a5, 0xe63946);
+      startHouseL.position.set(-9.4, 0, 8.8);
+      startHouseL.rotation.y = Math.PI * 0.65;
+      group.add(startHouseL);
+
+      const startHouseR = this.buildHouse(0xa0c4ff, 0xfb8500);
+      startHouseR.position.set(9.8, 0, 9.6);
+      startHouseR.rotation.y = -Math.PI * 0.65;
+      group.add(startHouseR);
+
+      const startTreeL = this.buildTree(1.1);
+      startTreeL.position.set(-6.0, 0, 5.2);
+      group.add(startTreeL);
+
+      const startTreeR = this.buildTree(1.05);
+      startTreeR.position.set(6.4, 0, 5.8);
+      group.add(startTreeR);
+
+      if (parkZone === 'sidewalk') {
+        const lampL = this.buildLamppost();
+        lampL.position.set(-4.35, 0, 2.5);
+        group.add(lampL);
+        const lampR = this.buildLamppost();
+        lampR.position.set(4.35, 0, -2.5);
+        group.add(lampR);
+      }
+    }
+
+    const houseColors = [0xffadad, 0xffd6a5, 0xfdffb6, 0xa0c4ff, 0xcaffbf];
+    const roofColors = [0xe63946, 0x3a86ff, 0xfb8500, 0x8338ec];
+
+    let cursor = isFirst ? 11 : 9;
+    let idx = 0;
+    while (cursor < length - 8) {
+      for (const side of [-1, 1]) {
+        const z = -cursor - (side === 1 ? 3 : 0);
+        if (z < -(length - 5)) continue;
+
+        if (parkZone === 'sidewalk') {
+          if ((idx + (side > 0 ? 1 : 0)) % 2 === 0) {
+            const lamp = this.buildLamppost();
+            lamp.position.set(side * 4.35, 0, z + 2.2);
+            group.add(lamp);
+
+            const house = this.buildHouse(
+              houseColors[(this.nextSegmentId + idx + (side > 0 ? 2 : 0)) % houseColors.length],
+              roofColors[(this.nextSegmentId + idx) % roofColors.length]
+            );
+            house.position.set(side * 10.4, 0, z);
+            house.rotation.y = side === 1 ? -Math.PI / 2 : Math.PI / 2;
+            group.add(house);
+          } else {
+            const bench = this.buildSidewalkBench(side);
+            bench.position.set(side * 5.25, 0, z + 1.5);
+            group.add(bench);
+
+            const planter = this.buildFlowerPlanter(idx + (side > 0 ? 1 : 0));
+            planter.position.set(side * 4.55, 0, z - 2.4);
+            group.add(planter);
+
+            const tree = this.buildTree(0.95 + ((idx * 17) % 4) * 0.1);
+            tree.position.set(side * 7.6, 0, z);
+            group.add(tree);
+          }
+        } else if (parkZone === 'meadow') {
+          if ((idx + (side > 0 ? 1 : 0)) % 2 === 0) {
+            const tree = this.buildTree(1.08 + ((idx * 13) % 4) * 0.12);
+            tree.position.set(side * 6.4, 0, z);
+            group.add(tree);
+
+            const pine = this.buildPineTree(1.0 + (idx % 3) * 0.14);
+            pine.position.set(side * 10.4, 0, z - 2.5);
+            group.add(pine);
+          } else {
+            const picnic = this.buildPicnicSpot(idx);
+            picnic.position.set(side * 8.1, 0, z);
+            group.add(picnic);
+
+            const pine = this.buildPineTree(0.92 + (idx % 2) * 0.15);
+            pine.position.set(side * 6.2, 0, z + 3.2);
+            group.add(pine);
+          }
+
+          const bush = this.buildBush(0.95);
+          bush.position.set(side * 4.95, 0, z + 2.8);
+          group.add(bush);
+        } else {
+          // Fitness / gym zone: outdoor gym pads + background kids safely at |x| >= 6.4
+          const pad = this.buildFitnessPad();
+          pad.position.set(side * 8.0, -0.09, z);
+          group.add(pad);
+
+          const equipType = (idx + (side > 0 ? 1 : 0)) % 3;
+          if (equipType === 0) {
+            const rig = this.buildPullUpRig();
+            rig.position.set(side * 6.85, 0, z);
+            group.add(rig);
+
+            const kidProp = this.buildJumpingJacksKidProp(side, idx);
+            kidProp.group.position.set(side * 8.85, 0, z + 0.6);
+            group.add(kidProp.group);
+            animatedProps.push({ update: (t) => kidProp.update(t) });
+          } else if (equipType === 1) {
+            const bench = this.buildWeightBench();
+            bench.position.set(side * 6.95, 0, z);
+            bench.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+            group.add(bench);
+
+            const ropeKid = this.buildJumpRopeKidProp(side, idx);
+            ropeKid.group.position.set(side * 8.8, 0, z - 0.5);
+            group.add(ropeKid.group);
+            animatedProps.push({ update: (t) => ropeKid.update(t) });
+          } else {
+            const dips = this.buildDipBarsStation();
+            dips.position.set(side * 6.8, 0, z);
+            group.add(dips);
+
+            const soccerKids = this.buildSoccerPassKidsProp(side, idx);
+            soccerKids.group.position.set(side * 9.0, 0, z);
+            group.add(soccerKids.group);
+            animatedProps.push({ update: (t) => soccerKids.update(t) });
+          }
+
+          const bgTree = this.buildTree(1.05 + (idx % 3) * 0.1);
+          bgTree.position.set(side * 12.2, 0, z + 1.8);
+          group.add(bgTree);
+        }
+      }
+
+      if (idx % 2 === 0) {
+        const cloud = this.buildCloud();
+        cloud.position.set(
+          (idx % 4 === 0 ? -1 : 1) * (10 + (idx % 3) * 4),
+          13.5 + (idx % 3) * 1.5,
+          -cursor
+        );
+        group.add(cloud);
+      }
+
+      cursor += 15;
+      idx++;
+    }
+
+    if (parkZone === 'meadow') {
+      const backTreeL = this.buildTree(1.3);
+      backTreeL.position.set(-6.2, 0, -(length + TRACK_WIDTH + 5.8));
+      group.add(backTreeL);
+      const backPineR = this.buildPineTree(1.25);
+      backPineR.position.set(6.5, 0, -(length + TRACK_WIDTH + 6.4));
+      group.add(backPineR);
+    } else if (parkZone === 'fitness') {
+      const backRig = this.buildPullUpRig();
+      backRig.position.set(6.8, 0, -(length + TRACK_WIDTH + 6.5));
+      group.add(backRig);
+      const backTree = this.buildTree(1.25);
+      backTree.position.set(-6.2, 0, -(length + TRACK_WIDTH + 5.5));
+      group.add(backTree);
+    } else {
+      const backHouse = this.buildHouse(0xffd6a5, 0x3a86ff);
+      backHouse.position.set(6.5, 0, -(length + TRACK_WIDTH + 6.5));
+      group.add(backHouse);
+      const backTree = this.buildTree(1.2);
+      backTree.position.set(-5.8, 0, -(length + TRACK_WIDTH + 5.2));
+      group.add(backTree);
+    }
+  }
+
+  private addSidewalkCurbRun(
+    group: THREE.Group,
+    x: number,
+    centerZ: number,
+    runLen: number
+  ): void {
+    const stoneMat = getToonMaterial(0xdad2c3);
+    const topMat = getToonMaterial(0xeae3d5);
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, runLen), stoneMat);
+    curb.position.set(x, 0.09, centerZ);
+    curb.receiveShadow = true;
+    addCartoonOutline(curb, 1.03);
+    group.add(curb);
+
+    const jointCount = Math.max(4, Math.floor(runLen / 3.5));
+    for (let i = 0; i < jointCount; i++) {
+      const offset = -runLen / 2 + 0.5 + (i * (runLen - 1)) / Math.max(1, jointCount - 1);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.05, 0.14), topMat);
+      cap.position.set(x, 0.19, centerZ + offset);
+      group.add(cap);
+    }
+  }
+
+  private addGrassBorderRun(
+    group: THREE.Group,
+    x: number,
+    centerZ: number,
+    runLen: number
+  ): void {
+    const turfMat = getToonMaterial(0x47b438);
+    const flowerColors = [0xffd43b, 0xff85a1, 0xfff9db, 0xa5f3fc];
+    const tuftCount = Math.max(5, Math.floor(runLen / 2.6));
+    for (let i = 0; i < tuftCount; i++) {
+      const offset = -runLen / 2 + 0.8 + (i * (runLen - 1.6)) / Math.max(1, tuftCount - 1);
+      const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.42 + (i % 3) * 0.08, 8, 6), turfMat);
+      tuft.scale.set(1.1, 0.55, 1.25);
+      tuft.position.set(x + (i % 2 === 0 ? 0.12 : -0.05), 0.12, centerZ + offset);
+      addCartoonOutline(tuft, 1.07);
+      group.add(tuft);
+
+      if (i % 2 === 0) {
+        const fl = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 6, 5),
+          getToonMaterial(flowerColors[i % flowerColors.length])
+        );
+        fl.position.set(x + 0.05, 0.34, centerZ + offset + 0.3);
+        group.add(fl);
+      }
+    }
+  }
+
+  private addFitnessCurbRun(
+    group: THREE.Group,
+    x: number,
+    centerZ: number,
+    runLen: number
+  ): void {
+    const cyanMat = getToonMaterial(0x38b6ff);
+    const whiteMat = getToonMaterial(0xf8f9fa);
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, runLen), cyanMat);
+    curb.position.set(x, 0.11, centerZ);
+    addCartoonOutline(curb, 1.03);
+    group.add(curb);
+
+    const postCount = Math.max(4, Math.floor(runLen / 4.2));
+    for (let i = 0; i < postCount; i++) {
+      const offset = -runLen / 2 + 0.8 + (i * (runLen - 1.6)) / Math.max(1, postCount - 1);
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.44, 8), whiteMat);
+      bollard.position.set(x, 0.22, centerZ + offset);
+      bollard.castShadow = true;
+      addCartoonOutline(bollard, 1.08);
+      group.add(bollard);
+    }
+  }
+
+  private buildLamppost(): THREE.Group {
+    const g = new THREE.Group();
+    const poleMat = getToonMaterial(0x252734);
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xfff3a0 });
+    const capMat = getToonMaterial(0xffd43b);
+
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.26, 0.48, 8), poleMat);
+    base.position.y = 0.24;
+    addCartoonOutline(base, 1.08);
+
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 3.4, 8), poleMat);
+    pole.position.y = 2.0;
+    pole.castShadow = true;
+    addCartoonOutline(pole, 1.08);
+
+    const globe = new THREE.Mesh(new THREE.SphereGeometry(0.30, 10, 8), glowMat);
+    globe.position.y = 3.85;
+    addCartoonOutline(globe, 1.08);
+
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.24, 8), capMat);
+    cap.position.y = 4.18;
+    addCartoonOutline(cap, 1.08);
+
+    g.add(base, pole, globe, cap);
+    return g;
+  }
+
+  private buildSidewalkBench(side: number): THREE.Group {
+    const g = new THREE.Group();
+    g.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+    const woodMat = getToonMaterial(0xe5a451);
+    const ironMat = getToonMaterial(0x252734);
+
+    for (const sx of [-0.72, 0.72]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.65, 0.45), ironMat);
+      leg.position.set(sx, 0.32, 0);
+      addCartoonOutline(leg, 1.08);
+      g.add(leg);
+    }
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.10, 0.46), woodMat);
+    seat.position.set(0, 0.46, 0.05);
+    seat.castShadow = true;
+    addCartoonOutline(seat, 1.05);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.42, 0.10), woodMat);
+    back.position.set(0, 0.76, -0.18);
+    back.castShadow = true;
+    addCartoonOutline(back, 1.05);
+    g.add(seat, back);
+    return g;
+  }
+
+  private buildFlowerPlanter(seed: number): THREE.Group {
+    const g = new THREE.Group();
+    const brickMat = getToonMaterial(0xd96a41);
+    const leafMat = getToonMaterial(0x38b000);
+    const flMat = getToonMaterial(seed % 2 === 0 ? 0xff85a1 : 0xffd43b);
+
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.42, 1.25), brickMat);
+    box.position.y = 0.21;
+    box.castShadow = true;
+    addCartoonOutline(box, 1.06);
+    g.add(box);
+
+    for (const fz of [-0.3, 0, 0.3]) {
+      const bush = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), leafMat);
+      bush.position.set(0, 0.52, fz);
+      addCartoonOutline(bush, 1.07);
+      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 5), flMat);
+      fl.position.set(0.08, 0.75, fz);
+      g.add(bush, fl);
+    }
+    return g;
+  }
+
+  private buildPineTree(scale: number): THREE.Group {
+    const g = new THREE.Group();
+    const trunkMat = getToonMaterial(0x8d5524);
+    const pineMat = getToonMaterial(0x2b8a3e);
+    const pineHiMat = getToonMaterial(0x40c057);
+
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 1.8, 8), trunkMat);
+    trunk.position.y = 0.9;
+    trunk.castShadow = true;
+    addCartoonOutline(trunk, 1.07);
+    g.add(trunk);
+
+    const tiers: [number, number, number, THREE.Material][] = [
+      [1.45, 2.0, 2.1, pineMat],
+      [1.15, 1.8, 3.15, pineHiMat],
+      [0.82, 1.5, 4.1, pineMat],
+    ];
+    for (const [r, h, y, mat] of tiers) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), mat);
+      cone.position.y = y;
+      cone.castShadow = true;
+      addCartoonOutline(cone, 1.05);
+      g.add(cone);
+    }
+    g.scale.setScalar(scale);
+    return g;
+  }
+
+  private buildPicnicSpot(seed: number): THREE.Group {
+    const g = new THREE.Group();
+    const clothMat = getToonMaterial(seed % 2 === 0 ? 0xff595e : 0x38b6ff);
+    const creamMat = getToonMaterial(0xfff8e7);
+    const basketMat = getToonMaterial(0xd99342);
+
+    const blanket = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.04, 2.4), clothMat);
+    blanket.position.y = 0.02;
+    addCartoonOutline(blanket, 1.03);
+    const inner = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.05, 1.5), creamMat);
+    inner.position.y = 0.025;
+    const basket = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.42, 0.52), basketMat);
+    basket.position.set(0.2, 0.25, -0.1);
+    basket.castShadow = true;
+    addCartoonOutline(basket, 1.06);
+    g.add(blanket, inner, basket);
+    return g;
+  }
+
+  private buildFitnessPad(): THREE.Mesh {
+    const padMat = getToonMaterial(0x4a6fa5);
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.14, 7.8), padMat);
+    pad.receiveShadow = true;
+    addCartoonOutline(pad, 1.02);
+    return pad;
+  }
+
+  private buildPullUpRig(): THREE.Group {
+    const g = new THREE.Group();
+    const tealMat = getToonMaterial(0x00b4d8);
+    const barMat = getToonMaterial(0xffd43b);
+
+    for (const [px, pz] of [
+      [-1.0, -1.0],
+      [1.0, -1.0],
+      [-1.0, 1.0],
+      [1.0, 1.0],
+    ]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.7, 8), tealMat);
+      post.position.set(px, 1.35, pz);
+      post.castShadow = true;
+      addCartoonOutline(post, 1.08);
+      g.add(post);
+    }
+
+    for (const sx of [-1.0, 1.0]) {
+      const sideBar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.08, 8), tealMat);
+      sideBar.rotation.x = Math.PI / 2;
+      sideBar.position.set(sx, 2.65, 0);
+      addCartoonOutline(sideBar, 1.08);
+      g.add(sideBar);
+    }
+
+    for (const bz of [-0.9, -0.3, 0.3, 0.9]) {
+      const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.06, 8), barMat);
+      rung.rotation.z = Math.PI / 2;
+      rung.position.set(0, 2.65, bz);
+      addCartoonOutline(rung, 1.08);
+      g.add(rung);
+    }
+    return g;
+  }
+
+  private buildWeightBench(): THREE.Group {
+    const g = new THREE.Group();
+    const frameMat = getToonMaterial(0x252734);
+    const padMat = getToonMaterial(0xe63946);
+    const chromeMat = getToonMaterial(0xdbe4ee);
+
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 1.5), padMat);
+    seat.position.set(0, 0.48, 0);
+    seat.castShadow = true;
+    addCartoonOutline(seat, 1.06);
+    g.add(seat);
+
+    for (const sx of [-0.45, 0.45]) {
+      const upright = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.15, 0.12), frameMat);
+      upright.position.set(sx, 0.58, -0.52);
+      upright.castShadow = true;
+      addCartoonOutline(upright, 1.08);
+      g.add(upright);
+    }
+
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.75, 8), chromeMat);
+    bar.rotation.z = Math.PI / 2;
+    bar.position.set(0, 1.12, -0.52);
+    g.add(bar);
+
+    for (const px of [-0.78, 0.78]) {
+      const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 12), padMat);
+      plate.rotation.z = Math.PI / 2;
+      plate.position.set(px, 1.12, -0.52);
+      addCartoonOutline(plate, 1.08);
+      g.add(plate);
+    }
+    return g;
+  }
+
+  private buildDipBarsStation(): THREE.Group {
+    const g = new THREE.Group();
+    const frameMat = getToonMaterial(0x00b4d8);
+    const barMat = getToonMaterial(0xffd43b);
+
+    for (const sx of [-0.46, 0.46]) {
+      for (const sz of [-0.85, 0.85]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 1.25, 8), frameMat);
+        post.position.set(sx, 0.625, sz);
+        post.castShadow = true;
+        addCartoonOutline(post, 1.08);
+        g.add(post);
+      }
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.82, 8), barMat);
+      rail.rotation.x = Math.PI / 2;
+      rail.position.set(sx, 1.26, 0);
+      addCartoonOutline(rail, 1.08);
+      g.add(rail);
+    }
+    return g;
+  }
+
+  private buildCartoonKidMesh(shirtHex: number, capHex: number): {
+    root: THREE.Group;
+    leftArm: THREE.Group;
+    rightArm: THREE.Group;
+    leftLeg: THREE.Group;
+    rightLeg: THREE.Group;
+  } {
+    const root = new THREE.Group();
+    const skinMat = getToonMaterial(0xffcca3);
+    const shirtMat = getToonMaterial(shirtHex);
+    const shortMat = getToonMaterial(0x3a4776);
+    const capMat = getToonMaterial(capHex);
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.26), shirtMat);
+    torso.position.y = 0.88;
+    torso.castShadow = true;
+    addCartoonOutline(torso, 1.06);
+
+    const shorts = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.24, 0.26), shortMat);
+    shorts.position.y = 0.54;
+    addCartoonOutline(shorts, 1.06);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), skinMat);
+    head.position.y = 1.32;
+    head.castShadow = true;
+    addCartoonOutline(head, 1.07);
+
+    const cap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.225, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      capMat
+    );
+    cap.position.y = 1.37;
+    addCartoonOutline(cap, 1.07);
+
+    const makeLimb = (x: number, y: number, w: number, h: number, mat: THREE.Material) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, y, 0);
+      const limb = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), mat);
+      limb.position.y = -h / 2;
+      limb.castShadow = true;
+      addCartoonOutline(limb, 1.09);
+      pivot.add(limb);
+      return pivot;
+    };
+
+    const leftArm = makeLimb(-0.28, 1.06, 0.12, 0.42, skinMat);
+    const rightArm = makeLimb(0.28, 1.06, 0.12, 0.42, skinMat);
+    const leftLeg = makeLimb(-0.13, 0.46, 0.14, 0.44, skinMat);
+    const rightLeg = makeLimb(0.13, 0.46, 0.14, 0.44, skinMat);
+
+    root.add(torso, shorts, head, cap, leftArm, rightArm, leftLeg, rightLeg);
+    return { root, leftArm, rightArm, leftLeg, rightLeg };
+  }
+
+  private buildJumpingJacksKidProp(side: number, seed: number): {
+    group: THREE.Group;
+    update: (time: number) => void;
+  } {
+    const g = new THREE.Group();
+    g.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+    const kid = this.buildCartoonKidMesh(0xff922b, 0x38b6ff);
+    g.add(kid.root);
+    const phase = seed * 1.1 + side;
+
+    return {
+      group: g,
+      update: (time: number) => {
+        const s = Math.abs(Math.sin(time * 4.5 + phase));
+        kid.root.position.y = s * 0.24;
+        kid.leftArm.rotation.z = -0.25 - s * 2.1;
+        kid.rightArm.rotation.z = 0.25 + s * 2.1;
+        kid.leftLeg.rotation.z = -s * 0.35;
+        kid.rightLeg.rotation.z = s * 0.35;
+      },
+    };
+  }
+
+  private buildJumpRopeKidProp(side: number, seed: number): {
+    group: THREE.Group;
+    update: (time: number) => void;
+  } {
+    const g = new THREE.Group();
+    g.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+    const kid = this.buildCartoonKidMesh(0x70e000, 0xe63946);
+    g.add(kid.root);
+
+    const ropePivot = new THREE.Group();
+    ropePivot.position.y = 0.88;
+    const ropeMat = getToonMaterial(0xffd43b);
+    const rope = new THREE.Mesh(
+      new THREE.TorusGeometry(0.84, 0.032, 6, 16, Math.PI * 1.3),
+      ropeMat
+    );
+    rope.rotation.z = -Math.PI * 0.15;
+    rope.rotation.y = Math.PI / 2;
+    ropePivot.add(rope);
+    g.add(ropePivot);
+
+    const phase = seed * 1.4;
+    return {
+      group: g,
+      update: (time: number) => {
+        const angle = time * 5.8 + phase;
+        ropePivot.rotation.x = angle;
+        kid.root.position.y = Math.max(0, Math.sin(angle)) * 0.28;
+        kid.leftArm.rotation.z = -0.55;
+        kid.rightArm.rotation.z = 0.55;
+      },
+    };
+  }
+
+  private buildSoccerPassKidsProp(_side: number, seed: number): {
+    group: THREE.Group;
+    update: (time: number) => void;
+  } {
+    const g = new THREE.Group();
+    const kidA = this.buildCartoonKidMesh(0x38b6ff, 0xffd43b);
+    kidA.root.position.set(0, 0, -1.65);
+    const kidB = this.buildCartoonKidMesh(0xff595e, 0x70e000);
+    kidB.root.position.set(0, 0, 1.65);
+    kidB.root.rotation.y = Math.PI;
+    g.add(kidA.root, kidB.root);
+
+    const ballMat = getToonMaterial(0xffffff);
+    const stripeMat = getToonMaterial(0x161221);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), ballMat);
+    ball.castShadow = true;
+    addCartoonOutline(ball, 1.08);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.045, 5, 10), stripeMat);
+    ball.add(band);
+    g.add(ball);
+
+    const phase = seed * 0.9;
+    return {
+      group: g,
+      update: (time: number) => {
+        const p = (Math.sin(time * 2.4 + phase) + 1) * 0.5;
+        ball.position.z = -1.2 + p * 2.4;
+        ball.position.y = 0.24 + Math.sin(p * Math.PI) * 0.72;
+        ball.rotation.x += 0.08;
+        kidA.rightLeg.rotation.x = Math.max(0, -Math.sin(time * 2.4 + phase)) * 0.65;
+        kidB.rightLeg.rotation.x = Math.max(0, Math.sin(time * 2.4 + phase)) * 0.65;
+      },
+    };
+  }
+
+  private buildCanyonScenery(
+    group: THREE.Group,
+    length: number,
+    junctionKind: JunctionKind,
+    isFirst: boolean,
+    tumbleweeds: TumbleweedProp[]
+  ): void {
+    const desertWidth = 34;
+
+    const makeSandPatch = (w: number, d: number, x: number, z: number) => {
+      const tex = createDesertSandTexture().clone();
+      tex.needsUpdate = true;
+      tex.repeat.set(Math.max(1, Math.round(w / 8)), Math.max(1, Math.round(d / 8)));
+      const mat = getToonMaterial(0xffffff, { map: tex });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), mat);
+      mesh.position.set(x, -0.22, z);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    };
+
+    makeSandPatch(desertWidth, length, -(TRACK_WIDTH / 2 + desertWidth / 2), -length / 2);
+    makeSandPatch(desertWidth, length, TRACK_WIDTH / 2 + desertWidth / 2, -length / 2);
+
+    if (isFirst) {
+      makeSandPatch(TRACK_WIDTH + desertWidth * 2, 18, 0, 9);
+      const startRoad = new THREE.Mesh(
+        new THREE.BoxGeometry(TRACK_WIDTH, 0.24, 14),
+        getToonMaterial(0xffffff, { map: createDesertRoadTexture() })
+      );
+      startRoad.position.set(0, -0.12, 7);
+      startRoad.receiveShadow = true;
+      group.add(startRoad);
+    }
+
+    makeSandPatch(TRACK_WIDTH + desertWidth * 2, 18, 0, -(length + TRACK_WIDTH + 9));
+
+    if (junctionKind === 'left') {
+      makeSandPatch(
+        desertWidth,
+        TRACK_WIDTH,
+        TRACK_WIDTH / 2 + desertWidth / 2,
+        -(length + TRACK_WIDTH / 2)
+      );
+      this.addCanyonGuardrailRun(
+        group,
+        TRACK_WIDTH / 2 + 0.15,
+        -(length + TRACK_WIDTH / 2),
+        TRACK_WIDTH - 0.6
+      );
+    } else if (junctionKind === 'right') {
+      makeSandPatch(
+        desertWidth,
+        TRACK_WIDTH,
+        -(TRACK_WIDTH / 2 + desertWidth / 2),
+        -(length + TRACK_WIDTH / 2)
+      );
+      this.addCanyonGuardrailRun(
+        group,
+        -(TRACK_WIDTH / 2 + 0.15),
+        -(length + TRACK_WIDTH / 2),
+        TRACK_WIDTH - 0.6
+      );
+    }
+
+    // Low rustic desert highway timber guardrails
+    const railRunLen = isFirst ? length + 13.2 : length - 0.8;
+    const railCenterZ = isFirst ? -(length - 14) / 2 : -length / 2;
+    for (const side of [-1, 1]) {
+      this.addCanyonGuardrailRun(group, side * (TRACK_WIDTH / 2 + 0.15), railCenterZ, railRunLen);
+    }
+
+    // Dogcatcher peek boulder & desert scrub + dramatic canyon framing on segment 0
+    if (isFirst) {
+      const peekScrub = this.buildDesertScrub(1.45);
+      peekScrub.position.set(3.85, 0, 1.35);
+      group.add(peekScrub);
+
+      const startMesaL = this.buildMesaPillar(13.5, 5.2, true);
+      startMesaL.position.set(-10.5, 0, 6.2);
+      group.add(startMesaL);
+
+      const startMesaR = this.buildMesaPillar(11.5, 4.6, false);
+      startMesaR.position.set(11.2, 0, 7.6);
+      group.add(startMesaR);
+
+      const startCactus = this.buildSaguaroCactus(1.15);
+      startCactus.position.set(-5.6, 0, 4.5);
+      group.add(startCactus);
+    }
+
+    // Rolling visual tumbleweeds drifting across sandy desert plains
+    const twCount = isFirst ? 4 : 3;
+    for (let i = 0; i < twCount; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const baseX =
+        isFirst && i === 0 ? -7.2 : side * (7.2 + (i % 3) * 2.4);
+      const baseZ =
+        isFirst && i === 0
+          ? -11
+          : -(14 + ((i + 0.5) / twCount) * Math.max(20, length - 24));
+      const twMesh = this.buildTumbleweed();
+      twMesh.scale.setScalar(1.15);
+      twMesh.position.set(baseX, 0.54, baseZ);
+      group.add(twMesh);
+      tumbleweeds.push({
+        mesh: twMesh,
+        baseX,
+        baseZ,
+        dir: side === -1 ? 1 : -1,
+        speed: 1.05 + (i % 3) * 0.28,
+        range: 2.1 + (i % 2) * 0.85,
+        phase: i * 1.7 + length * 0.1,
+      });
+    }
+
+    // Road Runner inspired towering red-rock mesas, balanced capstones, overhang anvil cliffs & saguaro cacti!
+    let cursor = isFirst ? 14 : 10;
+    let idx = 0;
+    while (cursor < length - 8) {
+      for (const side of [-1, 1]) {
+        const z = -cursor - (side === 1 ? 4 : 0);
+        if (z < -(length - 5)) continue;
+
+        if ((idx + (side > 0 ? 1 : 0)) % 3 === 0) {
+          // Overhanging red cliff with ACME anvil perched on top (image_3.png!)
+          const cliff = this.buildOverhangCliffWithAnvil(side);
+          cliff.position.set(side * 12.2, 0, z);
+          group.add(cliff);
+        } else {
+          // Towering red-rock sandstone mesa / balanced spire (image_2.png!)
+          const balanced = idx % 2 === 1;
+          const height = 10 + ((idx * 3 + (side > 0 ? 2 : 0)) % 8);
+          const mesa = this.buildMesaPillar(height, 4.4 + (idx % 2) * 1.4, balanced);
+          mesa.position.set(side * (10.5 + (idx % 3) * 3.2), 0, z);
+          group.add(mesa);
+        }
+
+        // Foreground saguaro cactus & desert scrub along road edge
+        if ((idx + (side > 0 ? 1 : 0)) % 2 === 0) {
+          const cactus = this.buildSaguaroCactus(0.95 + (idx % 3) * 0.14);
+          cactus.position.set(side * 5.8, 0, z + 2.5);
+          cactus.rotation.y = side * 0.4;
+          group.add(cactus);
+        } else {
+          const boulder = this.buildDesertBoulder(0.85 + (idx % 3) * 0.25);
+          boulder.position.set(side * 5.4, 0, z + 2.2);
+          group.add(boulder);
+        }
+
+        const scrub = this.buildDesertScrub(0.9);
+        scrub.position.set(side * 4.8, 0, z - 2.4);
+        group.add(scrub);
+      }
+
+      cursor += 19;
+      idx++;
+    }
+
+    // Towering distant mesas behind the painted canyon tunnel wall
+    const backMesaL = this.buildMesaPillar(16, 6.2, true);
+    backMesaL.position.set(-9.5, 0, -(length + TRACK_WIDTH + 9));
+    group.add(backMesaL);
+
+    const backMesaR = this.buildMesaPillar(13, 5.4, false);
+    backMesaR.position.set(9.8, 0, -(length + TRACK_WIDTH + 8.2));
+    group.add(backMesaR);
+  }
+
+  private addCanyonGuardrailRun(
+    group: THREE.Group,
+    x: number,
+    centerZ: number,
+    runLen: number
+  ): void {
+    const woodMat = getToonMaterial(0x7c4a1d);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, runLen), woodMat);
+    rail.position.set(x, 0.44, centerZ);
+    addCartoonOutline(rail, 1.04);
+    group.add(rail);
+
+    const postCount = Math.max(3, Math.floor(runLen / 2.8));
+    for (let i = 0; i < postCount; i++) {
+      const offset = -runLen / 2 + 0.5 + (i * (runLen - 1.0)) / Math.max(1, postCount - 1);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 0.22), woodMat);
+      post.position.set(x, 0.31, centerZ + offset);
+      post.castShadow = true;
+      addCartoonOutline(post, 1.06);
+      group.add(post);
+    }
+  }
+
+  private buildMesaPillar(
+    height: number,
+    baseWidth: number,
+    balancedTop: boolean
+  ): THREE.Group {
+    const g = new THREE.Group();
+    const rockMat = getToonMaterial(0xffffff, {
+      map: createMesaRockTexture(),
+    });
+
+    // Main faceted crimson sandstone spire (chunky Chuck Jones silhouette)
+    const lower = new THREE.Mesh(
+      new THREE.CylinderGeometry(baseWidth * 0.56, baseWidth * 0.78, height * 0.62, 6),
+      rockMat
+    );
+    lower.position.y = height * 0.31;
+    lower.castShadow = true;
+    lower.receiveShadow = true;
+    addCartoonOutline(lower, 1.03);
+    g.add(lower);
+
+    if (balancedTop) {
+      // Precarious pinched waist + top balanced sandstone block (image_2.png!)
+      const waist = new THREE.Mesh(
+        new THREE.CylinderGeometry(baseWidth * 0.18, baseWidth * 0.38, height * 0.14, 6),
+        rockMat
+      );
+      waist.position.y = height * 0.68;
+      addCartoonOutline(waist, 1.05);
+      g.add(waist);
+
+      const upperBlock = new THREE.Mesh(
+        new THREE.CylinderGeometry(baseWidth * 0.34, baseWidth * 0.26, height * 0.28, 6),
+        rockMat
+      );
+      upperBlock.position.y = height * 0.88;
+      upperBlock.castShadow = true;
+      addCartoonOutline(upperBlock, 1.04);
+      g.add(upperBlock);
+
+      const cap = new THREE.Mesh(
+        new THREE.BoxGeometry(baseWidth * 0.82, 0.75, baseWidth * 0.72),
+        rockMat
+      );
+      cap.position.y = height * 1.03;
+      addCartoonOutline(cap, 1.05);
+      g.add(cap);
+    } else {
+      const upper = new THREE.Mesh(
+        new THREE.CylinderGeometry(baseWidth * 0.36, baseWidth * 0.54, height * 0.40, 6),
+        rockMat
+      );
+      upper.position.y = height * 0.80;
+      upper.castShadow = true;
+      addCartoonOutline(upper, 1.04);
+      g.add(upper);
+    }
+
+    return g;
+  }
+
+  private buildOverhangCliffWithAnvil(side: number): THREE.Group {
+    const g = new THREE.Group();
+    const rockMat = getToonMaterial(0xffffff, {
+      map: createMesaRockTexture(),
+    });
+    const anvilMat = getToonMaterial(0x161221);
+
+    // Tall cliff base
+    const base = new THREE.Mesh(new THREE.BoxGeometry(5.6, 8.8, 4.8), rockMat);
+    base.position.set(side * 1.4, 4.4, 0);
+    base.castShadow = true;
+    addCartoonOutline(base, 1.03);
+    g.add(base);
+
+    // Dramatic cantilevered overhang shelf extending toward highway (image_3.png!)
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(5.4, 1.6, 4.2), rockMat);
+    shelf.position.set(-side * 1.8, 8.3, 0);
+    shelf.rotation.z = side * 0.08;
+    shelf.castShadow = true;
+    addCartoonOutline(shelf, 1.04);
+    g.add(shelf);
+
+    // Classic Looney Tunes black ACME ANVIL silhouette perched right on the tip!
+    const anvil = new THREE.Group();
+    anvil.position.set(-side * 3.8, 9.25, 0);
+    anvil.rotation.y = side > 0 ? Math.PI : 0;
+
+    const aBase = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.28, 0.72), anvilMat);
+    aBase.position.y = 0.14;
+    const aWaist = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.48, 0.48), anvilMat);
+    aWaist.position.y = 0.50;
+    const aTop = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.36, 0.68), anvilMat);
+    aTop.position.set(0.12, 0.90, 0);
+    const aHorn = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.72, 6), anvilMat);
+    aHorn.rotation.z = -Math.PI / 2;
+    aHorn.position.set(0.92, 0.92, 0);
+    anvil.add(aBase, aWaist, aTop, aHorn);
+    g.add(anvil);
+
+    return g;
+  }
+
+  private buildSaguaroCactus(scale: number): THREE.Group {
+    const g = new THREE.Group();
+    const cactusMat = getToonMaterial(0x41a636);
+
+    const trunk = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.9, 6, 10), cactusMat);
+    trunk.position.y = 1.15;
+    trunk.castShadow = true;
+    addCartoonOutline(trunk, 1.07);
+    g.add(trunk);
+
+    for (const [side, h, len] of [
+      [-1, 1.25, 0.75],
+      [1, 1.55, 0.65],
+    ] as [number, number, number][]) {
+      const horiz = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.42, 5, 8), cactusMat);
+      horiz.rotation.z = Math.PI / 2;
+      horiz.position.set(side * 0.38, h, 0);
+      addCartoonOutline(horiz, 1.08);
+      g.add(horiz);
+
+      const vert = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, len, 5, 8), cactusMat);
+      vert.position.set(side * 0.60, h + len * 0.52, 0);
+      vert.castShadow = true;
+      addCartoonOutline(vert, 1.08);
+      g.add(vert);
+    }
+
+    g.scale.setScalar(scale);
+    return g;
+  }
+
+  private buildDesertBoulder(scale: number): THREE.Group {
+    const g = new THREE.Group();
+    const rockMat = getToonMaterial(0xffffff, {
+      map: createMesaRockTexture(),
+    });
+    const b1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 0), rockMat);
+    b1.scale.set(1.2, 0.75, 1.0);
+    b1.position.y = 0.45;
+    b1.castShadow = true;
+    addCartoonOutline(b1, 1.07);
+    g.add(b1);
+    g.scale.setScalar(scale);
+    return g;
+  }
+
+  private buildDesertScrub(scale: number): THREE.Group {
+    const g = new THREE.Group();
+    const scrubMat = getToonMaterial(0x7ca644);
+    const p1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 0), scrubMat);
+    p1.position.set(0, 0.42, 0);
+    addCartoonOutline(p1, 1.06);
+    const p2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.48, 0), scrubMat);
+    p2.position.set(0.48, 0.32, 0.2);
+    addCartoonOutline(p2, 1.06);
+    g.add(p1, p2);
+    g.scale.setScalar(scale);
+    return g;
+  }
+
+  private buildHouse(wallColor: number, roofColor: number): THREE.Group {
+    const g = new THREE.Group();
+    const wallMat = getToonMaterial(wallColor);
+    const roofMat = getToonMaterial(roofColor);
+    const winMat = getToonMaterial(0x9bf6ff);
+    const doorMat = getToonMaterial(0x8d5524);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(5.2, 3.8, 4.6), wallMat);
+    body.position.y = 1.9;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    addCartoonOutline(body, 1.03);
+    g.add(body);
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(4.3, 2.5, 4), roofMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 5.0;
+    roof.castShadow = true;
+    addCartoonOutline(roof, 1.03);
+    g.add(roof);
+
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.8, 0.18), doorMat);
+    door.position.set(0, 0.9, 2.32);
+    addCartoonOutline(door, 1.05);
+    g.add(door);
+
+    for (const wx of [-1.5, 1.5]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.92, 0.18), winMat);
+      win.position.set(wx, 2.3, 2.32);
+      addCartoonOutline(win, 1.06);
+      g.add(win);
+    }
+
+    return g;
+  }
+
+  private buildTree(scale: number): THREE.Group {
+    const g = new THREE.Group();
+    const trunkMat = getToonMaterial(0x9c5a24);
+    const leafMat = getToonMaterial(0x38b000);
+    const leafHighlight = getToonMaterial(0x70e000);
+
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 2.2, 8), trunkMat);
+    trunk.position.y = 1.1;
+    trunk.castShadow = true;
+    addCartoonOutline(trunk, 1.06);
+    g.add(trunk);
+
+    const canopy1 = new THREE.Mesh(new THREE.SphereGeometry(1.45, 12, 10), leafMat);
+    canopy1.position.y = 3.1;
+    canopy1.castShadow = true;
+    addCartoonOutline(canopy1, 1.05);
+    g.add(canopy1);
+
+    const canopy2 = new THREE.Mesh(new THREE.SphereGeometry(1.05, 10, 8), leafHighlight);
+    canopy2.position.set(0.5, 3.85, 0.3);
+    addCartoonOutline(canopy2, 1.05);
+    g.add(canopy2);
+
+    g.scale.setScalar(scale);
+    return g;
+  }
+
+  private buildBush(scale: number): THREE.Group {
+    const g = new THREE.Group();
+    const bushMat = getToonMaterial(0x40b833);
+    const puff1 = new THREE.Mesh(new THREE.SphereGeometry(0.85, 10, 8), bushMat);
+    puff1.position.set(0, 0.6, 0);
+    addCartoonOutline(puff1, 1.06);
+    const puff2 = new THREE.Mesh(new THREE.SphereGeometry(0.65, 10, 8), bushMat);
+    puff2.position.set(0.6, 0.45, 0.25);
+    addCartoonOutline(puff2, 1.06);
+    const puff3 = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), bushMat);
+    puff3.position.set(-0.55, 0.42, -0.2);
+    addCartoonOutline(puff3, 1.06);
+    g.add(puff1, puff2, puff3);
+    g.scale.setScalar(scale);
+    return g;
+  }
+
+  private buildCloud(): THREE.Group {
+    const g = new THREE.Group();
+    const cloudMat = getToonMaterial(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.2 });
+    const c1 = new THREE.Mesh(new THREE.SphereGeometry(1.4, 10, 8), cloudMat);
+    const c2 = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8), cloudMat);
+    c2.position.set(1.3, -0.2, 0.2);
+    const c3 = new THREE.Mesh(new THREE.SphereGeometry(1.05, 10, 8), cloudMat);
+    c3.position.set(-1.25, -0.25, -0.1);
+    g.add(c1, c2, c3);
+    return g;
+  }
+
+  private buildTumbleweed(): THREE.Group {
+    const g = new THREE.Group();
+    const strawMat = getToonMaterial(0xb68d40);
+    const twigMat = getToonMaterial(0x8c6239);
+
+    const core = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), twigMat);
+    core.castShadow = true;
+    addCartoonOutline(core, 1.08);
+    g.add(core);
+
+    const ringGeo = new THREE.TorusGeometry(0.48, 0.052, 5, 10);
+    const angles: [number, number, number][] = [
+      [0, 0, 0],
+      [Math.PI / 2, 0.5, 0.2],
+      [0.45, Math.PI / 2, -0.4],
+      [-0.6, 0.3, Math.PI / 3],
+    ];
+    for (let i = 0; i < angles.length; i++) {
+      const [rx, ry, rz] = angles[i];
+      const hoop = new THREE.Mesh(ringGeo, i % 2 === 0 ? strawMat : twigMat);
+      hoop.rotation.set(rx, ry, rz);
+      hoop.castShadow = true;
+      addCartoonOutline(hoop, 1.07);
+      g.add(hoop);
+    }
+
+    return g;
+  }
+
+  private spawnRcCarWithKid(segment: TrackSegment, s: number, lane: number): void {
+    const centerX = LANE_OFFSETS[lane + 1];
+    this.addObstacle(segment, createRcCarObstacle(s, lane, centerX));
+    const kidSide: -1 | 1 = lane <= 0 ? -1 : 1;
+    const kid = createRcKidControllerProp(kidSide);
+    const kidZ = -Math.max(12, s - 6);
+    kid.group.position.set(kidSide * (TRACK_WIDTH / 2 + 1.35), 0, kidZ);
+    segment.group.add(kid.group);
+    segment.animatedProps.push({ update: (time) => kid.update(time) });
+  }
+
+  private populateGameplayItems(
+    segment: TrackSegment,
+    isFirst: boolean,
+    pathDist: number
+  ): void {
+    const startSafeS = isFirst ? 22 : 11;
+    const endSafeS = segment.length - 12.5;
+    const isDesert = segment.biome !== 'park';
+    let firstSpawnedRc = false;
+
+    if (isFirst) {
+      this.spawnBoneLine(segment, 0, READY_BONE_S + 5.5, 3, 2.8, 0.55);
+
+      if (this.pace === 'turbo') {
+        const h = createHydrantObstacle(28, 0, LANE_OFFSETS[1]);
+        this.addObstacle(segment, h);
+        this.spawnBoneArc(segment, 0, 28);
+
+        if (isDesert && endSafeS > 60) {
+          this.addObstacle(segment, createFallingAnvilObstacle(54, 1, LANE_OFFSETS[2], true));
+          this.spawnBoneLine(segment, 0, 51, 3, 2.6, 0.55);
+        } else if (!isDesert && endSafeS > 72) {
+          this.spawnRcCarWithKid(segment, 68, 1);
+          this.spawnBoneLine(segment, 1, 46, 3, 2.8, 0.55);
+          this.addCollectible(segment, 'chicken', 0, LANE_OFFSETS[1], 50, 0.72);
+          firstSpawnedRc = true;
+        }
+      } else {
+        this.spawnBoneLine(segment, -1, 24, 4, 3.0, 0.55);
+        if (endSafeS > 48) {
+          const hydrantS = isDesert ? 40 : 44;
+          this.addObstacle(segment, createHydrantObstacle(hydrantS, -1, LANE_OFFSETS[0]));
+          this.spawnBoneArc(segment, -1, hydrantS);
+
+          if (endSafeS > 76) {
+            const slideS = isDesert ? 64 : 70;
+            const slideObs = isDesert
+              ? createClotheslineObstacle(slideS, 0, LANE_OFFSETS[1], 1)
+              : createParkBranchObstacle(slideS, 0, LANE_OFFSETS[1], 1);
+            this.addObstacle(segment, slideObs);
+            this.spawnBoneLine(segment, 0, slideS - 3, 3, 3.0, 0.42);
+          }
+
+          if (isDesert && endSafeS > 94) {
+            this.addObstacle(segment, createFallingAnvilObstacle(88, 1, LANE_OFFSETS[2], true));
+            this.spawnBoneLine(segment, 0, 85, 3, 2.6, 0.55);
+          }
+
+          const crateS = isDesert ? 112 : 92;
+          if (endSafeS > crateS + 6) {
+            const crateLane = 1;
+            const blocker = isDesert
+              ? createAcmeCratesObstacle(crateS, crateLane, LANE_OFFSETS[2])
+              : createParkCartObstacle(crateS, crateLane, LANE_OFFSETS[2]);
+            this.addObstacle(segment, blocker);
+            this.addCollectible(segment, 'chicken', 0, LANE_OFFSETS[1], crateS, 0.72);
+          }
+
+          if (!isDesert && endSafeS > 128) {
+            this.spawnRcCarWithKid(segment, 124, -1);
+            this.spawnBoneLine(segment, 0, 108, 3, 2.8, 0.55);
+            firstSpawnedRc = true;
+          }
+        }
+      }
+
+      let cursor =
+        isFirst && this.pace !== 'turbo'
+          ? isDesert
+            ? 132
+            : firstSpawnedRc
+              ? 130
+              : 116
+          : isDesert
+            ? 74
+            : firstSpawnedRc
+              ? 78
+              : 44;
+      while (cursor < endSafeS - 4) {
+        cursor = this.spawnObstaclePatternRow(segment, cursor, pathDist, false, false);
+      }
+    } else {
+      const enterLane = Math.floor(Math.random() * 3) - 1;
+      this.spawnBoneLine(segment, enterLane, 4.5, 2, 2.8, 0.55);
+
+      let cursor = startSafeS + 2;
+      let rowIdx = 0;
+
+      // 400m+ periodic Park set-piece events (alternating Sprinkler Gauntlet & Ice Cream Cart Rush)
+      const hasParkSetPiece = !isDesert && pathDist >= 385 && segment.length >= 54;
+      if (hasParkSetPiece) {
+        const eventType = this.nextParkSetPiece;
+        this.nextParkSetPiece = eventType === 'sprinkler' ? 'icecream' : 'sprinkler';
+        const eventStart = eventType === 'sprinkler' ? 24 : 36;
+
+        while (cursor < eventStart - 12) {
+          cursor = this.spawnObstaclePatternRow(segment, cursor, pathDist, false, false);
+          rowIdx++;
+        }
+
+        const safeEventS = Math.min(segment.length - 16, Math.max(eventStart, cursor));
+        if (eventType === 'sprinkler') {
+          const pair = Math.random() < 0.5 ? -0.5 : 0.5;
+          const openLane = pair < 0 ? 1 : -1;
+          this.addObstacle(
+            segment,
+            createSprinklerObstacle(safeEventS, pair, pair * LANE_WIDTH, 2)
+          );
+          this.spawnBoneLine(segment, openLane, safeEventS - 2.4, 3, 2.4, 0.55);
+
+          const s2 = Math.min(endSafeS - 8, safeEventS + 15);
+          if (s2 > safeEventS + 10) {
+            this.addObstacle(
+              segment,
+              createSprinklerObstacle(s2, openLane, LANE_OFFSETS[openLane + 1], 1)
+            );
+            this.spawnBoneArc(segment, openLane, s2);
+            cursor = s2 + 13;
+          } else {
+            cursor = safeEventS + 13;
+          }
+        } else {
+          const lanes = [-1, 0, 1];
+          const lane1 = lanes[Math.floor(Math.random() * 3)];
+          const otherLanes = lanes.filter((l) => l !== lane1);
+          const lane2 = otherLanes[Math.floor(Math.random() * otherLanes.length)];
+          const rushS1 = Math.max(36, safeEventS);
+          const rushS2 = Math.min(segment.length - 14, rushS1 + 10);
+
+          if (rushS1 <= segment.length - 14) {
+            this.addObstacle(
+              segment,
+              createIceCreamRushObstacle(rushS1, lane1, LANE_OFFSETS[lane1 + 1])
+            );
+            this.spawnBoneLine(segment, otherLanes[0], rushS1 - 4, 3, 2.6, 0.55);
+          }
+
+          if (rushS2 > rushS1 + 6 && rushS2 <= segment.length - 14) {
+            this.addObstacle(
+              segment,
+              createIceCreamRushObstacle(rushS2, lane2, LANE_OFFSETS[lane2 + 1])
+            );
+            const safeFinal = lanes.find((l) => l !== lane2) ?? 0;
+            this.addCollectible(
+              segment,
+              'salmon',
+              safeFinal,
+              LANE_OFFSETS[safeFinal + 1],
+              rushS2 - 2,
+              0.72
+            );
+            cursor = rushS2 + 10;
+          } else {
+            cursor = rushS1 + 10;
+          }
+        }
+      }
+
+      while (cursor < endSafeS - 4) {
+        const forceAnvil = isDesert && rowIdx === 0;
+        const forceRc =
+          !isDesert &&
+          !hasParkSetPiece &&
+          rowIdx === 0 &&
+          cursor >= 34 &&
+          cursor <= segment.length - 14 &&
+          Math.random() < 0.72;
+        cursor = this.spawnObstaclePatternRow(segment, cursor, pathDist, forceAnvil, forceRc);
+        rowIdx++;
+      }
+    }
+
+    if (!isFirst) {
+      for (const obs of segment.obstacles) {
+        if (obs.kind === 'rccar' || obs.kind === 'tennisball' || obs.kind === 'icecream_rush') {
+          obs.mesh.visible = false;
+        }
+      }
+    }
+
+    const turnHintLane =
+      segment.junctionKind === 'left' ? -1 : segment.junctionKind === 'right' ? 1 : 0;
+    this.spawnBoneLine(segment, turnHintLane, segment.length - 8.5, 3, 2.6, 0.55);
+  }
+
+  private spawnObstaclePatternRow(
+    segment: TrackSegment,
+    s: number,
+    pathDist: number,
+    forceAnvil = false,
+    forceRc = false
+  ): number {
+    const preset = PACE_PRESETS[this.pace];
+    const absDist = pathDist + s;
+    const allowBall = absDist >= preset.ballStartDist;
+    const safeIncoming = s >= 34 && s <= segment.length - 14;
+    const isDesert = segment.biome !== 'park';
+    const parkZone = segment.parkZone ?? 'sidewalk';
+    const spacing =
+      preset.obstacleSpacingMin +
+      Math.random() * (preset.obstacleSpacingMax - preset.obstacleSpacingMin);
+
+    const roll = Math.random();
+
+    if (forceAnvil || (isDesert && roll < 0.28)) {
+      const lanes = [-1, 0, 1];
+      const openLane = lanes[Math.floor(Math.random() * 3)];
+      const anvilCount = Math.random() < 0.45 ? 2 : 1;
+      const targetLanes = lanes
+        .filter((l) => l !== openLane)
+        .sort(() => Math.random() - 0.5)
+        .slice(0, anvilCount);
+
+      for (let i = 0; i < targetLanes.length; i++) {
+        const lane = targetLanes[i];
+        const obs = createFallingAnvilObstacle(s, lane, LANE_OFFSETS[lane + 1], i === 0);
+        this.addObstacle(segment, obs);
+      }
+
+      if (Math.random() < 0.25) {
+        this.addCollectible(segment, 'chicken', openLane, LANE_OFFSETS[openLane + 1], s, 0.72);
+      } else {
+        this.spawnBoneLine(segment, openLane, s - 2.6, 3, 2.6, 0.55);
+      }
+      return s + spacing + 2;
+    }
+
+    if (!isDesert && safeIncoming && (forceRc || roll < 0.17)) {
+      const lane = Math.floor(Math.random() * 3) - 1;
+      this.spawnRcCarWithKid(segment, s, lane);
+
+      const safeLane = lane === 0 ? 1 : 0;
+      if (Math.random() < 0.35) {
+        this.addCollectible(segment, 'chicken', safeLane, LANE_OFFSETS[safeLane + 1], s - 3, 0.72);
+      } else {
+        this.spawnBoneLine(segment, lane, s - 6, 3, 2.5, 0.55);
+      }
+      return s + spacing + 5.5;
+    }
+
+    if (allowBall && safeIncoming && roll < 0.31) {
+      const lane = Math.floor(Math.random() * 3) - 1;
+      const centerX = LANE_OFFSETS[lane + 1];
+      this.addObstacle(segment, createTennisBallObstacle(s, lane, centerX));
+
+      const safeLane = lane === 0 ? 1 : 0;
+      const kind: CollectibleKind = Math.random() < 0.3 ? 'salmon' : 'chicken';
+      this.addCollectible(segment, kind, safeLane, LANE_OFFSETS[safeLane + 1], s - 1.5, 0.72);
+      return s + spacing + 3;
+    }
+
+    if (!isDesert && absDist >= 400 && roll < 0.44) {
+      const twoLane = Math.random() < 0.42;
+      if (twoLane) {
+        const pair = Math.random() < 0.5 ? -0.5 : 0.5;
+        const centerX = pair * LANE_WIDTH;
+        this.addObstacle(segment, createSprinklerObstacle(s, pair, centerX, 2));
+        const safeLane = pair < 0 ? 1 : -1;
+        this.spawnBoneLine(segment, safeLane, s - 2.2, 3, 2.4, 0.55);
+      } else {
+        const lane = Math.floor(Math.random() * 3) - 1;
+        const centerX = LANE_OFFSETS[lane + 1];
+        this.addObstacle(segment, createSprinklerObstacle(s, lane, centerX, 1));
+        this.spawnBoneArc(segment, lane, s);
+      }
+      return s + spacing + 2.5;
+    }
+
+    if (roll < 0.58) {
+      const twoLane = Math.random() < 0.38;
+      if (twoLane) {
+        const pair = Math.random() < 0.5 ? -0.5 : 0.5;
+        const centerX = pair * LANE_WIDTH;
+        const obs =
+          !isDesert && Math.random() < 0.55
+            ? createParkConesObstacle(s, pair, centerX, 2)
+            : createHurdleObstacle(s, pair, centerX, 2);
+        this.addObstacle(segment, obs);
+        const jumpLane = pair < 0 ? -1 : 1;
+        this.spawnBoneArc(segment, jumpLane, s);
+      } else {
+        const lane = Math.floor(Math.random() * 3) - 1;
+        const centerX = LANE_OFFSETS[lane + 1];
+        let obs: ObstacleInstance;
+        if (isDesert) {
+          obs =
+            Math.random() < 0.55
+              ? createHydrantObstacle(s, lane, centerX)
+              : createHurdleObstacle(s, lane, centerX, 1);
+        } else {
+          const r = Math.random();
+          if (parkZone === 'meadow') {
+            obs =
+              r < 0.45
+                ? createParkBenchObstacle(s, lane, centerX)
+                : r < 0.75
+                  ? createHydrantObstacle(s, lane, centerX)
+                  : createParkConesObstacle(s, lane, centerX, 1);
+          } else if (parkZone === 'fitness') {
+            obs =
+              r < 0.40
+                ? createHurdleObstacle(s, lane, centerX, 1)
+                : r < 0.72
+                  ? createParkConesObstacle(s, lane, centerX, 1)
+                  : createParkBenchObstacle(s, lane, centerX);
+          } else {
+            obs =
+              r < 0.35
+                ? createHydrantObstacle(s, lane, centerX)
+                : r < 0.68
+                  ? createParkBenchObstacle(s, lane, centerX)
+                  : createParkConesObstacle(s, lane, centerX, 1);
+          }
+        }
+        this.addObstacle(segment, obs);
+        this.spawnBoneArc(segment, lane, s);
+      }
+    } else if (roll < 0.74) {
+      const twoLane = Math.random() < 0.48;
+      if (twoLane) {
+        const pair = Math.random() < 0.5 ? -0.5 : 0.5;
+        const centerX = pair * LANE_WIDTH;
+        let obs: ObstacleInstance;
+        if (!isDesert && (parkZone === 'meadow' || Math.random() < 0.45)) {
+          obs = createParkBranchObstacle(s, pair, centerX, 2);
+        } else {
+          obs =
+            Math.random() < 0.55
+              ? createClotheslineObstacle(s, pair, centerX, 2)
+              : createGateObstacle(s, pair, centerX, 2);
+        }
+        this.addObstacle(segment, obs);
+        const slideLane = pair < 0 ? 0 : 1;
+        this.spawnBoneLine(segment, slideLane, s - 2.4, 3, 2.4, 0.42);
+      } else {
+        const lane = Math.floor(Math.random() * 3) - 1;
+        const centerX = LANE_OFFSETS[lane + 1];
+        let obs: ObstacleInstance;
+        if (!isDesert && (parkZone === 'meadow' || Math.random() < 0.5)) {
+          obs = createParkBranchObstacle(s, lane, centerX, 1);
+        } else {
+          obs =
+            Math.random() < 0.55
+              ? createClotheslineObstacle(s, lane, centerX, 1)
+              : createGateObstacle(s, lane, centerX, 1);
+        }
+        this.addObstacle(segment, obs);
+        this.spawnBoneLine(segment, lane, s - 2.4, 3, 2.4, 0.42);
+      }
+    } else if (roll < 0.90) {
+      const blockerCount = Math.random() < 0.42 ? 2 : 1;
+      const lanes = [-1, 0, 1];
+      const openIdx = Math.floor(Math.random() * 3);
+      const openLane = lanes[openIdx];
+
+      let placed = 0;
+      for (const lane of lanes) {
+        if (lane === openLane) continue;
+        if (placed >= blockerCount) break;
+        const r = Math.random();
+        let obs: ObstacleInstance;
+        if (isDesert) {
+          obs =
+            r < 0.5
+              ? createDoghouseObstacle(s, lane, LANE_OFFSETS[lane + 1])
+              : createAcmeCratesObstacle(s, lane, LANE_OFFSETS[lane + 1]);
+        } else {
+          obs =
+            r < 0.45
+              ? createParkCartObstacle(s, lane, LANE_OFFSETS[lane + 1])
+              : r < 0.78
+                ? createDoghouseObstacle(s, lane, LANE_OFFSETS[lane + 1])
+                : createAcmeCratesObstacle(s, lane, LANE_OFFSETS[lane + 1]);
+        }
+        this.addObstacle(segment, obs);
+        placed++;
+      }
+
+      if (Math.random() < 0.25) {
+        this.addCollectible(segment, 'chicken', openLane, LANE_OFFSETS[openLane + 1], s, 0.72);
+      } else {
+        this.spawnBoneLine(segment, openLane, s - 2.6, 3, 2.6, 0.55);
+      }
+    } else {
+      const lanes = [-1, 0, 1];
+      const shuffled = [...lanes].sort(() => Math.random() - 0.5);
+      const blockLane = shuffled[0];
+      const actionLane = shuffled[1];
+      const freeLane = shuffled[2];
+
+      const blocker =
+        !isDesert && Math.random() < 0.5
+          ? createParkCartObstacle(s, blockLane, LANE_OFFSETS[blockLane + 1])
+          : Math.random() < 0.5
+            ? createDoghouseObstacle(s, blockLane, LANE_OFFSETS[blockLane + 1])
+            : createAcmeCratesObstacle(s, blockLane, LANE_OFFSETS[blockLane + 1]);
+      this.addObstacle(segment, blocker);
+
+      if (Math.random() < 0.5) {
+        const jumpObs =
+          !isDesert && Math.random() < 0.55
+            ? createParkBenchObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1])
+            : createHydrantObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1]);
+        this.addObstacle(segment, jumpObs);
+        this.addCollectible(segment, 'salmon', actionLane, LANE_OFFSETS[actionLane + 1], s, 2.25);
+      } else {
+        const slideObs =
+          !isDesert && Math.random() < 0.55
+            ? createParkBranchObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
+            : createClotheslineObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1], 1);
+        this.addObstacle(segment, slideObs);
+        this.addCollectible(segment, 'salmon', actionLane, LANE_OFFSETS[actionLane + 1], s, 0.42);
+      }
+
+      this.spawnBoneLine(segment, freeLane, s - 2.5, 3, 2.5, 0.55);
+    }
+
+    return s + spacing;
+  }
+
+  private addObstacle(segment: TrackSegment, obs: ObstacleInstance): void {
+    obs.mesh.position.set(obs.centerX, 0, -obs.s);
+    segment.group.add(obs.mesh);
+    segment.obstacles.push(obs);
+  }
+
+  private addCollectible(
+    segment: TrackSegment,
+    kind: CollectibleKind,
+    lane: number,
+    x: number,
+    s: number,
+    y: number
+  ): void {
+    const mesh =
+      kind === 'bone'
+        ? createBoneMesh()
+        : kind === 'chicken'
+          ? createChickenMesh()
+          : createSalmonMesh();
+    mesh.position.set(x, y, -s);
+    segment.group.add(mesh);
+
+    const item: CollectibleInstance = {
+      id: this.nextCollectibleId++,
+      kind,
+      mesh,
+      s,
+      lane,
+      x,
+      y,
+      baseY: y,
+      collected: false,
+      magnetized: false,
+      phase: this.nextCollectibleId * 0.7,
+    };
+    segment.collectibles.push(item);
+  }
+
+  private spawnBoneLine(
+    segment: TrackSegment,
+    lane: number,
+    startS: number,
+    count: number,
+    stepS: number,
+    y: number
+  ): void {
+    const x = LANE_OFFSETS[lane + 1];
+    for (let i = 0; i < count; i++) {
+      this.addCollectible(segment, 'bone', lane, x, startS + i * stepS, y);
+    }
+  }
+
+  private spawnBoneArc(segment: TrackSegment, lane: number, peakS: number): void {
+    const x = LANE_OFFSETS[lane + 1];
+    const points: [number, number][] = [
+      [peakS - 3.2, 0.95],
+      [peakS - 1.5, 1.95],
+      [peakS, 2.45],
+      [peakS + 1.5, 1.95],
+      [peakS + 3.2, 0.95],
+    ];
+    for (const [s, y] of points) {
+      this.addCollectible(segment, 'bone', lane, x, s, y);
+    }
+  }
+}

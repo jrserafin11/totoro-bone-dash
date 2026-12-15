@@ -1,0 +1,1946 @@
+import * as THREE from 'three';
+import { SoundManager } from '../audio/SoundManager';
+import { createReadyBone } from '../entities/Collectibles';
+import { Dogcatcher } from '../entities/Dogcatcher';
+import { Totoro, type TotoroMood } from '../entities/Totoro';
+import { InputManager } from '../input/InputManager';
+import { createSkyDomeTexture, setTextureMaxAnisotropy } from '../rendering/ToonMaterials';
+import { HUD } from '../ui/HUD';
+import { ParticleSystem } from '../vfx/ParticleSystem';
+import { TrackManager } from '../world/TrackManager';
+import {
+  ACCESSORIES,
+  BIOME_LABELS,
+  clamp,
+  DANGER_DECAY_DURATION,
+  dirForward,
+  dirRight,
+  FAST_DROP_VELOCITY,
+  GRAVITY,
+  JUMP_BUFFER_WINDOW,
+  JUMP_VELOCITY,
+  LANE_SWITCH_SPEED,
+  LANE_WIDTH,
+  lerp,
+  MAGNET_DURATION,
+  PACE_PRESETS,
+  POWER_CHARGE_BONES,
+  POWER_UPS,
+  READY_BONE_S,
+  SALMON_MULT_DURATION,
+  SLIDE_DURATION,
+  STAGES,
+  STORAGE_KEYS,
+  TRACK_WIDTH,
+  ZONE_LENGTH,
+  ZOOMIES_DURATION,
+} from './config';
+import {
+  advanceMissions,
+  ensureStageMissions,
+  formatMissionReward,
+  loadMissionState,
+  loadStageProfile,
+  loadStampProfile,
+  recordStageMilestone,
+  replaceCompletedMissions,
+  rollFreshMissionSet,
+  saveMissionState,
+  saveStageProfile,
+  saveStampProfile,
+} from './Progression';
+import type {
+  AccessoryDef,
+  AccessoryId,
+  BiomeId,
+  CaptureReason,
+  GameState,
+  HudSnapshot,
+  MissionKind,
+  MissionProgressState,
+  PaceMode,
+  PowerUpId,
+  StageId,
+  StageProfile,
+  StampProfile,
+  TrackSegment,
+  TreatBank,
+} from './types';
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+export class GameEngine {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly sunLight: THREE.DirectionalLight;
+  private readonly rimLight: THREE.DirectionalLight;
+  private readonly skyDome: THREE.Mesh;
+
+  private readonly totoro: Totoro;
+  private readonly dogcatcher: Dogcatcher;
+  private readonly readyBone: { group: THREE.Group; hitSphere: THREE.Mesh; ring: THREE.Mesh };
+  private readonly trackManager: TrackManager;
+  private readonly particles: ParticleSystem;
+  private readonly sound: SoundManager;
+  private readonly hud: HUD;
+  private readonly input: InputManager;
+
+  private state: GameState = 'READY';
+  private pace: PaceMode;
+  private stageProfile: StageProfile;
+  private currentBiome: BiomeId = 'park';
+  private bestScore: number;
+  private bank: TreatBank;
+  private missionState: MissionProgressState;
+  private stampProfile: StampProfile;
+
+  private activeSegment!: TrackSegment;
+
+  // Runner kinematics along activeSegment
+  private totoroS = 0;
+  private lateralX = 0;
+  private targetLane = 0;
+  private lastLaneVelocity = 0;
+  private posY = 0;
+  private velY = 0;
+  private slideTimer = 0;
+  private jumpBufferTimer = 0;
+  private bufferedTurn: -1 | 0 | 1 = 0;
+
+  private currentYaw = 0;
+  private targetYaw = 0;
+  private speed = 12.0;
+
+  // Escalating danger, expressions, zone progression, missions & perks
+  private dangerLevel: 0 | 1 | 2 = 0;
+  private dangerTimer = 0;
+  private tripShockTimer = 0;
+  private excitedTimer = 0;
+  private magnetTimer = 0;
+  private multiplierTimer = 0;
+  private selectedPower: PowerUpId;
+  private powerCharge = 0;
+  private zoomiesTimer = 0;
+  private zoomiesTrailAccum = 0;
+  private boneStreak = 0;
+  private footstepAccum = 0;
+  private zoneBannerTimer = 0;
+  private zoneBannerTitle = '';
+  private zoneBannerSubtitle = '';
+
+  private milestonesClearedThisRun = 0;
+  private newStampsThisRun: BiomeId[] = [];
+  private unlockedGrandSweepThisRun = false;
+  private lastMilestoneCount = 0;
+  private distanceMissionAccum = 0;
+  private goldenTrailAccum = 0;
+  private missionToastTimer = 0;
+  private missionToastTitle = '';
+  private missionToastReward = '';
+
+  // Dogcatcher trailing state & capture anchors
+  private dogLateralX = 0;
+  private dogYaw = 0;
+  private dogGap = 14.0;
+  private captureAnchorPos = new THREE.Vector3();
+  private hiddenCaptureObstacles: THREE.Object3D[] = [];
+
+  // Score & stats
+  private score = 0;
+  private distance = 0;
+  private bones = 0;
+  private chickens = 0;
+  private salmon = 0;
+  private turns = 0;
+  private isNewBest = false;
+  private captureReason: CaptureReason = 'net';
+
+  // Sequence timers & camera rig
+  private elapsed = 0;
+  private introTimer = 0;
+  private introChomped = false;
+  private introSpotted = false;
+  private capturedTimer = 0;
+  private cameraShake = 0;
+  private camYaw = 0;
+  private camPos = new THREE.Vector3();
+  private camLook = new THREE.Vector3();
+
+  private totoroWorldPos = new THREE.Vector3();
+  private rafId = 0;
+  private lastFrameTime = 0;
+
+  constructor(canvas: HTMLCanvasElement, hudRoot: HTMLElement) {
+    this.pace = this.loadSavedPace();
+    this.selectedPower = this.loadSavedPower();
+    this.stageProfile = loadStageProfile();
+    this.bestScore = Number(localStorage.getItem(STORAGE_KEYS.bestScore) ?? '0') || 0;
+    this.bank = this.loadSavedBank();
+    this.missionState = loadMissionState(this.stageProfile.selected);
+    this.stampProfile = loadStampProfile();
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    setTextureMaxAnisotropy(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x6ecbff);
+    this.scene.fog = new THREE.Fog(0x9ee2ff, 58, 145);
+
+    this.camera = new THREE.PerspectiveCamera(
+      58,
+      window.innerWidth / Math.max(1, window.innerHeight),
+      0.2,
+      220
+    );
+
+    // Painterly Chuck Jones sky dome surrounding the world
+    const skyMat = new THREE.MeshBasicMaterial({
+      map: createSkyDomeTexture(this.stageProfile.selected),
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+    });
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(165, 24, 16), skyMat);
+    this.scene.add(this.skyDome);
+
+    // Crisp 3-point cartoon daylight lighting
+    this.hemiLight = new THREE.HemisphereLight(0xd8f3ff, 0x3da35d, 0.64);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xfff6dc, 1.38);
+    this.sunLight.position.set(14, 26, 11);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.camera.near = 2;
+    this.sunLight.shadow.camera.far = 72;
+    const d = 17;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.bias = -0.0004;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+
+    this.rimLight = new THREE.DirectionalLight(0x9ee8ff, 0.62);
+    this.rimLight.position.set(-12, 10, -14);
+    this.scene.add(this.rimLight);
+    this.scene.add(this.rimLight.target);
+
+    this.trackManager = new TrackManager(this.scene);
+    this.particles = new ParticleSystem(this.scene);
+    this.sound = new SoundManager();
+
+    this.totoro = new Totoro();
+    this.totoro.setAccessory(this.bank.equipped);
+    this.scene.add(this.totoro.root);
+
+    this.dogcatcher = new Dogcatcher();
+    this.scene.add(this.dogcatcher.root);
+    this.scene.add(this.dogcatcher.floorNetGroup);
+
+    this.readyBone = createReadyBone();
+    this.readyBone.group.position.set(0, 0, -READY_BONE_S);
+    this.scene.add(this.readyBone.group);
+
+    this.hud = new HUD(hudRoot, {
+      onSelectPace: (mode) => this.selectPace(mode),
+      onSelectPower: (power) => this.selectPower(power),
+      onActivatePower: () => this.activatePowerUp(),
+      onSelectStage: (stage) => this.selectStage(stage),
+      onUnlockStage: (stage, instantTest) => this.unlockStage(stage, instantTest),
+      onSelectAccessory: (id) => this.unlockOrEquipAccessory(id),
+      onRollMissions: () => this.rollNewMissions(),
+      onBoneTap: () => this.startIntroFromReady(),
+      onToggleMute: () => {
+        this.sound.unlock();
+        this.sound.toggleMute();
+      },
+      onTogglePause: () => this.togglePause(),
+      onTurnLeft: () => this.requestTurn(-1),
+      onTurnRight: () => this.requestTurn(1),
+      onQuickRestart: () => this.resetToReady(),
+      onBackToTitle: () => this.resetToReady(),
+    });
+
+    this.input = new InputManager(canvas, this.camera, {
+      onReadyBoneTap: () => this.startIntroFromReady(),
+      onMoveLeft: () => this.handleHorizontalAction(-1),
+      onMoveRight: () => this.handleHorizontalAction(1),
+      onTurnLeft: () => this.requestTurn(-1),
+      onTurnRight: () => this.requestTurn(1),
+      onJump: () => this.requestJump(),
+      onSlide: () => this.requestSlide(),
+      onActivatePower: () => this.activatePowerUp(),
+      onSelectPower: (power) => this.selectPower(power),
+      onPauseToggle: () => this.togglePause(),
+      onMuteToggle: () => {
+        this.sound.unlock();
+        this.sound.toggleMute();
+      },
+      onQuickRestart: () => this.resetToReady(),
+      isReadyState: () => this.state === 'READY' && !this.hud.isAnyModalOpen(),
+      isGameOverState: () => this.state === 'GAMEOVER',
+      getReadyBoneTarget: () => this.readyBone.group,
+    });
+
+    window.addEventListener('resize', this.handleResize);
+    this.updateCameraProjection();
+    this.resetToReady();
+
+    this.lastFrameTime = performance.now();
+    this.loop(this.lastFrameTime);
+  }
+
+  public dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.handleResize);
+    this.input.dispose();
+    this.renderer.dispose();
+  }
+
+  private loadSavedPace(): PaceMode {
+    const saved = localStorage.getItem(STORAGE_KEYS.pace);
+    if (saved === 'chill' || saved === 'classic' || saved === 'turbo') {
+      return saved;
+    }
+    return 'classic';
+  }
+
+  private loadSavedPower(): PowerUpId {
+    const saved = localStorage.getItem(STORAGE_KEYS.powerUp);
+    return saved === 'zoomies' ? 'zoomies' : 'magnet';
+  }
+
+  private loadSavedBank(): TreatBank {
+    const fallback: TreatBank = {
+      bones: 0,
+      chickens: 0,
+      salmon: 0,
+      unlocked: ['none'],
+      equipped: 'none',
+    };
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.bank);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw) as Partial<TreatBank>;
+      const validIds = new Set(ACCESSORIES.map((a) => a.id));
+      const unlocked: AccessoryId[] = Array.isArray(parsed.unlocked)
+        ? parsed.unlocked.filter((id): id is AccessoryId => validIds.has(id))
+        : ['none'];
+      if (!unlocked.includes('none')) unlocked.unshift('none');
+      const equipped =
+        parsed.equipped && unlocked.includes(parsed.equipped) ? parsed.equipped : 'none';
+      return {
+        bones: Math.max(0, Number(parsed.bones) || 0),
+        chickens: Math.max(0, Number(parsed.chickens) || 0),
+        salmon: Math.max(0, Number(parsed.salmon) || 0),
+        unlocked,
+        equipped,
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  private saveBank(): void {
+    localStorage.setItem(STORAGE_KEYS.bank, JSON.stringify(this.bank));
+  }
+
+  private getScoreMultiplier(): number {
+    return (this.stampProfile.grandSweepUnlocked ? 2 : 1) + (this.multiplierTimer > 0 ? 1 : 0);
+  }
+
+  private getTreatBankMultiplier(): number {
+    return this.stampProfile.grandSweepUnlocked ? 2 : 1;
+  }
+
+  private recordMissionProgress(kind: MissionKind, amount: number): void {
+    const { newlyCompleted, changed } = advanceMissions(this.missionState, kind, amount);
+    if (!changed) return;
+
+    saveMissionState(this.missionState);
+    if (newlyCompleted.length > 0) {
+      let bankChanged = false;
+      for (const m of newlyCompleted) {
+        if (m.rewardBones > 0) {
+          this.bank.bones += m.rewardBones;
+          bankChanged = true;
+        }
+        if (m.rewardSalmon > 0) {
+          this.bank.salmon += m.rewardSalmon;
+          bankChanged = true;
+        }
+        this.missionToastTimer = 3.2;
+        this.missionToastTitle = m.title;
+        this.missionToastReward = formatMissionReward(m);
+      }
+      if (bankChanged) {
+        this.saveBank();
+      }
+      this.sound.playMissionComplete();
+      this.particles.spawnTreatBurst(this.totoroWorldPos, 0xffd43b);
+      this.hud.spawnPopup(
+        'GOAL DONE!',
+        '#70e000',
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.9, 0)),
+        1.15
+      );
+    }
+  }
+
+  private rollNewMissions(): void {
+    this.sound.unlock();
+    this.sound.playLaneSwitch();
+    this.missionState = rollFreshMissionSet(this.missionState, this.stageProfile.selected);
+    saveMissionState(this.missionState);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private handleStageMilestone(milestoneNumber: number): void {
+    const stage = this.stageProfile.selected;
+    this.milestonesClearedThisRun = Math.max(this.milestonesClearedThisRun, milestoneNumber);
+
+    const { newlyStamped, masteryJustUnlocked } = recordStageMilestone(
+      this.stampProfile,
+      stage,
+      this.milestonesClearedThisRun
+    );
+    saveStampProfile(this.stampProfile);
+
+    if (newlyStamped && !this.newStampsThisRun.includes(stage)) {
+      this.newStampsThisRun.push(stage);
+    }
+    if (masteryJustUnlocked) {
+      this.unlockedGrandSweepThisRun = true;
+    }
+
+    this.recordMissionProgress('reach_milestone', 1);
+
+    const meta = BIOME_LABELS[stage];
+    const mult = this.getScoreMultiplier();
+    const milestoneMeters = milestoneNumber * ZONE_LENGTH;
+
+    if (masteryJustUnlocked) {
+      this.zoneBannerTitle = '👑 STAGE MASTER!';
+      this.zoneBannerSubtitle = `${milestoneMeters}m! +1× MULT & GOLDEN TRAIL!`;
+      this.score += 500;
+      this.sound.playCollectSalmon();
+      this.sound.playStampEarned();
+    } else if (newlyStamped) {
+      this.zoneBannerTitle = `${meta.title} ${milestoneMeters}m!`;
+      this.zoneBannerSubtitle = '🏅 STAGE STAMP EARNED! +150 BONUS!';
+      this.score += 150 * mult;
+      this.sound.playStampEarned();
+    } else {
+      this.zoneBannerTitle = `${meta.title} ${milestoneMeters}m!`;
+      this.zoneBannerSubtitle = '+150 MILESTONE BONUS!';
+      this.score += 150 * mult;
+      this.sound.playCollectSalmon();
+    }
+    this.zoneBannerTimer = 3.2;
+  }
+
+  private canAffordAccessory(acc: AccessoryDef): boolean {
+    return (
+      this.bank.bones >= acc.costBones &&
+      this.bank.chickens >= acc.costChickens &&
+      this.bank.salmon >= acc.costSalmon
+    );
+  }
+
+  private unlockOrEquipAccessory(id: AccessoryId): void {
+    this.sound.unlock();
+    if (this.bank.unlocked.includes(id)) {
+      this.bank.equipped = id;
+      this.totoro.setAccessory(id);
+      this.sound.playCollectBone(3);
+      this.saveBank();
+      this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+      return;
+    }
+
+    const def = ACCESSORIES.find((a) => a.id === id);
+    if (!def || !this.canAffordAccessory(def)) return;
+
+    this.bank.bones -= def.costBones;
+    this.bank.chickens -= def.costChickens;
+    this.bank.salmon -= def.costSalmon;
+    this.bank.unlocked.push(id);
+    this.bank.equipped = id;
+    this.totoro.setAccessory(id);
+    this.saveBank();
+
+    this.sound.playCollectSalmon();
+    this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private selectPace(mode: PaceMode): void {
+    this.pace = mode;
+    localStorage.setItem(STORAGE_KEYS.pace, mode);
+    if (this.state === 'READY') {
+      this.activeSegment = this.trackManager.reset(this.pace, this.stageProfile.selected);
+    }
+  }
+
+  private selectPower(power: PowerUpId): void {
+    this.selectedPower = power;
+    localStorage.setItem(STORAGE_KEYS.powerUp, power);
+    this.sound.unlock();
+    this.sound.playLaneSwitch();
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private chargePower(amount: number): void {
+    if (this.zoomiesTimer > 0) return;
+    const prev = this.powerCharge;
+    this.powerCharge = Math.min(POWER_CHARGE_BONES, this.powerCharge + amount);
+    if (prev < POWER_CHARGE_BONES && this.powerCharge >= POWER_CHARGE_BONES) {
+      this.sound.playPowerReady();
+      const def = POWER_UPS.find((p) => p.id === this.selectedPower) ?? POWER_UPS[0];
+      this.hud.spawnPopup(
+        `${def.icon} POWER READY!`,
+        def.accentColor,
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
+        1.18
+      );
+    }
+  }
+
+  private activatePowerUp(): void {
+    if (this.state !== 'PLAYING' || this.powerCharge < POWER_CHARGE_BONES || this.zoomiesTimer > 0) {
+      return;
+    }
+    this.sound.unlock();
+    this.powerCharge = 0;
+    const def = POWER_UPS.find((p) => p.id === this.selectedPower) ?? POWER_UPS[0];
+    this.sound.playPowerActivate(this.selectedPower);
+
+    if (this.selectedPower === 'magnet') {
+      this.magnetTimer = Math.max(this.magnetTimer, def.duration);
+      this.excitedTimer = Math.max(this.excitedTimer, 2.5);
+      this.particles.spawnTreatBurst(this.totoroWorldPos, 0xff8a3d);
+      this.hud.spawnPopup(
+        '🧲 SUPER MAGNET!',
+        '#ff8a3d',
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.0, 0)),
+        1.2
+      );
+    } else {
+      this.zoomiesTimer = def.duration;
+      this.excitedTimer = Math.max(this.excitedTimer, def.duration);
+      this.dangerLevel = 0;
+      this.dangerTimer = 0;
+      this.tripShockTimer = 0;
+      this.cameraShake = Math.max(this.cameraShake, 0.25);
+      this.totoro.triggerSquash(0.82, 1.24, 1.18);
+      this.particles.spawnTreatBurst(this.totoroWorldPos, 0x38bdf8);
+      this.hud.spawnPopup(
+        '⚡ INVINCIBLE ZOOMIES!',
+        '#38bdf8',
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
+        1.25
+      );
+    }
+  }
+
+  private selectStage(stage: StageId): void {
+    if (!this.stageProfile.unlocked.includes(stage)) return;
+    this.stageProfile.selected = stage;
+    saveStageProfile(this.stageProfile);
+    if (ensureStageMissions(this.missionState, stage)) {
+      saveMissionState(this.missionState);
+    }
+    this.sound.unlock();
+    this.sound.playLaneSwitch();
+    if (this.state === 'READY') {
+      this.activeSegment = this.trackManager.reset(this.pace, stage);
+      this.applyBiomeAtmosphere(this.activeSegment.biome, true);
+    }
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private unlockStage(stage: StageId, instantTest: boolean): void {
+    const def = STAGES.find((s) => s.id === stage);
+    if (!def || !def.available) return;
+
+    if (this.stageProfile.unlocked.includes(stage)) {
+      this.selectStage(stage);
+      return;
+    }
+
+    if (!instantTest) {
+      if (
+        this.bank.bones < def.costBones ||
+        this.bank.chickens < def.costChickens ||
+        this.bank.salmon < def.costSalmon
+      ) {
+        return;
+      }
+      this.bank.bones -= def.costBones;
+      this.bank.chickens -= def.costChickens;
+      this.bank.salmon -= def.costSalmon;
+      this.saveBank();
+    }
+
+    this.stageProfile.unlocked.push(stage);
+    this.stageProfile.selected = stage;
+    saveStageProfile(this.stageProfile);
+
+    if (ensureStageMissions(this.missionState, stage)) {
+      saveMissionState(this.missionState);
+    }
+
+    this.sound.unlock();
+    this.sound.playStampEarned();
+    this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
+
+    if (this.state === 'READY') {
+      this.activeSegment = this.trackManager.reset(this.pace, stage);
+      this.applyBiomeAtmosphere(this.activeSegment.biome, true);
+    }
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private applyBiomeAtmosphere(biome: BiomeId, instant: boolean): void {
+    this.currentBiome = biome;
+    const mat = this.skyDome.material as THREE.MeshBasicMaterial;
+    mat.map = createSkyDomeTexture(biome);
+    mat.needsUpdate = true;
+
+    const meta = BIOME_LABELS[biome];
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.setHex(meta.fogHex);
+    }
+    this.scene.background = new THREE.Color(meta.fogHex);
+    this.hemiLight.groundColor.setHex(biome === 'park' ? 0x3da35d : 0xc27b38);
+    this.rimLight.color.setHex(biome === 'canyon' ? 0xffbe7b : 0x9ee8ff);
+
+    if (!instant) {
+      this.zoneBannerTimer = 2.8;
+      this.zoneBannerTitle = meta.title;
+      this.zoneBannerSubtitle = '+150 MILESTONE BONUS!';
+      this.score += 150 * this.getScoreMultiplier();
+      this.sound.playCollectSalmon();
+    }
+  }
+
+  private resetToReady(): void {
+    this.state = 'READY';
+    this.resetRunState();
+    if (replaceCompletedMissions(this.missionState, this.stageProfile.selected)) {
+      saveMissionState(this.missionState);
+    }
+    this.activeSegment = this.trackManager.reset(this.pace, this.stageProfile.selected);
+    this.applyBiomeAtmosphere(this.activeSegment.biome, true);
+    this.dogcatcher.resetNetMode();
+
+    this.readyBone.group.visible = true;
+    this.totoroWorldPos.set(0, 0, 0);
+    this.totoro.root.position.set(0, 0, 0);
+    this.totoro.root.rotation.set(0, 0, 0);
+    this.totoro.root.scale.setScalar(1);
+    this.totoro.setAccessory(this.bank.equipped);
+    this.totoro.setPoseReady(0);
+
+    this.dogcatcher.root.position.set(3.55, 0, 2.35);
+    this.dogcatcher.root.rotation.set(0, 0.25, 0);
+    this.dogcatcher.setPosePeek(0);
+
+    this.updateLightsAround(new THREE.Vector3(0, 0, -2));
+    this.applyReadyCamera(0, true);
+    this.skyDome.position.copy(this.camera.position);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private resetRunState(): void {
+    const preset = PACE_PRESETS[this.pace];
+    this.totoroS = 0;
+    this.lateralX = 0;
+    this.targetLane = 0;
+    this.lastLaneVelocity = 0;
+    this.posY = 0;
+    this.velY = 0;
+    this.slideTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.bufferedTurn = 0;
+    this.currentYaw = 0;
+    this.targetYaw = 0;
+    this.camYaw = 0;
+    this.speed = preset.startSpeed;
+
+    this.dangerLevel = 0;
+    this.dangerTimer = 0;
+    this.tripShockTimer = 0;
+    this.excitedTimer = 0;
+    this.magnetTimer = 0;
+    this.multiplierTimer = 0;
+    this.powerCharge = 0;
+    this.zoomiesTimer = 0;
+    this.zoomiesTrailAccum = 0;
+    this.boneStreak = 0;
+    this.footstepAccum = 0;
+    this.zoneBannerTimer = 0;
+    this.milestonesClearedThisRun = 0;
+    this.newStampsThisRun = [];
+    this.unlockedGrandSweepThisRun = false;
+    this.lastMilestoneCount = 0;
+    this.distanceMissionAccum = 0;
+    this.goldenTrailAccum = 0;
+    this.missionToastTimer = 0;
+    this.dogLateralX = 0;
+    this.dogYaw = 0;
+    this.dogGap = this.getChaseDist() + 6.5;
+
+    for (const obj of this.hiddenCaptureObstacles) {
+      obj.visible = true;
+    }
+    this.hiddenCaptureObstacles = [];
+    this.totoro.root.scale.setScalar(1);
+
+    this.score = 0;
+    this.distance = 0;
+    this.bones = 0;
+    this.chickens = 0;
+    this.salmon = 0;
+    this.turns = 0;
+    this.isNewBest = false;
+    this.captureReason = 'net';
+
+    this.introTimer = 0;
+    this.introChomped = false;
+    this.introSpotted = false;
+    this.capturedTimer = 0;
+    this.cameraShake = 0;
+
+    this.particles.clear();
+    this.hud.clearPopups();
+  }
+
+  private startIntroFromReady(): void {
+    if (this.state !== 'READY') return;
+    this.sound.unlock();
+    this.renderer.domElement.focus({ preventScroll: true });
+    this.state = 'INTRO';
+    this.introTimer = 0;
+    this.introChomped = false;
+    this.introSpotted = false;
+    this.totoro.triggerSquash(1.22, 0.72, 1.18);
+    this.particles.spawnDustPuff(new THREE.Vector3(0, 0, 0), 8);
+  }
+
+  private togglePause(): void {
+    if (this.state === 'PLAYING') {
+      this.state = 'PAUSED';
+      this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+    } else if (this.state === 'PAUSED') {
+      this.renderer.domElement.focus({ preventScroll: true });
+      this.state = 'PLAYING';
+      this.lastFrameTime = performance.now();
+      this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+    }
+  }
+
+  private handleHorizontalAction(dir: -1 | 1): void {
+    if (this.state !== 'PLAYING') return;
+    const preset = PACE_PRESETS[this.pace];
+    const distToJunction = this.activeSegment.length - this.totoroS;
+
+    if (distToJunction <= preset.turnZoneApproach) {
+      if (this.isValidTurnForActive(dir)) {
+        this.bufferedTurn = dir;
+        return;
+      }
+    }
+
+    this.switchLane(dir);
+  }
+
+  private requestTurn(dir: -1 | 1): void {
+    if (this.state !== 'PLAYING') return;
+    const preset = PACE_PRESETS[this.pace];
+    const distToJunction = this.activeSegment.length - this.totoroS;
+
+    if (distToJunction <= preset.earlyBufferDist && this.isValidTurnForActive(dir)) {
+      this.bufferedTurn = dir;
+    }
+  }
+
+  private isValidTurnForActive(dir: -1 | 1): boolean {
+    const kind = this.activeSegment.junctionKind;
+    return dir === -1 ? kind === 'left' || kind === 'tee' : kind === 'right' || kind === 'tee';
+  }
+
+  private switchLane(delta: -1 | 1): void {
+    const next = clamp(this.targetLane + delta, -1, 1);
+    if (next !== this.targetLane) {
+      this.targetLane = next;
+      this.sound.playLaneSwitch();
+      this.totoro.triggerSquash(0.92, 1.06, 1.04);
+    }
+  }
+
+  private requestJump(): void {
+    if (this.state !== 'PLAYING') return;
+    this.jumpBufferTimer = JUMP_BUFFER_WINDOW;
+  }
+
+  private requestSlide(): void {
+    if (this.state !== 'PLAYING') return;
+    if (this.posY > 0.08) {
+      this.velY = Math.min(this.velY, FAST_DROP_VELOCITY);
+      this.slideTimer = SLIDE_DURATION;
+    } else {
+      this.slideTimer = SLIDE_DURATION;
+      this.sound.playSlide();
+      this.totoro.triggerSquash(1.24, 0.62, 1.18);
+      this.particles.spawnDustPuff(this.totoroWorldPos, 5);
+    }
+  }
+
+  private handleResize = (): void => {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.updateCameraProjection();
+  };
+
+  private updateCameraProjection(): void {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    this.camera.aspect = aspect;
+    const portraitBoost = aspect < 1 ? clamp((1 - aspect) * 20, 0, 14) : 0;
+    this.camera.fov = 58 + portraitBoost;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private getChaseDist(): number {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const portraitPull = aspect < 1 ? 1 + (1 - aspect) * 0.45 : 1;
+    return 7.2 * portraitPull;
+  }
+
+  private updateLightsAround(target: THREE.Vector3): void {
+    this.sunLight.position.set(target.x + 14, 26, target.z + 11);
+    this.sunLight.target.position.copy(target);
+    this.rimLight.position.set(target.x - 12, 10, target.z - 14);
+    this.rimLight.target.position.copy(target);
+  }
+
+  private loop = (now: number): void => {
+    this.rafId = requestAnimationFrame(this.loop);
+
+    const rawDt = (now - this.lastFrameTime) / 1000;
+    this.lastFrameTime = now;
+    const dt = Math.min(0.05, Math.max(0.001, rawDt));
+
+    if (this.state !== 'PAUSED') {
+      this.elapsed += dt;
+      this.updateState(dt);
+    }
+
+    this.skyDome.position.copy(this.camera.position);
+    this.renderer.render(this.scene, this.camera);
+    this.hud.update(this.buildHudSnapshot(), this.state === 'PAUSED' ? 0 : dt, this.camera);
+  };
+
+  private updateState(dt: number): void {
+    switch (this.state) {
+      case 'READY':
+        this.updateReady(dt);
+        break;
+      case 'INTRO':
+        this.updateIntro(dt);
+        break;
+      case 'PLAYING':
+        this.updatePlaying(dt);
+        break;
+      case 'CAPTURED':
+        this.updateCaptured(dt);
+        break;
+      case 'GAMEOVER':
+        this.capturedTimer += dt;
+        this.particles.update(dt);
+        this.totoro.setPosePinnedOnFloor(this.capturedTimer);
+        this.dogcatcher.updateFloorSlam(
+          this.capturedTimer,
+          this.captureAnchorPos,
+          this.targetYaw
+        );
+        break;
+      case 'PAUSED':
+        break;
+    }
+  }
+
+  private updateReady(dt: number): void {
+    this.totoro.setPoseReady(this.elapsed);
+    this.dogcatcher.setPosePeek(this.elapsed);
+
+    const boneChild = this.readyBone.group.children[0];
+    if (boneChild) {
+      boneChild.position.y = 0.95 + Math.sin(this.elapsed * 3.8) * 0.16;
+      boneChild.rotation.y += dt * 1.9;
+    }
+    const ringPulse = 1 + Math.sin(this.elapsed * 4.5) * 0.14;
+    this.readyBone.ring.scale.setScalar(ringPulse);
+
+    this.particles.update(dt);
+    this.trackManager.updateReadyScenery(dt, this.elapsed, this.activeSegment);
+    this.updateLightsAround(new THREE.Vector3(0, 0, -2));
+    this.applyReadyCamera(dt, false);
+  }
+
+  private updateIntro(dt: number): void {
+    this.introTimer += dt;
+    const t = this.introTimer;
+    const duration = 2.05;
+    const offscreenGap = this.getChaseDist() + 6.5;
+
+    if (t < 0.45) {
+      const p = easeInOutCubic(t / 0.45);
+      this.totoroS = lerp(0, READY_BONE_S, p);
+      this.totoro.setPoseIntroDash(t);
+      if (Math.random() < 0.45) {
+        this.particles.spawnDustPuff(new THREE.Vector3(0, 0, -this.totoroS), 2);
+      }
+    } else if (t < 1.10) {
+      if (!this.introChomped) {
+        this.introChomped = true;
+        this.readyBone.group.visible = false;
+        this.bones += 1;
+        this.bank.bones += this.getTreatBankMultiplier();
+        this.saveBank();
+        this.score += 10 * this.getScoreMultiplier();
+        const boneWorld = new THREE.Vector3(0, 0.9, -READY_BONE_S);
+        this.sound.playBoneStart();
+        this.particles.spawnTreatBurst(boneWorld, 0xffd43b);
+        this.hud.spawnPopup(
+          'CRUNCH!',
+          '#ffd43b',
+          boneWorld.clone().add(new THREE.Vector3(0.45, 0.45, 0))
+        );
+        this.recordMissionProgress('grab_bones', 1);
+        this.chargePower(1);
+      }
+
+      if (!this.introSpotted && t >= 0.50) {
+        this.introSpotted = true;
+        this.sound.playSpotted();
+        this.hud.spawnPopup('WHOA!!', '#ff4757', new THREE.Vector3(-0.35, 2.35, -this.totoroS));
+      }
+
+      const hopP = clamp((t - 0.45) / 0.35, 0, 1);
+      const dogX = lerp(3.55, 0, hopP);
+      const dogZ = lerp(2.35, -(READY_BONE_S - 5.1), hopP);
+      const dogY = Math.sin(hopP * Math.PI) * 1.1;
+      this.dogcatcher.root.position.set(dogX, dogY, dogZ);
+      this.dogcatcher.root.rotation.set(0, lerp(0.25, 0, hopP), 0);
+      this.dogcatcher.updateChaseAnimation(dt, 14, 0.7);
+
+      this.totoroS = READY_BONE_S + (t - 0.45) * 1.4;
+      this.totoro.setPoseDoubleTake(t - 0.45);
+    } else {
+      const p = clamp((t - 1.10) / (duration - 1.10), 0, 1);
+      const runSpeed = lerp(6, PACE_PRESETS[this.pace].startSpeed, easeInOutCubic(p));
+      this.totoroS += runSpeed * dt;
+      this.totoro.updateRunAnimation(
+        dt,
+        runSpeed,
+        false,
+        false,
+        0,
+        'excited',
+        false,
+        false,
+        this.stampProfile.grandSweepUnlocked
+      );
+      if (Math.random() < 0.55) {
+        this.particles.spawnDustPuff(new THREE.Vector3(0, 0, -this.totoroS), 2);
+      }
+      this.dogGap = lerp(4.8, offscreenGap, easeInOutCubic(p));
+      this.dogcatcher.root.position.set(0, 0, -this.totoroS + this.dogGap);
+      this.dogcatcher.updateChaseAnimation(dt, runSpeed, 0.25);
+    }
+
+    this.totoroWorldPos.set(0, 0, -this.totoroS);
+    this.totoro.root.position.copy(this.totoroWorldPos);
+    this.particles.update(dt);
+    this.trackManager.update(
+      dt,
+      this.elapsed,
+      this.activeSegment,
+      this.totoroS,
+      PACE_PRESETS[this.pace].startSpeed
+    );
+    this.updateLightsAround(this.totoroWorldPos);
+
+    this.applyIntroOrbitCamera(t / duration);
+
+    if (t >= duration) {
+      this.state = 'PLAYING';
+      this.speed = PACE_PRESETS[this.pace].startSpeed;
+      this.dogGap = offscreenGap;
+      this.excitedTimer = 1.2;
+    }
+  }
+
+  private updatePlaying(dt: number): void {
+    const preset = PACE_PRESETS[this.pace];
+    this.speed = Math.min(preset.maxSpeed, this.speed + preset.accelPerSec * dt);
+    if (this.zoomiesTimer > 0) {
+      this.zoomiesTimer = Math.max(0, this.zoomiesTimer - dt);
+    }
+
+    const effectiveSpeed = this.zoomiesTimer > 0 ? this.speed * 1.32 : this.speed;
+    const ds = effectiveSpeed * dt;
+    this.totoroS += ds;
+    this.distance += ds;
+
+    this.distanceMissionAccum += ds;
+    if (this.distanceMissionAccum >= 1) {
+      const wholeMeters = Math.floor(this.distanceMissionAccum);
+      this.distanceMissionAccum -= wholeMeters;
+      this.recordMissionProgress('run_distance', wholeMeters);
+      if (this.currentBiome === 'canyon') {
+        this.recordMissionProgress('canyon_distance', wholeMeters);
+      }
+    }
+
+    const milestone = Math.floor(this.distance / ZONE_LENGTH);
+    if (milestone > this.lastMilestoneCount) {
+      this.lastMilestoneCount = milestone;
+      this.handleStageMilestone(milestone);
+    }
+
+    const mult = this.getScoreMultiplier();
+    this.score += ds * 1.8 * mult;
+    if (this.score > this.bestScore) {
+      this.bestScore = Math.floor(this.score);
+      this.isNewBest = true;
+    }
+
+    if (this.zoneBannerTimer > 0) {
+      this.zoneBannerTimer = Math.max(0, this.zoneBannerTimer - dt);
+    }
+    if (this.missionToastTimer > 0) {
+      this.missionToastTimer = Math.max(0, this.missionToastTimer - dt);
+    }
+
+    if (this.dangerTimer > 0) {
+      this.dangerTimer -= dt;
+      if (this.dangerTimer <= 0) {
+        if (this.dangerLevel > 0) {
+          this.dangerLevel = (this.dangerLevel - 1) as 0 | 1 | 2;
+          this.dangerTimer = this.dangerLevel > 0 ? DANGER_DECAY_DURATION : 0;
+        } else {
+          this.dangerTimer = 0;
+        }
+      }
+    }
+
+    if (this.tripShockTimer > 0) this.tripShockTimer = Math.max(0, this.tripShockTimer - dt);
+    if (this.excitedTimer > 0) this.excitedTimer = Math.max(0, this.excitedTimer - dt);
+    if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - dt);
+    if (this.multiplierTimer > 0) this.multiplierTimer = Math.max(0, this.multiplierTimer - dt);
+    if (this.cameraShake > 0) this.cameraShake = Math.max(0, this.cameraShake - dt * 2.4);
+
+    // Lateral lane switching
+    const desiredX = this.targetLane * LANE_WIDTH;
+    const prevX = this.lateralX;
+    const maxStep = LANE_SWITCH_SPEED * dt;
+    const diffX = desiredX - this.lateralX;
+    if (Math.abs(diffX) <= maxStep) {
+      this.lateralX = desiredX;
+    } else {
+      this.lateralX += Math.sign(diffX) * maxStep;
+    }
+    this.lastLaneVelocity = (this.lateralX - prevX) / dt;
+
+    // Jump & slide physics
+    if (this.jumpBufferTimer > 0) {
+      this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+      if (this.posY <= 0.001) {
+        this.velY = JUMP_VELOCITY;
+        this.posY = 0.01;
+        this.slideTimer = 0;
+        this.jumpBufferTimer = 0;
+        this.sound.playJump();
+        this.totoro.triggerSquash(0.84, 1.26, 0.94);
+        this.particles.spawnDustPuff(this.totoroWorldPos, 5);
+      }
+    }
+
+    if (this.posY > 0 || this.velY > 0) {
+      this.velY += GRAVITY * dt;
+      this.posY += this.velY * dt;
+      if (this.posY <= 0) {
+        this.posY = 0;
+        this.velY = 0;
+        this.sound.playLand();
+        this.totoro.triggerSquash(1.18, 0.78, 1.12);
+        this.particles.spawnDustPuff(this.totoroWorldPos, 4);
+      }
+    }
+
+    if (this.slideTimer > 0) {
+      this.slideTimer = Math.max(0, this.slideTimer - dt);
+    }
+
+    // Junction turn execution & missed-turn check
+    if (
+      this.totoroS >= this.activeSegment.length + 2.4 &&
+      this.bufferedTurn !== 0 &&
+      this.isValidTurnForActive(this.bufferedTurn)
+    ) {
+      this.executeTurn(this.bufferedTurn);
+    } else if (this.totoroS >= this.activeSegment.length + TRACK_WIDTH - 0.85) {
+      this.captureReason = 'missed-turn';
+      this.enterCapturedState();
+      return;
+    }
+
+    // Update Totoro world transform, shadow & mood
+    this.totoroWorldPos.copy(
+      this.segmentPointToWorld(this.activeSegment, this.totoroS, this.lateralX, this.posY)
+    );
+    this.currentYaw = lerp(this.currentYaw, this.targetYaw, 1 - Math.exp(-16 * dt));
+
+    this.totoro.root.position.copy(this.totoroWorldPos);
+    this.totoro.root.rotation.set(0, this.currentYaw, 0);
+    this.totoro.setJumpHeight(this.posY);
+
+    const isJumping = this.posY > 0.05;
+    const isSliding = this.slideTimer > 0 && !isJumping;
+
+    const mood: TotoroMood =
+      this.tripShockTimer > 0 || this.dangerLevel === 2
+        ? 'panicked'
+        : this.dangerLevel === 1
+          ? 'nervous'
+          : this.excitedTimer > 0 ||
+              this.multiplierTimer > 0 ||
+              this.magnetTimer > 0 ||
+              this.zoomiesTimer > 0
+            ? 'excited'
+            : 'happy';
+
+    this.totoro.updateRunAnimation(
+      dt,
+      effectiveSpeed,
+      isJumping,
+      isSliding,
+      this.lastLaneVelocity,
+      mood,
+      this.magnetTimer > 0,
+      this.multiplierTimer > 0,
+      this.stampProfile.grandSweepUnlocked,
+      this.zoomiesTimer > 0
+    );
+
+    if (this.zoomiesTimer > 0) {
+      this.zoomiesTrailAccum += dt;
+      if (this.zoomiesTrailAccum >= 0.14) {
+        this.zoomiesTrailAccum = 0;
+        this.particles.spawnTreatBurst(this.totoroWorldPos, 0x38bdf8);
+      }
+    }
+
+    if (this.stampProfile.grandSweepUnlocked) {
+      this.goldenTrailAccum += dt;
+      if (this.goldenTrailAccum >= 0.055) {
+        this.goldenTrailAccum = 0;
+        this.particles.spawnGoldenSparkle(this.totoroWorldPos);
+      }
+    }
+
+    if (!isJumping && !isSliding) {
+      this.footstepAccum += ds;
+      if (this.footstepAccum >= 3.2) {
+        this.footstepAccum = 0;
+        this.sound.playFootstep();
+      }
+    } else if (isSliding && Math.random() < 0.35) {
+      this.particles.spawnDustPuff(this.totoroWorldPos, 1);
+    }
+
+    // Escalating Dogcatcher distance
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const chaseDist = this.getChaseDist();
+    let targetGap = chaseDist + 6.5;
+    let creepRightOffset = 0;
+
+    if (this.dangerLevel === 1) {
+      targetGap = chaseDist + 0.0;
+      creepRightOffset = aspect < 1 ? 0.24 : 0.70;
+    } else if (this.dangerLevel === 2) {
+      targetGap = chaseDist - 1.25;
+      creepRightOffset = aspect < 1 ? 0.16 : 0.46;
+    }
+
+    this.dogGap = lerp(this.dogGap, targetGap, 1 - Math.exp(-6.5 * dt));
+    this.dogLateralX = lerp(this.dogLateralX, this.lateralX, 1 - Math.exp(-8 * dt));
+    this.dogYaw = lerp(this.dogYaw, this.targetYaw, 1 - Math.exp(-10 * dt));
+
+    const fwd = new THREE.Vector3(-Math.sin(this.dogYaw), 0, -Math.cos(this.dogYaw));
+    const right = new THREE.Vector3(Math.cos(this.dogYaw), 0, -Math.sin(this.dogYaw));
+    const dogPos = this.totoroWorldPos
+      .clone()
+      .setY(0)
+      .addScaledVector(fwd, -this.dogGap)
+      .addScaledVector(right, (this.dogLateralX - this.lateralX) * 0.65 + creepRightOffset);
+
+    this.dogcatcher.root.position.copy(dogPos);
+    this.dogcatcher.root.rotation.set(0, this.dogYaw, 0);
+    if (this.dangerLevel === 1 || this.dangerLevel === 2) {
+      this.dogcatcher.setPoseCreep(dt, this.speed, this.dangerLevel);
+    } else {
+      this.dogcatcher.updateChaseAnimation(dt, this.speed, 0.2);
+    }
+
+    const hazardEvents = this.trackManager.update(
+      dt,
+      this.elapsed,
+      this.activeSegment,
+      this.totoroS,
+      effectiveSpeed
+    );
+    for (const ev of hazardEvents) {
+      if (ev.type === 'anvil_warn') {
+        if (ev.playAudio) this.sound.playAnvilWhistle();
+      } else if (ev.type === 'anvil_slam') {
+        if (ev.playAudio) this.sound.playAnvilSlam();
+        this.particles.spawnAnvilImpact(ev.worldPos);
+        this.cameraShake = Math.max(this.cameraShake, 0.24);
+        this.hud.spawnPopup(
+          'CLANG!',
+          '#ffd43b',
+          ev.worldPos.clone().add(new THREE.Vector3(0, 1.5, 0)),
+          1.05
+        );
+      } else if (ev.type === 'rc_warn') {
+        if (ev.playAudio) this.sound.playRcCarIncoming();
+        this.hud.spawnPopup(
+          'RC CAR!',
+          '#ffd43b',
+          ev.worldPos.clone().add(new THREE.Vector3(0, 1.4, 0)),
+          1.02
+        );
+      } else if (ev.type === 'rc_dust') {
+        this.particles.spawnDustPuff(ev.worldPos, 2);
+      } else if (ev.type === 'sprinkler_warn') {
+        if (ev.playAudio) this.sound.playSprinklerWarn();
+        this.hud.spawnPopup(
+          'SPRINKLER!',
+          '#38bdf8',
+          ev.worldPos.clone().add(new THREE.Vector3(0, 1.1, 0)),
+          1.0
+        );
+      } else if (ev.type === 'sprinkler_spray') {
+        if (ev.playAudio) this.sound.playSprinklerSpray();
+        this.particles.spawnWaterSpray(ev.worldPos);
+      } else if (ev.type === 'icecream_warn') {
+        if (ev.playAudio) this.sound.playIceCreamJingle();
+        this.hud.spawnPopup(
+          'ICE CREAM RUSH!',
+          '#ff85a1',
+          ev.worldPos.clone().add(new THREE.Vector3(0, 1.85, 0)),
+          1.12
+        );
+      } else if (ev.type === 'icecream_dust') {
+        this.particles.spawnDustPuff(ev.worldPos, 2);
+      }
+    }
+
+    this.particles.update(dt);
+
+    if (this.checkObstacleCollisions()) return;
+    this.checkCollectibles(dt);
+
+    this.updateLightsAround(this.totoroWorldPos);
+    this.applyChaseCamera(dt, false);
+  }
+
+  private executeTurn(turnDir: -1 | 1): void {
+    const worldPoint = this.segmentPointToWorld(
+      this.activeSegment,
+      this.totoroS,
+      this.lateralX,
+      0
+    );
+
+    const nextSeg = this.trackManager.commitTurn(this.activeSegment, turnDir);
+    this.activeSegment = nextSeg;
+
+    const newFwd = dirForward(nextSeg.dirIndex);
+    const newRight = dirRight(nextSeg.dirIndex);
+    const delta = worldPoint.clone().sub(nextSeg.origin);
+
+    this.totoroS = delta.dot(newFwd);
+    this.lateralX = delta.dot(newRight);
+    this.targetLane = clamp(Math.round(this.lateralX / LANE_WIDTH), -1, 1);
+
+    this.targetYaw += turnDir === -1 ? Math.PI / 2 : -Math.PI / 2;
+    this.bufferedTurn = 0;
+
+    this.turns += 1;
+    this.recordMissionProgress('make_turns', 1);
+    const mult = this.getScoreMultiplier();
+    this.score += 25 * mult;
+
+    this.sound.playTurn();
+    this.particles.spawnDustPuff(worldPoint, 8);
+    const turnLabel =
+      this.currentBiome === 'park' && nextSeg.parkZone
+        ? nextSeg.parkZone === 'meadow'
+          ? '🌿 LUSH MEADOW!'
+          : nextSeg.parkZone === 'fitness'
+            ? '🏋️ FITNESS PARK!'
+            : '🚶 PARK SIDEWALK!'
+        : 'NICE TURN!';
+    this.hud.spawnPopup(
+      turnLabel,
+      '#70e000',
+      worldPoint.clone().add(new THREE.Vector3(0, 1.5, 0))
+    );
+  }
+
+  private checkObstacleCollisions(): boolean {
+    const tMinY = this.posY;
+    const tMaxY = this.posY + (this.slideTimer > 0 && this.posY <= 0.05 ? 0.48 : 1.00);
+
+    for (const obs of this.activeSegment.obstacles) {
+      if (obs.hit) continue;
+      if (
+        (obs.kind === 'rccar' || obs.kind === 'tennisball' || obs.kind === 'icecream_rush') &&
+        !obs.activated
+      ) {
+        continue;
+      }
+
+      if (!obs.cleared) {
+        if (
+          obs.kind === 'hydrant' &&
+          this.totoroS >= obs.s - 0.3 &&
+          this.totoroS <= obs.s + 1.5 &&
+          Math.abs(this.lateralX - obs.centerX) <= obs.halfWidth + 0.75 &&
+          this.posY > 0.35
+        ) {
+          obs.cleared = true;
+          this.recordMissionProgress('jump_hydrants', 1);
+        } else if (
+          obs.kind === 'rccar' &&
+          obs.activated &&
+          this.totoroS >= obs.s - 0.5 &&
+          this.totoroS <= obs.s + 1.8 &&
+          Math.abs(this.lateralX - obs.centerX) <= obs.halfWidth + 0.85 &&
+          this.posY > 0.30
+        ) {
+          obs.cleared = true;
+          this.recordMissionProgress('jump_rccars', 1);
+          this.score += 25 * this.getScoreMultiplier();
+          this.hud.spawnPopup(
+            'NICE HOP!',
+            '#70e000',
+            this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.8, 0)),
+            1.05
+          );
+        } else if (
+          obs.kind === 'sprinkler' &&
+          obs.sprinklerState === 'spraying' &&
+          this.totoroS >= obs.s - 0.4 &&
+          this.totoroS <= obs.s + 1.6 &&
+          Math.abs(this.lateralX - obs.centerX) <= obs.halfWidth + 0.65 &&
+          this.posY > 0.45
+        ) {
+          obs.cleared = true;
+          this.score += 30 * this.getScoreMultiplier();
+          this.hud.spawnPopup(
+            'DRY HOP!',
+            '#38bdf8',
+            this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.85, 0)),
+            1.08
+          );
+        } else if (
+          (obs.kind === 'clothesline' || obs.kind === 'gate' || obs.kind === 'branch') &&
+          this.totoroS >= obs.s - 0.3 &&
+          this.totoroS <= obs.s + 1.5 &&
+          Math.abs(this.lateralX - obs.centerX) <= obs.halfWidth + 0.65 &&
+          this.slideTimer > 0 &&
+          this.posY <= 0.12
+        ) {
+          obs.cleared = true;
+          this.recordMissionProgress('slide_obstacles', 1);
+        } else if (
+          obs.kind === 'anvil' &&
+          obs.activated &&
+          this.totoroS > obs.s + obs.halfDepth + 0.45
+        ) {
+          obs.cleared = true;
+          this.recordMissionProgress('dodge_anvils', 1);
+        }
+      }
+
+      if (Math.abs(this.totoroS - obs.s) > obs.halfDepth + 0.48) continue;
+      if (Math.abs(this.lateralX - obs.centerX) > obs.halfWidth + 0.36) continue;
+      if (tMaxY <= obs.minY || tMinY >= obs.maxY) continue;
+
+      if (this.zoomiesTimer > 0) {
+        obs.hit = true;
+        obs.mesh.visible = false;
+        this.sound.playSmashObstacle();
+        this.cameraShake = Math.max(this.cameraShake, 0.28);
+        this.score += 40 * this.getScoreMultiplier();
+        this.particles.spawnCrashStars(
+          this.segmentPointToWorld(this.activeSegment, obs.s, obs.centerX, 0.8)
+        );
+        this.hud.spawnPopup(
+          'SMASH!',
+          '#38bdf8',
+          this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.85, 0)),
+          1.12
+        );
+        continue;
+      }
+
+      if (obs.severity === 'hard') {
+        const isSwitchingLanes = Math.abs(this.lateralX - this.targetLane * LANE_WIDTH) > 0.25;
+        const isEdgeGraze = Math.abs(this.lateralX - obs.centerX) > obs.halfWidth - 0.14;
+
+        if (obs.kind !== 'tennisball' && obs.kind !== 'anvil' && (isSwitchingLanes || isEdgeGraze)) {
+          obs.hit = true;
+          const pushDir = this.lateralX >= obs.centerX ? 1 : -1;
+          this.targetLane = clamp(
+            Math.round((obs.centerX + pushDir * LANE_WIDTH) / LANE_WIDTH),
+            -1,
+            1
+          );
+          this.triggerStumble(obs.s, obs.centerX, 'other');
+          if (this.state === 'CAPTURED') return true;
+        } else {
+          this.captureReason = obs.kind === 'anvil' ? 'anvil' : 'crash';
+          this.enterCapturedState();
+          return true;
+        }
+      } else {
+        obs.hit = true;
+        const stumbleType =
+          obs.kind === 'hydrant' || obs.kind === 'sprinkler'
+            ? 'hydrant'
+            : obs.kind === 'rccar'
+              ? 'rccar'
+              : 'other';
+        this.triggerStumble(obs.s, obs.centerX, stumbleType);
+        if (this.state === 'CAPTURED') return true;
+      }
+    }
+    return false;
+  }
+
+  private triggerStumble(
+    obsS: number,
+    obsX: number,
+    stumbleType: 'hydrant' | 'rccar' | 'other'
+  ): void {
+    const obsWorld = this.segmentPointToWorld(this.activeSegment, obsS, obsX, 0.5);
+    const isHydrant = stumbleType === 'hydrant';
+    const isRcCar = stumbleType === 'rccar';
+    if (isHydrant) {
+      this.particles.spawnWaterSpray(obsWorld);
+      this.sound.playHydrantSplash();
+    } else if (isRcCar) {
+      this.sound.playRcBump();
+    } else {
+      this.sound.playStumble();
+    }
+
+    if (this.dangerLevel >= 2) {
+      this.captureReason = 'net';
+      this.enterCapturedState();
+      return;
+    }
+
+    this.dangerLevel = (this.dangerLevel + 1) as 1 | 2;
+    this.dangerTimer = DANGER_DECAY_DURATION;
+    this.tripShockTimer = 1.45;
+    this.cameraShake = 0.45;
+    this.totoro.triggerSquash(1.25, 0.72, 1.25);
+    this.particles.spawnCrashStars(this.totoroWorldPos);
+    this.hud.spawnPopup(
+      isHydrant ? 'SPLASH!' : isRcCar ? 'BEEP!' : 'WHOOPS!',
+      isHydrant ? '#38bdf8' : isRcCar ? '#ffd43b' : '#ff4757',
+      this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.65, 0))
+    );
+  }
+
+  private checkCollectibles(dt: number): void {
+    const mult = this.getScoreMultiplier();
+    const bankMult = this.getTreatBankMultiplier();
+    let bankDirty = false;
+
+    for (const col of this.activeSegment.collectibles) {
+      if (col.collected) continue;
+
+      if (this.magnetTimer > 0) {
+        const ds = col.s - this.totoroS;
+        const dx = col.x - this.lateralX;
+        const distSq = ds * ds + dx * dx;
+        if (distSq < 110) {
+          col.magnetized = true;
+          const pullRate = Math.min(1, dt * 14);
+          col.s = lerp(col.s, this.totoroS, pullRate);
+          col.x = lerp(col.x, this.lateralX, pullRate);
+          col.y = lerp(col.y, this.posY + 0.55, pullRate);
+          col.mesh.position.set(col.x, col.y, -col.s);
+        }
+      }
+
+      if (
+        Math.abs(this.totoroS - col.s) < 1.15 &&
+        Math.abs(this.lateralX - col.x) < 1.15 &&
+        Math.abs(this.posY + 0.55 - col.y) < 1.35
+      ) {
+        col.collected = true;
+        col.mesh.visible = false;
+        const worldPos = this.segmentPointToWorld(this.activeSegment, col.s, col.x, col.y);
+
+        if (col.kind === 'bone') {
+          this.bones += 1;
+          this.bank.bones += bankMult;
+          bankDirty = true;
+          this.boneStreak += 1;
+          this.score += 10 * mult;
+          this.excitedTimer = Math.max(this.excitedTimer, 1.1);
+          this.sound.playCollectBone(this.boneStreak);
+          this.particles.spawnTreatBurst(worldPos, 0xffd43b);
+          this.hud.spawnPopup(mult > 1 ? `+${10 * mult}!` : 'YUM!', '#ffd43b', worldPos);
+          this.recordMissionProgress('grab_bones', 1);
+          this.chargePower(1);
+        } else if (col.kind === 'chicken') {
+          this.chickens += 1;
+          this.bank.chickens += 1;
+          bankDirty = true;
+          this.score += 50 * mult;
+          this.magnetTimer = MAGNET_DURATION;
+          this.excitedTimer = Math.max(this.excitedTimer, 2.5);
+          this.sound.playCollectChicken();
+          this.particles.spawnTreatBurst(worldPos, 0xff8a3d);
+          this.hud.spawnPopup('MAGNET!', '#ff8a3d', worldPos, 1.1);
+          this.recordMissionProgress('grab_chickens', 1);
+        } else {
+          this.salmon += 1;
+          this.bank.salmon += 1;
+          bankDirty = true;
+          this.score += 100 * mult;
+          this.multiplierTimer = SALMON_MULT_DURATION;
+          this.excitedTimer = Math.max(this.excitedTimer, 2.8);
+          this.dangerLevel = 0;
+          this.dangerTimer = 0;
+          this.tripShockTimer = 0;
+          this.sound.playCollectSalmon();
+          this.particles.spawnTreatBurst(worldPos, 0xff6b5b);
+          const activeMult = this.getScoreMultiplier();
+          this.hud.spawnPopup(`${activeMult}× SALMON!`, '#ff6b5b', worldPos, 1.18);
+          this.recordMissionProgress('grab_salmon', 1);
+        }
+
+        if (this.score > this.bestScore) {
+          this.bestScore = Math.floor(this.score);
+          this.isNewBest = true;
+        }
+      }
+    }
+
+    if (bankDirty) {
+      this.saveBank();
+    }
+  }
+
+  private enterCapturedState(): void {
+    this.state = 'CAPTURED';
+    this.capturedTimer = 0;
+    this.zoomiesTimer = 0;
+    this.cameraShake = 0.65;
+    this.zoneBannerTimer = 0;
+    this.missionToastTimer = 0;
+
+    // Keep capture showcase inside open junction/boardwalk so brick wall never blocks camera
+    const safeCaptureS = Math.min(this.totoroS, this.activeSegment.length + 1.0);
+    this.captureAnchorPos.copy(
+      this.segmentPointToWorld(this.activeSegment, safeCaptureS, this.lateralX, 0)
+    );
+    this.sound.playCapture();
+    this.particles.spawnCrashStars(this.captureAnchorPos);
+
+    for (const obs of this.activeSegment.obstacles) {
+      if (Math.abs(obs.s - safeCaptureS) < 5.2) {
+        obs.mesh.visible = false;
+        this.hiddenCaptureObstacles.push(obs.mesh);
+      }
+    }
+
+    const finalScore = Math.floor(this.score);
+    if (finalScore >= this.bestScore) {
+      this.bestScore = finalScore;
+      localStorage.setItem(STORAGE_KEYS.bestScore, String(finalScore));
+    }
+
+    this.hud.spawnPopup(
+      this.captureReason === 'missed-turn' ? 'SPLAT!' : 'GOTCHA!',
+      '#ff4757',
+      this.captureAnchorPos.clone().add(new THREE.Vector3(0, 1.9, 0)),
+      1.25
+    );
+  }
+
+  private updateCaptured(dt: number): void {
+    this.capturedTimer += dt;
+    this.particles.update(dt);
+    this.cameraShake = Math.max(0, this.cameraShake - dt * 1.5);
+
+    const fwd = new THREE.Vector3(-Math.sin(this.targetYaw), 0, -Math.cos(this.targetYaw));
+    const right = new THREE.Vector3(Math.cos(this.targetYaw), 0, -Math.sin(this.targetYaw));
+
+    // Totoro stays ON THE FLOOR inside the net dome facing 3/4 toward the showcase camera
+    this.totoro.root.position.copy(this.captureAnchorPos);
+    this.totoro.root.scale.setScalar(1.0);
+    this.totoro.root.rotation.set(
+      0,
+      this.targetYaw - Math.min(0.28, this.capturedTimer * 0.65),
+      0
+    );
+    this.totoro.setPosePinnedOnFloor(this.capturedTimer);
+
+    // Mean Dogcatcher lunges behind Totoro and slams the net straight down onto the floor!
+    const dogCaptureSpot = this.captureAnchorPos.clone().addScaledVector(fwd, -2.15);
+    this.dogcatcher.root.position.lerp(dogCaptureSpot, Math.min(1, dt * 14));
+    this.dogcatcher.root.rotation.set(0, this.targetYaw, 0);
+
+    const slammed = this.dogcatcher.updateFloorSlam(
+      this.capturedTimer,
+      this.captureAnchorPos,
+      this.targetYaw
+    );
+    if (slammed) {
+      this.cameraShake = 0.55;
+      this.particles.spawnDustPuff(this.captureAnchorPos, 14);
+    }
+
+    // Showcase camera framing Totoro pinned on the floor + mean Dogcatcher towering behind
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const isPortrait = aspect < 1;
+    const up = new THREE.Vector3(0, 1, 0);
+
+    const closeCam = this.captureAnchorPos
+      .clone()
+      .addScaledVector(fwd, isPortrait ? 4.35 : 3.55)
+      .addScaledVector(right, isPortrait ? 1.95 : 2.25)
+      .add(new THREE.Vector3(0, isPortrait ? 2.20 : 1.95, 0));
+
+    const viewDir = this.captureAnchorPos.clone().add(new THREE.Vector3(0, 0.95, 0)).sub(closeCam).normalize();
+    const camScreenRight = new THREE.Vector3().crossVectors(viewDir, up).normalize();
+
+    const lookTarget = isPortrait
+      ? this.captureAnchorPos.clone().add(new THREE.Vector3(0, -0.25, 0))
+      : this.captureAnchorPos
+          .clone()
+          .add(new THREE.Vector3(0, 0.95, 0))
+          .addScaledVector(camScreenRight, 1.15);
+
+    this.camera.position.lerp(closeCam, Math.min(1, dt * 5.8));
+    this.camera.lookAt(lookTarget);
+    this.updateLightsAround(this.captureAnchorPos);
+
+    if (this.capturedTimer >= 2.35) {
+      this.state = 'GAMEOVER';
+    }
+  }
+
+  private applyReadyCamera(dt: number, snap: boolean): void {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const isPortrait = aspect < 1;
+    const portraitPull = isPortrait ? 1 + (1 - aspect) * 0.72 : 1;
+
+    const bobX = Math.sin(this.elapsed * 0.9) * 0.14;
+    const bobY = Math.cos(this.elapsed * 1.1) * 0.08;
+
+    const targetPos = new THREE.Vector3(
+      3.6 * portraitPull + bobX,
+      2.55 * portraitPull + bobY,
+      -10.4 * portraitPull
+    );
+    const targetLook = new THREE.Vector3(isPortrait ? 0.65 : 0.25, 0.85, -2.5);
+
+    if (snap) {
+      this.camPos.copy(targetPos);
+      this.camLook.copy(targetLook);
+    } else {
+      const f = 1 - Math.exp(-5 * dt);
+      this.camPos.lerp(targetPos, f);
+      this.camLook.lerp(targetLook, f);
+    }
+
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+  }
+
+  private applyIntroOrbitCamera(rawProgress: number): void {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const isPortrait = aspect < 1;
+    const readyPull = isPortrait ? 1 + (1 - aspect) * 0.72 : 1;
+    const chaseDist = this.getChaseDist();
+    const chaseHeight = 3.85 * (isPortrait ? 1.12 : 1);
+
+    const orbitP = easeInOutCubic(clamp((rawProgress - 0.15) / 0.85, 0, 1));
+
+    const startAngle = Math.atan2(3.6, -10.4);
+    const startRadius = Math.hypot(3.6 * readyPull, -10.4 * readyPull);
+    const startHeight = 2.55 * readyPull;
+
+    const angle = lerp(startAngle, 0, orbitP);
+    const radius = lerp(startRadius, chaseDist, orbitP);
+    const height = lerp(startHeight, chaseHeight, orbitP);
+
+    this.camera.position.set(
+      this.totoroWorldPos.x + Math.sin(angle) * radius,
+      height,
+      this.totoroWorldPos.z + Math.cos(angle) * radius
+    );
+
+    const readyLook = new THREE.Vector3(isPortrait ? 0.65 : 0.25, 0.85, -2.5);
+    const chaseLook = new THREE.Vector3(
+      this.totoroWorldPos.x,
+      1.15,
+      this.totoroWorldPos.z - 9.5
+    );
+    this.camera.lookAt(readyLook.lerp(chaseLook, orbitP));
+    this.camPos.copy(this.camera.position);
+    this.camLook.copy(chaseLook);
+  }
+
+  private applyChaseCamera(dt: number, snap: boolean): void {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const chaseDist = this.getChaseDist();
+    const chaseHeight = 3.85 * (aspect < 1 ? 1.12 : 1);
+
+    if (snap) {
+      this.camYaw = this.targetYaw;
+    } else {
+      this.camYaw = lerp(this.camYaw, this.targetYaw, 1 - Math.exp(-9.5 * dt));
+    }
+
+    const fwd = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+    const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+
+    const baseCenter = this.totoroWorldPos.clone().setY(0);
+    const desiredCamPos = baseCenter
+      .clone()
+      .addScaledVector(fwd, -chaseDist)
+      .addScaledVector(right, -this.lateralX * 0.35)
+      .add(new THREE.Vector3(0, chaseHeight + this.posY * 0.38, 0));
+
+    if (this.cameraShake > 0) {
+      desiredCamPos.x += (Math.random() - 0.5) * this.cameraShake;
+      desiredCamPos.y += (Math.random() - 0.5) * this.cameraShake * 0.7;
+    }
+
+    const desiredLook = baseCenter
+      .clone()
+      .addScaledVector(fwd, 10.5)
+      .addScaledVector(right, -this.lateralX * 0.18)
+      .add(new THREE.Vector3(0, 1.15 + this.posY * 0.22, 0));
+
+    if (snap) {
+      this.camPos.copy(desiredCamPos);
+      this.camLook.copy(desiredLook);
+    } else {
+      const f = 1 - Math.exp(-13 * dt);
+      this.camPos.lerp(desiredCamPos, f);
+      this.camLook.lerp(desiredLook, f);
+    }
+
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+  }
+
+  private segmentPointToWorld(
+    seg: TrackSegment,
+    s: number,
+    lateralX: number,
+    y: number
+  ): THREE.Vector3 {
+    const fwd = dirForward(seg.dirIndex);
+    const right = dirRight(seg.dirIndex);
+    return seg.origin
+      .clone()
+      .addScaledVector(fwd, s)
+      .addScaledVector(right, lateralX)
+      .add(new THREE.Vector3(0, y, 0));
+  }
+
+  private buildNextUnlockSummary(): HudSnapshot['nextUnlock'] {
+    const nextLocked = ACCESSORIES.find((a) => !this.bank.unlocked.includes(a.id));
+    if (!nextLocked) return null;
+
+    const parts: string[] = [];
+    const ratios: number[] = [];
+    if (nextLocked.costBones > 0) {
+      parts.push(`${Math.min(this.bank.bones, nextLocked.costBones)}/${nextLocked.costBones} 🦴`);
+      ratios.push(Math.min(1, this.bank.bones / nextLocked.costBones));
+    }
+    if (nextLocked.costChickens > 0) {
+      parts.push(
+        `${Math.min(this.bank.chickens, nextLocked.costChickens)}/${nextLocked.costChickens} 🍗`
+      );
+      ratios.push(Math.min(1, this.bank.chickens / nextLocked.costChickens));
+    }
+    if (nextLocked.costSalmon > 0) {
+      parts.push(
+        `${Math.min(this.bank.salmon, nextLocked.costSalmon)}/${nextLocked.costSalmon} 🐟`
+      );
+      ratios.push(Math.min(1, this.bank.salmon / nextLocked.costSalmon));
+    }
+
+    const avgPct =
+      ratios.length > 0 ? ratios.reduce((sum, r) => sum + r, 0) / ratios.length : 1;
+
+    return {
+      name: nextLocked.name,
+      icon: nextLocked.icon,
+      summary: parts.join(' • '),
+      pct: Math.round(avgPct * 100),
+      ready: this.canAffordAccessory(nextLocked),
+    };
+  }
+
+  private buildHudSnapshot(): HudSnapshot {
+    const preset = PACE_PRESETS[this.pace];
+    const distToJunction = this.activeSegment ? this.activeSegment.length - this.totoroS : 999;
+    const jKind = this.activeSegment?.junctionKind ?? 'left';
+
+    const showTurnPrompt =
+      this.state === 'PLAYING' &&
+      distToJunction <= preset.earlyBufferDist &&
+      distToJunction >= -TRACK_WIDTH;
+
+    const boneScreenPos = { x: 0, y: 0, visible: false };
+    if (this.state === 'READY') {
+      const proj = new THREE.Vector3(0, 1.45, -READY_BONE_S).project(this.camera);
+      if (proj.z < 1) {
+        boneScreenPos.x = (proj.x * 0.5 + 0.5) * window.innerWidth;
+        boneScreenPos.y = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+        boneScreenPos.visible = true;
+      }
+    }
+
+    // Standalone stage milestone calculation
+    const distInStage = this.distance % ZONE_LENGTH;
+    const stageProgress = clamp(distInStage / ZONE_LENGTH, 0, 1);
+    const nextMilestoneDist = Math.max(1, Math.ceil(ZONE_LENGTH - distInStage));
+    const nextMilestoneKm = (Math.floor(this.distance / ZONE_LENGTH) + 1) * ZONE_LENGTH;
+    const activeStageDef = STAGES.find((s) => s.id === this.stageProfile.selected) ?? STAGES[0];
+    const stageMilestoneLabel = `${activeStageDef.icon} ${activeStageDef.shortName} • ${nextMilestoneKm}m`;
+    const canyonDef = STAGES.find((s) => s.id === 'canyon');
+    const canAffordCanyonUnlock = Boolean(
+      canyonDef &&
+        !this.stageProfile.unlocked.includes('canyon') &&
+        this.bank.bones >= canyonDef.costBones &&
+        this.bank.chickens >= canyonDef.costChickens &&
+        this.bank.salmon >= canyonDef.costSalmon
+    );
+
+    const canAffordAnyUnlock = ACCESSORIES.some(
+      (a) => !this.bank.unlocked.includes(a.id) && this.canAffordAccessory(a)
+    );
+
+    return {
+      state: this.state,
+      pace: this.pace,
+      biome: this.currentBiome,
+      stageProfile: {
+        unlocked: [...this.stageProfile.unlocked],
+        selected: this.stageProfile.selected,
+      },
+      canAffordCanyonUnlock,
+      stageMilestoneLabel,
+      stageProgress,
+      nextMilestoneDist,
+      zoneBanner: {
+        visible: this.zoneBannerTimer > 0 && this.state === 'PLAYING',
+        title: this.zoneBannerTitle,
+        subtitle: this.zoneBannerSubtitle,
+      },
+      bank: { ...this.bank, unlocked: [...this.bank.unlocked] },
+      canAffordAnyUnlock,
+      nextUnlock: this.buildNextUnlockSummary(),
+      missions: this.missionState.missions.map((m) => ({ ...m })),
+      missionsCompletedTotal: this.missionState.completedTotal,
+      missionToast: {
+        visible: this.missionToastTimer > 0 && this.state === 'PLAYING',
+        title: this.missionToastTitle,
+        reward: this.missionToastReward,
+      },
+      stamps: {
+        collected: [...this.stampProfile.collected],
+        grandSweepUnlocked: this.stampProfile.grandSweepUnlocked,
+        bestZonesInOneRun: this.stampProfile.bestZonesInOneRun,
+      },
+      milestonesClearedThisRun: this.milestonesClearedThisRun,
+      newStampsThisRun: [...this.newStampsThisRun],
+      unlockedGrandSweepThisRun: this.unlockedGrandSweepThisRun,
+      activeMultiplier: this.getScoreMultiplier(),
+      muted: this.sound.isMuted(),
+      selectedPower: this.selectedPower,
+      powerCharge: this.powerCharge,
+      powerChargeMax: POWER_CHARGE_BONES,
+      zoomiesTimer: this.zoomiesTimer,
+      zoomiesMax: ZOOMIES_DURATION,
+      score: this.score,
+      bestScore: this.bestScore,
+      distance: this.distance,
+      bones: this.bones,
+      chickens: this.chickens,
+      salmon: this.salmon,
+      dangerLevel: this.dangerLevel,
+      dangerTimer: this.dangerTimer,
+      dangerMax: DANGER_DECAY_DURATION,
+      magnetTimer: this.magnetTimer,
+      magnetMax: MAGNET_DURATION,
+      multiplierTimer: this.multiplierTimer,
+      multiplierMax: SALMON_MULT_DURATION,
+      junctionPrompt: {
+        active: showTurnPrompt,
+        canLeft: jKind === 'left' || jKind === 'tee',
+        canRight: jKind === 'right' || jKind === 'tee',
+        bufferedTurn: this.bufferedTurn,
+      },
+      boneScreenPos,
+      stats: {
+        score: this.score,
+        bestScore: this.bestScore,
+        distance: this.distance,
+        bones: this.bones,
+        chickens: this.chickens,
+        salmon: this.salmon,
+        turns: this.turns,
+        isNewBest: this.isNewBest,
+        captureReason: this.captureReason,
+      },
+    };
+  }
+}

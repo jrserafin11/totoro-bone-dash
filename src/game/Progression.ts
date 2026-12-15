@@ -1,0 +1,434 @@
+import { PLAYABLE_BIOMES, STORAGE_KEYS } from './config';
+import type {
+  ActiveMission,
+  BiomeId,
+  MissionKind,
+  MissionProgressState,
+  StageId,
+  StageProfile,
+  StampProfile,
+} from './types';
+
+interface MissionTemplate {
+  kind: MissionKind;
+  icon: string;
+  title: string;
+  target: number;
+  rewardBones: number;
+  rewardSalmon: number;
+  stageOnly?: StageId;
+}
+
+export const MISSION_TEMPLATES: MissionTemplate[] = [
+  {
+    kind: 'jump_hydrants',
+    icon: '🚒',
+    title: 'Jump 5 hydrants',
+    target: 5,
+    rewardBones: 15,
+    rewardSalmon: 0,
+  },
+  {
+    kind: 'grab_chickens',
+    icon: '🍗',
+    title: 'Grab 2 chickens',
+    target: 2,
+    rewardBones: 0,
+    rewardSalmon: 1,
+  },
+  {
+    kind: 'reach_milestone',
+    icon: '🏁',
+    title: 'Pass a 200m stage gate',
+    target: 1,
+    rewardBones: 20,
+    rewardSalmon: 0,
+  },
+  {
+    kind: 'grab_bones',
+    icon: '🦴',
+    title: 'Collect 25 bones',
+    target: 25,
+    rewardBones: 15,
+    rewardSalmon: 0,
+  },
+  {
+    kind: 'slide_obstacles',
+    icon: '💨',
+    title: 'Slide under 4 barriers',
+    target: 4,
+    rewardBones: 15,
+    rewardSalmon: 0,
+  },
+  {
+    kind: 'make_turns',
+    icon: '↪️',
+    title: 'Nail 4 corner turns',
+    target: 4,
+    rewardBones: 15,
+    rewardSalmon: 0,
+  },
+  {
+    kind: 'grab_salmon',
+    icon: '🐟',
+    title: 'Grab 2 salmon',
+    target: 2,
+    rewardBones: 25,
+    rewardSalmon: 0,
+  },
+  {
+    kind: 'run_distance',
+    icon: '🐾',
+    title: 'Dash 300m total',
+    target: 300,
+    rewardBones: 20,
+    rewardSalmon: 0,
+  },
+  {
+    kind: 'dodge_anvils',
+    icon: '⚓',
+    title: 'Dodge 3 ACME anvils',
+    target: 3,
+    rewardBones: 20,
+    rewardSalmon: 1,
+    stageOnly: 'canyon',
+  },
+  {
+    kind: 'canyon_distance',
+    icon: '🏜️',
+    title: 'Dash 200m in Canyon',
+    target: 200,
+    rewardBones: 25,
+    rewardSalmon: 1,
+    stageOnly: 'canyon',
+  },
+  {
+    kind: 'jump_rccars',
+    icon: '🏎️',
+    title: 'Jump 3 RC cars',
+    target: 3,
+    rewardBones: 18,
+    rewardSalmon: 1,
+    stageOnly: 'park',
+  },
+];
+
+let nextMissionInstanceId = 1;
+
+function createMissionFromTemplate(tpl: MissionTemplate): ActiveMission {
+  return {
+    id: `${tpl.kind}_${Date.now()}_${nextMissionInstanceId++}`,
+    kind: tpl.kind,
+    icon: tpl.icon,
+    title: tpl.title,
+    target: tpl.target,
+    progress: 0,
+    rewardBones: tpl.rewardBones,
+    rewardSalmon: tpl.rewardSalmon,
+    completed: false,
+    completedThisRun: false,
+  };
+}
+
+function defaultStarterMissions(): ActiveMission[] {
+  return [
+    createMissionFromTemplate(MISSION_TEMPLATES[0]),
+    createMissionFromTemplate(MISSION_TEMPLATES[1]),
+    createMissionFromTemplate(MISSION_TEMPLATES[2]),
+  ];
+}
+
+function hasLocalStorage(): boolean {
+  return typeof localStorage !== 'undefined';
+}
+
+export function getEligibleTemplates(activeStage: StageId): MissionTemplate[] {
+  return MISSION_TEMPLATES.filter((t) => !t.stageOnly || t.stageOnly === activeStage);
+}
+
+export function loadMissionState(activeStage: StageId = 'park'): MissionProgressState {
+  const fallback: MissionProgressState = {
+    missions: defaultStarterMissions(),
+    completedTotal: 0,
+  };
+  if (!hasLocalStorage()) {
+    ensureStageMissions(fallback, activeStage);
+    return fallback;
+  }
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.missions);
+    if (!raw) {
+      ensureStageMissions(fallback, activeStage);
+      return fallback;
+    }
+    const parsed = JSON.parse(raw) as Partial<MissionProgressState>;
+    const eligibleByKind = new Map<MissionKind, MissionTemplate>(
+      getEligibleTemplates(activeStage).map((t) => [t.kind, t])
+    );
+
+    const loaded: ActiveMission[] = [];
+    const seen = new Set<MissionKind>();
+    if (Array.isArray(parsed.missions)) {
+      for (const m of parsed.missions) {
+        if (!m) continue;
+        const tpl = eligibleByKind.get(m.kind as MissionKind);
+        if (!tpl || seen.has(tpl.kind)) continue;
+        seen.add(tpl.kind);
+        const target = Math.max(1, Number(m.target) || tpl.target);
+        const progress = Math.min(target, Math.max(0, Number(m.progress) || 0));
+        const completed = Boolean(m.completed) || progress >= target;
+        loaded.push({
+          id: typeof m.id === 'string' && m.id ? m.id : `${tpl.kind}_${nextMissionInstanceId++}`,
+          kind: tpl.kind,
+          icon: tpl.icon,
+          title: tpl.title,
+          target,
+          progress,
+          rewardBones: tpl.rewardBones,
+          rewardSalmon: tpl.rewardSalmon,
+          completed,
+          completedThisRun: false,
+        });
+        if (loaded.length >= 3) break;
+      }
+    }
+
+    const state: MissionProgressState = {
+      missions: loaded,
+      completedTotal: Math.max(0, Number(parsed.completedTotal) || 0),
+    };
+    ensureStageMissions(state, activeStage);
+    return state;
+  } catch {
+    ensureStageMissions(fallback, activeStage);
+    return fallback;
+  }
+}
+
+export function saveMissionState(state: MissionProgressState): void {
+  if (!hasLocalStorage()) return;
+  localStorage.setItem(STORAGE_KEYS.missions, JSON.stringify(state));
+}
+
+function pickDistinctTemplates(
+  excludeKinds: Set<MissionKind>,
+  count: number,
+  activeStage: StageId
+): MissionTemplate[] {
+  const eligible = getEligibleTemplates(activeStage);
+  const fresh = eligible.filter((t) => !excludeKinds.has(t.kind));
+  const pool = [...fresh].sort(() => Math.random() - 0.5);
+  if (pool.length < count) {
+    const rest = eligible.filter((t) => excludeKinds.has(t.kind)).sort(() => Math.random() - 0.5);
+    pool.push(...rest);
+  }
+  return pool.slice(0, count);
+}
+
+export function ensureStageMissions(
+  state: MissionProgressState,
+  activeStage: StageId
+): boolean {
+  let changed = false;
+  const eligibleByKind = new Map<MissionKind, MissionTemplate>(
+    getEligibleTemplates(activeStage).map((t) => [t.kind, t])
+  );
+  const usedKinds = new Set<MissionKind>();
+
+  for (let i = 0; i < state.missions.length; i++) {
+    const m = state.missions[i];
+    if (eligibleByKind.has(m.kind) && !usedKinds.has(m.kind)) {
+      usedKinds.add(m.kind);
+    } else {
+      const [replacement] = pickDistinctTemplates(usedKinds, 1, activeStage);
+      if (replacement) {
+        state.missions[i] = createMissionFromTemplate(replacement);
+        usedKinds.add(replacement.kind);
+        changed = true;
+      }
+    }
+  }
+
+  while (state.missions.length < 3) {
+    const [extra] = pickDistinctTemplates(usedKinds, 1, activeStage);
+    if (!extra) break;
+    state.missions.push(createMissionFromTemplate(extra));
+    usedKinds.add(extra.kind);
+    changed = true;
+  }
+
+  if (state.missions.length > 3) {
+    state.missions.length = 3;
+    changed = true;
+  }
+
+  return changed;
+}
+
+export function rollFreshMissionSet(
+  state: MissionProgressState,
+  activeStage: StageId = 'park'
+): MissionProgressState {
+  const prevKinds = new Set(state.missions.map((m) => m.kind));
+  const picks = pickDistinctTemplates(prevKinds, 3, activeStage);
+  return {
+    missions: picks.map((tpl) => createMissionFromTemplate(tpl)),
+    completedTotal: state.completedTotal,
+  };
+}
+
+export function replaceCompletedMissions(
+  state: MissionProgressState,
+  activeStage: StageId = 'park'
+): boolean {
+  let changed = false;
+  const activeIncompleteKinds = new Set<MissionKind>(
+    state.missions.filter((m) => !m.completed).map((m) => m.kind)
+  );
+  const prevCompletedKinds = new Set<MissionKind>(
+    state.missions.filter((m) => m.completed).map((m) => m.kind)
+  );
+  const eligible = getEligibleTemplates(activeStage);
+
+  for (let i = 0; i < state.missions.length; i++) {
+    const m = state.missions[i];
+    if (m.completedThisRun) {
+      m.completedThisRun = false;
+      changed = true;
+    }
+    if (m.completed) {
+      const exclude = new Set<MissionKind>([...activeIncompleteKinds, ...prevCompletedKinds]);
+      const [replacement] = pickDistinctTemplates(exclude, 1, activeStage);
+      const next = createMissionFromTemplate(replacement ?? eligible[i % eligible.length]);
+      state.missions[i] = next;
+      activeIncompleteKinds.add(next.kind);
+      changed = true;
+    }
+  }
+
+  if (ensureStageMissions(state, activeStage)) {
+    changed = true;
+  }
+  return changed;
+}
+
+export function advanceMissions(
+  state: MissionProgressState,
+  kind: MissionKind,
+  amount: number
+): { newlyCompleted: ActiveMission[]; changed: boolean } {
+  if (amount <= 0) return { newlyCompleted: [], changed: false };
+  const newlyCompleted: ActiveMission[] = [];
+  let changed = false;
+
+  for (const m of state.missions) {
+    if (m.kind !== kind || m.completed) continue;
+    const prev = m.progress;
+    m.progress = Math.min(m.target, m.progress + amount);
+    if (m.progress !== prev) {
+      changed = true;
+    }
+    if (m.progress >= m.target) {
+      m.completed = true;
+      m.completedThisRun = true;
+      state.completedTotal += 1;
+      newlyCompleted.push(m);
+      changed = true;
+    }
+  }
+
+  return { newlyCompleted, changed };
+}
+
+export function formatMissionReward(m: ActiveMission): string {
+  const parts: string[] = [];
+  if (m.rewardBones > 0) parts.push(`+${m.rewardBones} 🦴`);
+  if (m.rewardSalmon > 0) parts.push(`+${m.rewardSalmon} 🐟`);
+  return parts.join(' ');
+}
+
+export function loadStageProfile(): StageProfile {
+  const fallback: StageProfile = {
+    unlocked: ['park'],
+    selected: 'park',
+  };
+  if (!hasLocalStorage()) return fallback;
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.stages);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<StageProfile>;
+    const valid = new Set<StageId>(PLAYABLE_BIOMES);
+    const unlocked: StageId[] = Array.isArray(parsed.unlocked)
+      ? Array.from(new Set(parsed.unlocked.filter((id): id is StageId => valid.has(id as StageId))))
+      : ['park'];
+    if (!unlocked.includes('park')) unlocked.unshift('park');
+    const selected: StageId =
+      parsed.selected && unlocked.includes(parsed.selected) ? parsed.selected : 'park';
+    return { unlocked, selected };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveStageProfile(profile: StageProfile): void {
+  if (!hasLocalStorage()) return;
+  localStorage.setItem(STORAGE_KEYS.stages, JSON.stringify(profile));
+}
+
+export function loadStampProfile(): StampProfile {
+  const fallback: StampProfile = {
+    collected: [],
+    grandSweepUnlocked: false,
+    bestZonesInOneRun: 0,
+  };
+  if (!hasLocalStorage()) return fallback;
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.stamps);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<StampProfile>;
+    const valid = new Set<BiomeId>(PLAYABLE_BIOMES);
+    const collected = Array.isArray(parsed.collected)
+      ? Array.from(
+          new Set(parsed.collected.filter((id): id is BiomeId => valid.has(id as BiomeId)))
+        )
+      : [];
+    return {
+      collected,
+      grandSweepUnlocked: Boolean(parsed.grandSweepUnlocked),
+      bestZonesInOneRun: Math.max(0, Number(parsed.bestZonesInOneRun) || 0),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveStampProfile(profile: StampProfile): void {
+  if (!hasLocalStorage()) return;
+  localStorage.setItem(STORAGE_KEYS.stamps, JSON.stringify(profile));
+}
+
+export function recordStageMilestone(
+  profile: StampProfile,
+  stage: StageId,
+  milestonesClearedThisRun: number
+): { newlyStamped: boolean; masteryJustUnlocked: boolean } {
+  let newlyStamped = false;
+  if (!profile.collected.includes(stage)) {
+    profile.collected.push(stage);
+    newlyStamped = true;
+  }
+
+  profile.bestZonesInOneRun = Math.max(profile.bestZonesInOneRun, milestonesClearedThisRun);
+
+  let masteryJustUnlocked = false;
+  const allStagesStamped = PLAYABLE_BIOMES.every((b) => profile.collected.includes(b));
+  if (!profile.grandSweepUnlocked && (allStagesStamped || milestonesClearedThisRun >= 3)) {
+    profile.grandSweepUnlocked = true;
+    masteryJustUnlocked = true;
+  }
+
+  return { newlyStamped, masteryJustUnlocked };
+}

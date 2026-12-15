@@ -1,0 +1,1271 @@
+import * as THREE from 'three';
+import { LANE_WIDTH } from '../game/config';
+import type { ObstacleInstance } from '../game/types';
+import {
+  addCartoonOutline,
+  createAcmeCrateTexture,
+  createAnvilLabelTexture,
+  createAnvilTargetTexture,
+  createSprinklerTargetTexture,
+  createTennisBallTexture,
+  getToonMaterial,
+} from '../rendering/ToonMaterials';
+
+let nextObstacleId = 1;
+
+export function createHydrantObstacle(s: number, lane: number, centerX: number): ObstacleInstance {
+  const group = new THREE.Group();
+  const redMat = getToonMaterial(0xe63946);
+  const silverMat = getToonMaterial(0xdbe4ee);
+  const darkMat = getToonMaterial(0x1e1b2e);
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.18, 12), darkMat);
+  base.position.y = 0.09;
+  group.add(base);
+
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.30, 0.70, 12), redMat);
+  body.position.y = 0.50;
+  body.castShadow = true;
+  addCartoonOutline(body, 1.08);
+  group.add(body);
+
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 10), redMat);
+  dome.position.y = 0.85;
+  dome.castShadow = true;
+  addCartoonOutline(dome, 1.08);
+  group.add(dome);
+
+  const topNut = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 0.12, 6), silverMat);
+  topNut.position.y = 1.12;
+  addCartoonOutline(topNut, 1.12);
+  group.add(topNut);
+
+  for (const side of [-1, 1]) {
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.22, 8), silverMat);
+    nozzle.rotation.z = Math.PI / 2;
+    nozzle.position.set(side * 0.30, 0.64, 0);
+    addCartoonOutline(nozzle, 1.1);
+    group.add(nozzle);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'hydrant',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.50,
+    halfDepth: 0.46,
+    minY: 0,
+    maxY: 1.00,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createHurdleObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const width = spanLanes === 2 ? LANE_WIDTH + 1.45 : 1.55;
+  const whiteMat = getToonMaterial(0xf8f9fa);
+  const stripeMat = getToonMaterial(0xff922b);
+
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.96, 0.16), whiteMat);
+    post.position.set(side * (width / 2 - 0.1), 0.48, 0);
+    post.castShadow = true;
+    addCartoonOutline(post, 1.08);
+    group.add(post);
+  }
+
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.24, 0.18), whiteMat);
+  bar.position.set(0, 0.82, 0);
+  bar.castShadow = true;
+  addCartoonOutline(bar, 1.05);
+  group.add(bar);
+
+  // Orange warning stripes
+  const stripeCount = spanLanes === 2 ? 4 : 2;
+  for (let i = 0; i < stripeCount; i++) {
+    const sx = -width / 2 + 0.38 + i * (width / stripeCount);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.255, 0.20), stripeMat);
+    stripe.position.set(sx, 0.82, 0);
+    group.add(stripe);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'hurdle',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: width / 2 - 0.08,
+    halfDepth: 0.34,
+    minY: 0,
+    maxY: 0.95,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createClotheslineObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const width = spanLanes === 2 ? LANE_WIDTH + 1.7 : 1.95;
+  const woodMat = getToonMaterial(0xa4632b);
+  const ropeMat = getToonMaterial(0xf1e7d0);
+  const clothColors = [0xff595e, 0xffca3a, 0x38b6ff, 0x8ac926, 0xff85a1];
+
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.35, 8), woodMat);
+    post.position.set(side * (width / 2), 1.175, 0);
+    post.castShadow = true;
+    addCartoonOutline(post, 1.07);
+    group.add(post);
+  }
+
+  const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, width, 6), ropeMat);
+  rope.rotation.z = Math.PI / 2;
+  rope.position.set(0, 1.96, 0);
+  group.add(rope);
+
+  const laundryItems: THREE.Object3D[] = [];
+  const itemCount = spanLanes === 2 ? 4 : 2;
+  for (let i = 0; i < itemCount; i++) {
+    const lx = -width / 2 + 0.45 + (i * (width - 0.9)) / Math.max(1, itemCount - 1);
+    const pivot = new THREE.Group();
+    pivot.position.set(lx, 1.95, 0);
+
+    const shirtMat = getToonMaterial(clothColors[(i + nextObstacleId) % clothColors.length]);
+    const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.98, 0.10), shirtMat);
+    shirt.position.set(0, -0.58, 0);
+    shirt.castShadow = true;
+    addCartoonOutline(shirt, 1.07);
+    pivot.add(shirt);
+
+    // Sleeves
+    const sleeves = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.28, 0.09), shirtMat);
+    sleeves.position.set(0, -0.22, 0);
+    addCartoonOutline(sleeves, 1.08);
+    pivot.add(sleeves);
+
+    group.add(pivot);
+    laundryItems.push(pivot);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'clothesline',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: width / 2 - 0.16,
+    halfDepth: 0.36,
+    minY: 0.74,
+    maxY: 2.55,
+    severity: 'stumble',
+    action: 'slide',
+    speed: 0,
+    activated: true,
+    hit: false,
+    laundryItems,
+  };
+}
+
+export function createGateObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 2
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const width = spanLanes === 2 ? LANE_WIDTH + 1.75 : 1.95;
+  const whiteMat = getToonMaterial(0xf8f9fa);
+  const redMat = getToonMaterial(0xe63946);
+  const postMat = getToonMaterial(0x3a86ff);
+
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.25, 0.22), postMat);
+    post.position.set(side * (width / 2), 1.125, 0);
+    post.castShadow = true;
+    addCartoonOutline(post, 1.06);
+    group.add(post);
+  }
+
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(width + 0.2, 0.62, 0.26), whiteMat);
+  beam.position.set(0, 1.24, 0);
+  beam.castShadow = true;
+  addCartoonOutline(beam, 1.04);
+  group.add(beam);
+
+  const stripes = spanLanes === 2 ? 5 : 3;
+  for (let i = 0; i < stripes; i++) {
+    const rx = -width / 2 + 0.35 + (i * (width - 0.7)) / Math.max(1, stripes - 1);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.64, 0.28), redMat);
+    bar.position.set(rx, 1.24, 0);
+    group.add(bar);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'gate',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: width / 2 - 0.14,
+    halfDepth: 0.38,
+    minY: 0.76,
+    maxY: 2.35,
+    severity: 'stumble',
+    action: 'slide',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createDoghouseObstacle(s: number, lane: number, centerX: number): ObstacleInstance {
+  const group = new THREE.Group();
+  const wallMat = getToonMaterial(0xffd166);
+  const roofMat = getToonMaterial(0xe63946);
+  const doorMat = getToonMaterial(0x1b1726);
+
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(1.52, 1.22, 1.66), wallMat);
+  walls.position.y = 0.61;
+  walls.castShadow = true;
+  walls.receiveShadow = true;
+  addCartoonOutline(walls, 1.04);
+  group.add(walls);
+
+  // Dark arched doghouse doorway facing Totoro (+Z in segment-local coords)
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.78, 0.12), doorMat);
+  door.position.set(0, 0.41, 0.82);
+  group.add(door);
+
+  // Pitched cartoon roof
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(1.36, 0.96, 4), roofMat);
+  roof.rotation.y = Math.PI / 4;
+  roof.scale.set(1.02, 1.0, 1.15);
+  roof.position.y = 1.66;
+  roof.castShadow = true;
+  addCartoonOutline(roof, 1.05);
+  group.add(roof);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'doghouse',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.82,
+    halfDepth: 0.88,
+    minY: 0,
+    maxY: 2.35,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createAcmeCratesObstacle(s: number, lane: number, centerX: number): ObstacleInstance {
+  const group = new THREE.Group();
+  const crateMat = getToonMaterial(0xffffff, { map: createAcmeCrateTexture() });
+
+  const bottom = new THREE.Mesh(new THREE.BoxGeometry(1.42, 1.32, 1.42), crateMat);
+  bottom.position.y = 0.66;
+  bottom.castShadow = true;
+  bottom.receiveShadow = true;
+  addCartoonOutline(bottom, 1.04);
+  group.add(bottom);
+
+  const top = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.08, 1.12), crateMat);
+  top.position.set(0.05, 1.86, 0);
+  top.rotation.y = 0.18;
+  top.castShadow = true;
+  addCartoonOutline(top, 1.05);
+  group.add(top);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'crates',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.74,
+    halfDepth: 0.74,
+    minY: 0,
+    maxY: 2.45,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createTennisBallObstacle(s: number, lane: number, centerX: number): ObstacleInstance {
+  const group = new THREE.Group();
+  const ballMat = getToonMaterial(0xffffff, { map: createTennisBallTexture() });
+
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.86, 16, 14), ballMat);
+  ball.position.y = 0.86;
+  ball.castShadow = true;
+  addCartoonOutline(ball, 1.05);
+  group.add(ball);
+
+  // Subtle shadow circle beneath rolling ball
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.82, 16),
+    new THREE.MeshBasicMaterial({ color: 0x1a1626, transparent: true, opacity: 0.25 })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.04;
+  group.add(shadow);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'tennisball',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.76,
+    halfDepth: 0.76,
+    minY: 0,
+    maxY: 1.65,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 9.2,
+    activated: false,
+    hit: false,
+    ballVisual: ball,
+  };
+}
+
+export function createFallingAnvilObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  playAudio = true
+): ObstacleInstance {
+  const group = new THREE.Group();
+
+  // Growing ground shadow telegraphing the falling anvil
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.86, 20),
+    new THREE.MeshBasicMaterial({
+      color: 0x120f1c,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.036;
+  shadow.scale.setScalar(0.25);
+  group.add(shadow);
+
+  // Looney Tunes cartoon danger target reticle on the asphalt
+  const warningRing = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.95, 1.95),
+    new THREE.MeshBasicMaterial({
+      map: createAnvilTargetTexture(),
+      transparent: true,
+      depthWrite: false,
+    })
+  );
+  warningRing.rotation.x = -Math.PI / 2;
+  warningRing.position.y = 0.048;
+  warningRing.renderOrder = 3;
+  group.add(warningRing);
+
+  // Classic heavy black iron ACME Anvil dropping from the sky
+  const anvilVisual = new THREE.Group();
+  const ironMat = getToonMaterial(0x252734);
+  const labelMat = getToonMaterial(0xffffff, { map: createAnvilLabelTexture() });
+
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.30, 0.92), ironMat);
+  base.position.y = 0.15;
+  base.castShadow = true;
+  addCartoonOutline(base, 1.05);
+  anvilVisual.add(base);
+
+  const waist = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.50, 0.66), ironMat);
+  waist.position.y = 0.54;
+  waist.castShadow = true;
+  addCartoonOutline(waist, 1.06);
+  anvilVisual.add(waist);
+
+  const top = new THREE.Mesh(
+    new THREE.BoxGeometry(1.42, 0.48, 0.86),
+    [ironMat, ironMat, ironMat, ironMat, labelMat, labelMat]
+  );
+  top.position.y = 1.02;
+  top.castShadow = true;
+  addCartoonOutline(top, 1.05);
+  anvilVisual.add(top);
+
+  const horn = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.72, 8), ironMat);
+  horn.rotation.z = -Math.PI / 2;
+  horn.position.set(1.00, 1.04, 0);
+  horn.castShadow = true;
+  addCartoonOutline(horn, 1.08);
+  anvilVisual.add(horn);
+
+  anvilVisual.position.set(-0.08, 22, 0);
+  anvilVisual.visible = false;
+  group.add(anvilVisual);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'anvil',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.76,
+    halfDepth: 0.68,
+    minY: 10,
+    maxY: 12,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: false,
+    hit: false,
+    anvilState: 'idle',
+    anvilTimer: 0,
+    anvilY: 22,
+    anvilBounce: 0,
+    anvilVisual,
+    anvilWarningRing: warningRing,
+    anvilShadow: shadow,
+    anvilPlayAudio: playAudio,
+  };
+}
+
+export function createParkBenchObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const woodMat = getToonMaterial(0xe5a451);
+  const darkWoodMat = getToonMaterial(0xb46f27);
+  const ironMat = getToonMaterial(0x252734);
+
+  // Wrought-iron bench legs & armrests on left/right
+  for (const side of [-1, 1]) {
+    const legF = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.48, 0.10), ironMat);
+    legF.position.set(side * 0.68, 0.24, 0.24);
+    legF.castShadow = true;
+    addCartoonOutline(legF, 1.08);
+
+    const legB = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.88, 0.10), ironMat);
+    legB.position.set(side * 0.68, 0.44, -0.24);
+    legB.castShadow = true;
+    addCartoonOutline(legB, 1.08);
+
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.56), ironMat);
+    arm.position.set(side * 0.68, 0.62, 0);
+    addCartoonOutline(arm, 1.08);
+
+    group.add(legF, legB, arm);
+  }
+
+  // Sunlit wooden seat slats
+  for (const sz of [0.16, -0.06]) {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.09, 0.19), woodMat);
+    seat.position.set(0, 0.46, sz);
+    seat.castShadow = true;
+    addCartoonOutline(seat, 1.05);
+    group.add(seat);
+  }
+
+  // Wooden backrest slats facing Totoro (+Z)
+  for (const by of [0.68, 0.85]) {
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.13, 0.08), darkWoodMat);
+    back.position.set(0, by, -0.23);
+    back.castShadow = true;
+    addCartoonOutline(back, 1.05);
+    group.add(back);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'bench',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.78,
+    halfDepth: 0.40,
+    minY: 0,
+    maxY: 0.92,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createParkConesObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const width = spanLanes === 2 ? LANE_WIDTH + 1.50 : 1.60;
+  const orangeMat = getToonMaterial(0xff6d00);
+  const whiteMat = getToonMaterial(0xf8f9fa);
+  const baseMat = getToonMaterial(0x1e1b2e);
+  const tapeMat = getToonMaterial(0xffd43b);
+
+  const coneCount = spanLanes === 2 ? 3 : 2;
+  for (let i = 0; i < coneCount; i++) {
+    const cx = -width / 2 + 0.34 + (i * (width - 0.68)) / Math.max(1, coneCount - 1);
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.46), baseMat);
+    pad.position.set(cx, 0.04, 0);
+    pad.castShadow = true;
+    group.add(pad);
+
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.76, 10), orangeMat);
+    cone.position.set(cx, 0.44, 0);
+    cone.castShadow = true;
+    addCartoonOutline(cone, 1.08);
+    group.add(cone);
+
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.135, 0.16, 10), whiteMat);
+    stripe.position.set(cx, 0.48, 0);
+    group.add(stripe);
+  }
+
+  // Caution crossbar connecting the cones
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(width - 0.24, 0.13, 0.10), tapeMat);
+  bar.position.set(0, 0.68, 0);
+  bar.castShadow = true;
+  addCartoonOutline(bar, 1.05);
+  group.add(bar);
+
+  const stripeCount = spanLanes === 2 ? 6 : 3;
+  for (let i = 0; i < stripeCount; i++) {
+    const sx = -(width - 0.48) / 2 + (i * (width - 0.48)) / Math.max(1, stripeCount - 1);
+    const tick = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.145, 0.115), baseMat);
+    tick.position.set(sx, 0.68, 0);
+    group.add(tick);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'cones',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: width / 2 - 0.12,
+    halfDepth: 0.36,
+    minY: 0,
+    maxY: 0.88,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createParkBranchObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const width = spanLanes === 2 ? LANE_WIDTH + 1.75 : 1.98;
+  const trunkMat = getToonMaterial(0x8d5524);
+  const leafMat = getToonMaterial(0x38b000);
+  const leafHiMat = getToonMaterial(0x70e000);
+  const blossomMat = getToonMaterial(0xff85a1);
+
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 2.35, 8), trunkMat);
+    post.position.set(side * (width / 2), 1.175, 0);
+    post.castShadow = true;
+    addCartoonOutline(post, 1.07);
+    group.add(post);
+  }
+
+  // Horizontal gnarled bough high above slide corridor
+  const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, width + 0.3, 8), trunkMat);
+  limb.rotation.z = Math.PI / 2;
+  limb.position.set(0, 1.92, 0);
+  limb.castShadow = true;
+  addCartoonOutline(limb, 1.06);
+  group.add(limb);
+
+  // Leafy hanging clusters down to ~0.78m clearance
+  const clusterCount = spanLanes === 2 ? 6 : 4;
+  for (let i = 0; i < clusterCount; i++) {
+    const lx = -width / 2 + 0.36 + (i * (width - 0.72)) / Math.max(1, clusterCount - 1);
+    const puff = new THREE.Mesh(
+      new THREE.SphereGeometry(0.46 + (i % 2) * 0.08, 10, 8),
+      i % 2 === 0 ? leafMat : leafHiMat
+    );
+    puff.scale.set(1.0, 1.15, 0.85);
+    puff.position.set(lx, 1.46 + (i % 2) * 0.12, (i % 2 === 0 ? 1 : -1) * 0.08);
+    puff.castShadow = true;
+    addCartoonOutline(puff, 1.06);
+    group.add(puff);
+
+    const blossom = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), blossomMat);
+    blossom.position.set(lx + 0.15, 1.24, 0.36);
+    addCartoonOutline(blossom, 1.1);
+    group.add(blossom);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'branch',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: width / 2 - 0.16,
+    halfDepth: 0.40,
+    minY: 0.76,
+    maxY: 2.55,
+    severity: 'stumble',
+    action: 'slide',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createParkCartObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const redMat = getToonMaterial(0xe63946);
+  const creamMat = getToonMaterial(0xfff8e7);
+  const silverMat = getToonMaterial(0xdbe4ee);
+  const darkMat = getToonMaterial(0x221d2d);
+  const yellowMat = getToonMaterial(0xffd43b);
+
+  // Cart wheels
+  for (const side of [-1, 1]) {
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.10, 14), darkMat);
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(side * 0.72, 0.32, 0.1);
+    wheel.castShadow = true;
+    addCartoonOutline(wheel, 1.08);
+    group.add(wheel);
+
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.12, 10), silverMat);
+    hub.rotation.z = Math.PI / 2;
+    hub.position.set(side * 0.72, 0.32, 0.1);
+    group.add(hub);
+  }
+
+  // Cart base box & stainless serving counter
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.86, 1.44), redMat);
+  body.position.set(0, 0.68, 0);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  addCartoonOutline(body, 1.04);
+  group.add(body);
+
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.12, 1.56), silverMat);
+  counter.position.set(0, 1.15, 0);
+  counter.castShadow = true;
+  addCartoonOutline(counter, 1.04);
+  group.add(counter);
+
+  // Front menu placard facing Totoro (+Z)
+  const placard = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.46, 0.08), creamMat);
+  placard.position.set(0, 0.72, 0.73);
+  addCartoonOutline(placard, 1.06);
+  group.add(placard);
+
+  const badge = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.16, 0.09), yellowMat);
+  badge.position.set(0, 0.74, 0.75);
+  group.add(badge);
+
+  // Umbrella pole & cartoon striped canopy
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.18, 8), silverMat);
+  pole.position.set(0, 1.68, -0.1);
+  addCartoonOutline(pole, 1.1);
+  group.add(pole);
+
+  const umbrella = new THREE.Mesh(new THREE.ConeGeometry(1.02, 0.42, 8), redMat);
+  umbrella.position.set(0, 2.22, -0.1);
+  umbrella.castShadow = true;
+  addCartoonOutline(umbrella, 1.04);
+  group.add(umbrella);
+
+  const trim = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 1.02, 0.14, 8), creamMat);
+  trim.position.set(0, 1.98, -0.1);
+  addCartoonOutline(trim, 1.05);
+  group.add(trim);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'cart',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.78,
+    halfDepth: 0.82,
+    minY: 0,
+    maxY: 2.35,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createRcCarObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+
+  // Ground amber light pool + forward warning arrow strip ahead of car (+Z toward Totoro)
+  const rcHeadlightGlow = new THREE.Group();
+  const beamPool = new THREE.Mesh(
+    new THREE.CircleGeometry(0.88, 18),
+    new THREE.MeshBasicMaterial({
+      color: 0xffd43b,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    })
+  );
+  beamPool.rotation.x = -Math.PI / 2;
+  beamPool.scale.set(0.92, 1.45, 1);
+  beamPool.position.set(0, 0.042, 1.45);
+  rcHeadlightGlow.add(beamPool);
+
+  const trackStrip = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.76, 1.5),
+    new THREE.MeshBasicMaterial({
+      color: 0xff922b,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    })
+  );
+  trackStrip.rotation.x = -Math.PI / 2;
+  trackStrip.position.set(0, 0.045, 1.55);
+  rcHeadlightGlow.add(trackStrip);
+  group.add(rcHeadlightGlow);
+
+  // Glossy red-and-yellow cartoon RC buggy facing +Z
+  const rcCarVisual = new THREE.Group();
+  const bodyMat = getToonMaterial(0xe63946);
+  const stripeMat = getToonMaterial(0xffd43b);
+  const windowMat = getToonMaterial(0x262338);
+  const tireMat = getToonMaterial(0x1b1726);
+  const silverMat = getToonMaterial(0xdbe4ee);
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.30, 1.32), bodyMat);
+  chassis.position.set(0, 0.28, 0);
+  chassis.castShadow = true;
+  addCartoonOutline(chassis, 1.06);
+  rcCarVisual.add(chassis);
+
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.24, 0.56), windowMat);
+  cabin.position.set(0, 0.52, -0.06);
+  cabin.castShadow = true;
+  addCartoonOutline(cabin, 1.07);
+  rcCarVisual.add(cabin);
+
+  // Yellow racing stripe along top
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 1.33), stripeMat);
+  stripe.position.set(0, 0.29, 0.005);
+  rcCarVisual.add(stripe);
+
+  // Rear RC buggy wing/spoiler (at -Z back)
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.08, 0.24), stripeMat);
+  wing.position.set(0, 0.62, -0.56);
+  wing.rotation.x = 0.22;
+  wing.castShadow = true;
+  addCartoonOutline(wing, 1.07);
+  rcCarVisual.add(wing);
+
+  for (const sx of [-0.26, 0.26]) {
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.10), silverMat);
+    strut.position.set(sx, 0.50, -0.54);
+    rcCarVisual.add(strut);
+  }
+
+  // Tall whip antenna with bright red ball tip
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.028, 0.92, 6), silverMat);
+  antenna.position.set(-0.28, 0.98, -0.34);
+  antenna.rotation.x = -0.14;
+  rcCarVisual.add(antenna);
+
+  const tipMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), tipMat);
+  tip.position.set(-0.28, 1.44, -0.41);
+  rcCarVisual.add(tip);
+
+  // Bright headlights & forward light cones (+Z)
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff59d });
+  const coneMat = new THREE.MeshBasicMaterial({
+    color: 0xffe066,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+  });
+  for (const hx of [-0.29, 0.29]) {
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), bulbMat);
+    bulb.position.set(hx, 0.30, 0.65);
+    rcCarVisual.add(bulb);
+
+    const beamCone = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.25, 10, 1, true), coneMat);
+    beamCone.rotation.x = -Math.PI / 2;
+    beamCone.position.set(hx, 0.26, 1.26);
+    rcCarVisual.add(beamCone);
+  }
+
+  // Front yellow bumper
+  const bumper = new THREE.Mesh(new THREE.BoxGeometry(1.00, 0.12, 0.12), stripeMat);
+  bumper.position.set(0, 0.20, 0.68);
+  addCartoonOutline(bumper, 1.08);
+  rcCarVisual.add(bumper);
+
+  // 4 chunky RC tires
+  const rcWheels: THREE.Object3D[] = [];
+  const wheelCoords: [number, number][] = [
+    [-0.52, 0.40],
+    [0.52, 0.40],
+    [-0.52, -0.40],
+    [0.52, -0.40],
+  ];
+  for (const [wx, wz] of wheelCoords) {
+    const wPivot = new THREE.Group();
+    wPivot.position.set(wx, 0.20, wz);
+
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.16, 12), tireMat);
+    tire.rotation.z = Math.PI / 2;
+    tire.castShadow = true;
+    addCartoonOutline(tire, 1.09);
+
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.17, 10), stripeMat);
+    hub.rotation.z = Math.PI / 2;
+
+    wPivot.add(tire, hub);
+    rcCarVisual.add(wPivot);
+    rcWheels.push(wPivot);
+  }
+
+  group.add(rcCarVisual);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'rccar',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.56,
+    halfDepth: 0.62,
+    minY: 0,
+    maxY: 0.82,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 8.4,
+    activated: false,
+    hit: false,
+    rcCarVisual,
+    rcWheels,
+    rcHeadlightGlow,
+    rcDustTimer: 0,
+  };
+}
+
+export function createRcKidControllerProp(side: -1 | 1): {
+  group: THREE.Group;
+  update: (time: number) => void;
+} {
+  const group = new THREE.Group();
+  group.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+
+  const skinMat = getToonMaterial(0xffcca3);
+  const shirtMat = getToonMaterial(side === -1 ? 0x38b6ff : 0x70e000);
+  const shortsMat = getToonMaterial(0x3a4776);
+  const shoeMat = getToonMaterial(0xe63946);
+  const capMat = getToonMaterial(0xffd43b);
+  const remoteMat = getToonMaterial(0x252734);
+
+  const bodyPivot = new THREE.Group();
+
+  // Legs & sneakers
+  for (const lx of [-0.14, 0.14]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.075, 0.44, 8), skinMat);
+    leg.position.set(lx, 0.28, 0);
+    leg.castShadow = true;
+    addCartoonOutline(leg, 1.09);
+
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.11, 0.26), shoeMat);
+    shoe.position.set(lx, 0.06, 0.05);
+    addCartoonOutline(shoe, 1.09);
+
+    bodyPivot.add(leg, shoe);
+  }
+
+  const shorts = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 0.28), shortsMat);
+  shorts.position.set(0, 0.55, 0);
+  addCartoonOutline(shorts, 1.07);
+  bodyPivot.add(shorts);
+
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.48, 0.28), shirtMat);
+  torso.position.set(0, 0.90, 0);
+  torso.castShadow = true;
+  addCartoonOutline(torso, 1.06);
+  bodyPivot.add(torso);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 10), skinMat);
+  head.position.set(0, 1.34, 0);
+  head.castShadow = true;
+  addCartoonOutline(head, 1.07);
+  bodyPivot.add(head);
+
+  const capCrown = new THREE.Mesh(new THREE.SphereGeometry(0.235, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), capMat);
+  capCrown.position.set(0, 1.39, -0.02);
+  addCartoonOutline(capCrown, 1.07);
+  const capBrim = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.22), capMat);
+  capBrim.position.set(0, 1.40, -0.22); // Backwards cap!
+  addCartoonOutline(capBrim, 1.08);
+  bodyPivot.add(capCrown, capBrim);
+
+  // Arms holding twin-stick RC controller box forward (+Z local = facing track)
+  const armsPivot = new THREE.Group();
+  armsPivot.position.set(0, 1.00, 0.08);
+  for (const ax of [-0.26, 0.26]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.36), skinMat);
+    arm.position.set(ax, -0.06, 0.18);
+    addCartoonOutline(arm, 1.09);
+    armsPivot.add(arm);
+  }
+
+  const remote = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.20, 0.14), remoteMat);
+  remote.position.set(0, -0.05, 0.38);
+  addCartoonOutline(remote, 1.08);
+  armsPivot.add(remote);
+
+  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.32, 6), getToonMaterial(0xdbe4ee));
+  ant.position.set(0.10, 0.16, 0.38);
+  armsPivot.add(ant);
+
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), ledMat);
+  led.position.set(0.10, 0.33, 0.38);
+  armsPivot.add(led);
+
+  bodyPivot.add(armsPivot);
+  group.add(bodyPivot);
+
+  return {
+    group,
+    update: (time: number) => {
+      const bounce = Math.abs(Math.sin(time * 7.2 + side)) * 0.055;
+      bodyPivot.position.y = bounce;
+      armsPivot.rotation.y = Math.sin(time * 5.8) * 0.18;
+      armsPivot.rotation.x = Math.sin(time * 9.0) * 0.08;
+      led.visible = Math.sin(time * 12) > 0;
+    },
+  };
+}
+
+export function createSprinklerObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const baseMat = getToonMaterial(0x2b8a3e);
+  const brassMat = getToonMaterial(0xf59f00);
+
+  const ringWidth = spanLanes === 2 ? LANE_WIDTH + 1.55 : 2.25;
+  const maxHalfWidth = spanLanes === 2 ? LANE_WIDTH * 0.96 : 0.92;
+
+  // Cyan/yellow ground warning reticle
+  const warningRing = new THREE.Mesh(
+    new THREE.PlaneGeometry(ringWidth, 2.3),
+    new THREE.MeshBasicMaterial({
+      map: createSprinklerTargetTexture(),
+      transparent: true,
+      depthWrite: false,
+    })
+  );
+  warningRing.rotation.x = -Math.PI / 2;
+  warningRing.position.y = 0.044;
+  warningRing.renderOrder = 3;
+  group.add(warningRing);
+
+  // Lawn sprinkler pad + rotating brass 2-arm spray head
+  const basePad = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.40, 0.14, 12), baseMat);
+  basePad.position.y = 0.07;
+  basePad.castShadow = true;
+  addCartoonOutline(basePad, 1.09);
+  group.add(basePad);
+
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.22, 8), brassMat);
+  stem.position.y = 0.22;
+  addCartoonOutline(stem, 1.1);
+  group.add(stem);
+
+  const sprinklerHead = new THREE.Group();
+  sprinklerHead.position.y = 0.34;
+  const crossBar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.56, 8), brassMat);
+  crossBar.rotation.z = Math.PI / 2;
+  addCartoonOutline(crossBar, 1.12);
+  sprinklerHead.add(crossBar);
+
+  for (const side of [-1, 1]) {
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.12, 6), brassMat);
+    tip.position.set(side * 0.28, 0.05, 0);
+    tip.rotation.z = side * -0.45;
+    addCartoonOutline(tip, 1.12);
+    sprinklerHead.add(tip);
+  }
+  group.add(sprinklerHead);
+
+  // Two staggered expanding translucent water-splash rings
+  const sprinklerRings: THREE.Mesh[] = [];
+  for (let i = 0; i < 2; i++) {
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: i === 0 ? 0x38bdf8 : 0xe0f2fe,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 8, 24), ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.38;
+    ring.visible = false;
+    ring.renderOrder = 4;
+    group.add(ring);
+    sprinklerRings.push(ring);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'sprinkler',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.36,
+    halfDepth: 0.56,
+    minY: 0,
+    maxY: 0.45,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: false,
+    hit: false,
+    sprinklerState: 'idle',
+    sprinklerTimer: 0,
+    sprinklerHead,
+    sprinklerWarningRing: warningRing,
+    sprinklerRings,
+    sprinklerMaxHalfWidth: maxHalfWidth,
+  };
+}
+
+export function createIceCreamRushObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+
+  // Pulsing pink & gold warning lane glow strip in front of cart (+Z toward Totoro)
+  const iceCreamGlow = new THREE.Group();
+  const strip = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.18, 2.2),
+    new THREE.MeshBasicMaterial({
+      color: 0xff85a1,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    })
+  );
+  strip.rotation.x = -Math.PI / 2;
+  strip.position.set(0, 0.042, 1.75);
+  iceCreamGlow.add(strip);
+
+  const spot = new THREE.Mesh(
+    new THREE.CircleGeometry(0.95, 18),
+    new THREE.MeshBasicMaterial({
+      color: 0xffd43b,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+    })
+  );
+  spot.rotation.x = -Math.PI / 2;
+  spot.scale.set(0.95, 1.35, 1);
+  spot.position.set(0, 0.044, 1.65);
+  iceCreamGlow.add(spot);
+  group.add(iceCreamGlow);
+
+  // Pastel-pink & mint cartoon ice-cream scooter truck facing +Z
+  const iceCreamVisual = new THREE.Group();
+  const pinkMat = getToonMaterial(0xff85a1);
+  const mintMat = getToonMaterial(0x8be9fd);
+  const creamMat = getToonMaterial(0xfff8e7);
+  const glassMat = getToonMaterial(0x2b3452);
+  const goldMat = getToonMaterial(0xffd43b);
+  const coneMat = getToonMaterial(0xe5a451);
+  const tireMat = getToonMaterial(0x1b1726);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.96, 1.56), pinkMat);
+  body.position.set(0, 0.74, 0);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  addCartoonOutline(body, 1.04);
+  iceCreamVisual.add(body);
+
+  // Crisp mint lower stripe & cream top awning
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(1.30, 0.24, 1.60), mintMat);
+  trim.position.set(0, 0.42, 0);
+  iceCreamVisual.add(trim);
+
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.14, 1.68), creamMat);
+  roof.position.set(0, 1.28, 0);
+  roof.castShadow = true;
+  addCartoonOutline(roof, 1.04);
+  iceCreamVisual.add(roof);
+
+  // Windshield facing Totoro (+Z)
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.38, 0.08), glassMat);
+  windshield.position.set(0, 0.96, 0.79);
+  addCartoonOutline(windshield, 1.06);
+  iceCreamVisual.add(windshield);
+
+  // Front brass bell dome
+  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), goldMat);
+  bell.position.set(0.42, 1.40, 0.56);
+  addCartoonOutline(bell, 1.1);
+  iceCreamVisual.add(bell);
+
+  // Giant strawberry & vanilla swirled ice-cream cone on roof
+  const iceCreamCone = new THREE.Group();
+  iceCreamCone.position.set(0, 1.36, -0.05);
+  const waffle = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.58, 10), coneMat);
+  waffle.rotation.x = Math.PI;
+  waffle.position.y = 0.28;
+  waffle.castShadow = true;
+  addCartoonOutline(waffle, 1.06);
+  const scoop1 = new THREE.Mesh(new THREE.SphereGeometry(0.30, 12, 10), creamMat);
+  scoop1.position.y = 0.62;
+  addCartoonOutline(scoop1, 1.06);
+  const scoop2 = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), pinkMat);
+  scoop2.position.y = 0.92;
+  addCartoonOutline(scoop2, 1.07);
+  const cherry = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), getToonMaterial(0xe63946));
+  cherry.position.y = 1.16;
+  addCartoonOutline(cherry, 1.1);
+  iceCreamCone.add(waffle, scoop1, scoop2, cherry);
+  iceCreamVisual.add(iceCreamCone);
+
+  // Bright headlights & forward light cones (+Z)
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff59d });
+  const coneLightMat = new THREE.MeshBasicMaterial({
+    color: 0xffe066,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+  });
+  for (const hx of [-0.40, 0.40]) {
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), bulbMat);
+    bulb.position.set(hx, 0.50, 0.79);
+    iceCreamVisual.add(bulb);
+
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.35, 10, 1, true), coneLightMat);
+    beam.rotation.x = -Math.PI / 2;
+    beam.position.set(hx, 0.44, 1.45);
+    iceCreamVisual.add(beam);
+  }
+
+  // 4 chunky wheels with mint hubcaps
+  const iceCreamWheels: THREE.Object3D[] = [];
+  for (const [wx, wz] of [
+    [-0.64, 0.46],
+    [0.64, 0.46],
+    [-0.64, -0.46],
+    [0.64, -0.46],
+  ] as [number, number][]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(wx, 0.22, wz);
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 12), tireMat);
+    tire.rotation.z = Math.PI / 2;
+    tire.castShadow = true;
+    addCartoonOutline(tire, 1.08);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.17, 10), mintMat);
+    hub.rotation.z = Math.PI / 2;
+    pivot.add(tire, hub);
+    iceCreamVisual.add(pivot);
+    iceCreamWheels.push(pivot);
+  }
+
+  group.add(iceCreamVisual);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'icecream_rush',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.72,
+    halfDepth: 0.84,
+    minY: 0,
+    maxY: 2.25,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 7.6,
+    activated: false,
+    hit: false,
+    iceCreamVisual,
+    iceCreamCone,
+    iceCreamWheels,
+    iceCreamGlow,
+    iceCreamDustTimer: 0,
+  };
+}
+

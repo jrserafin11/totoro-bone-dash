@@ -1,0 +1,121 @@
+# GAME_LOG — Totoro's Bone Dash
+
+Living technical reference for `/home/antigravity/totoro-runner`. Keep concise and update whenever features, stages, mechanics, UI, or constraints change.
+
+---
+
+## 1. Project Overview
+
+- **Game**: **Totoro's Bone Dash** (`totoro-runner`) — slapstick Looney Tunes-style 3D endless runner built with procedural geometry, procedural canvas textures, and synthesized Web Audio SFX.
+- **Tech Stack**: TypeScript (`~7.0.2`), Vite (`^8.4.3`), Three.js (`^0.187.0`, `@types/three ^0.187.0`), Web Audio API.
+- **Entry Point**: `index.html` (`#game-canvas`, `#hud-root`) → `src/main.ts` → `new GameEngine(canvas, hudRoot)`.
+- **Commands (`package.json` & `vite.config.ts`)**:
+  - Dev: `npm run dev` (or `npm run dev -- --host 0.0.0.0 --port 5173`; `vite.config.ts` sets `base: './'`, `host: '0.0.0.0'`, `port: 5173`, `strictPort: true`, `allowedHosts: true`, `cors: true`).
+  - Build: `npm run build` (`tsc && vite build`).
+  - Preview: `npm run preview`.
+  - Deploy: `.github/workflows/deploy-pages.yml` builds and deploys `dist/` to GitHub Pages on push to `main` or `workflow_dispatch` (repo `jrserafin11/totoro-bone-dash`).
+- **Viewport & Controls**:
+  - **Renderer**: Full-viewport WebGL (`devicePixelRatio` capped at `2.5`, `PCFSoftShadowMap` `2048×2048`, `58°` base FOV up to `+14°` portrait boost + portrait camera pullback).
+  - **Desktop**: Click 3D bone or `Space`/`Enter` (start from Ready); `A`/`D` or `←`/`→` (lane switch, or 90° turn near junction); `Q`/`E` (early 90° turn buffer); `W`/`↑`/`Space` (jump); `S`/`↓` (slide / midair fast-drop); `F`/`Shift` (activate full Superpower); `1`/`2` (select Magnet / Zoomies); `P`/`Esc` (pause); `M` (mute); `Space`/`Enter`/`R` (restart on Game Over).
+  - **Mobile / Touch**: Tap 3D bone or `"TAP THE BONE! ▼"`; swipe (`SWIPE_THRESHOLD = 28px`) left/right/up/down; corner `TURN LEFT`/`TURN RIGHT` buttons; tap `#power-dock` controls to switch/activate Superpower.
+
+---
+
+## 2. File Map
+
+| Path | Responsibility |
+| :--- | :--- |
+| `index.html` | App shell with `#game-canvas`, `#hud-root`, mobile viewport meta, inline SVG bone favicon, and `/src/main.ts`. |
+| `package.json` | Project metadata, Three.js/Vite/TypeScript dependencies, and `dev`/`build`/`preview` scripts. |
+| `tsconfig.json` | Strict TypeScript config (`ES2023`, `strict`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `noUnusedLocals`, `noUnusedParameters`, `noEmit`). |
+| `vite.config.ts` | Vite config (`base: './'` for Pages subpath + dev server `0.0.0.0:5173`, `strictPort`, `allowedHosts`, `cors`). |
+| `.github/workflows/deploy-pages.yml` | GitHub Actions workflow (`npm ci`, `npm run build`, GitHub Pages artifact upload & deploy). |
+| `.gitignore` | Excludes `node_modules/`, `dist/`, logs, local env files, and editor artifacts from Git. |
+| `GAME_LOG.md` | Living technical reference tracking architecture, stages, tuning, HUD, constraints, and changes. |
+| `src/main.ts` | Imports `src/styles/main.css` and instantiates `GameEngine` on `#game-canvas` and `#hud-root`. |
+| `src/styles/main.css` | Cartoon-inked responsive HUD, Ready dock, modals, `#power-dock`, comic popups, and mobile (`<=720px` / `<760px`) breakpoints. |
+| `src/game/GameEngine.ts` | Main RAF loop, state machine (`READY`/`INTRO`/`PLAYING`/`PAUSED`/`CAPTURED`/`GAMEOVER`), Three.js lighting/camera, physics, collisions, power-ups, capture showcase, and `localStorage` sync. |
+| `src/game/config.ts` | Physics/tuning constants, `PACE_PRESETS`, `POWER_UPS`, `ACCESSORIES`, `STAGES`, `BIOME_LABELS`, `STAMP_CARD_SLOTS`, `STORAGE_KEYS`, and vector/math helpers. |
+| `src/game/types.ts` | Shared TypeScript types for game state, stages, obstacles, collectibles, missions, stamps, power-ups, track segments, and `HudSnapshot`. |
+| `src/game/Progression.ts` | Stage-filtered daily/run missions (`MISSION_TEMPLATES`), stage unlock state, and stage stamp/mastery persistence (`localStorage`). |
+| `src/world/TrackManager.ts` | Procedural 90°-branching track generation, Park sub-zone cycling, Canyon props/tumbleweeds, item spawning, `400m+` Park set-pieces, and incoming hazard lifecycle. |
+| `src/entities/Totoro.ts` | Procedural black-and-tan dachshund mesh, squash-and-stretch rigging, 4 facial expressions, aura ring, 6 accessories, and ready/intro/run/pinned poses. |
+| `src/entities/Dogcatcher.ts` | Procedural pursuer mesh with creeping chase poses, translucent catcher net (`netAssembly` & `floorNetGroup`), and floor-slam capture/gloat animation. |
+| `src/entities/Obstacles.ts` | Procedural builders for all 15 `ObstacleKind`s plus the animated sidewalk `createRcKidControllerProp`. |
+| `src/entities/Collectibles.ts` | Procedural meshes for `bone` (plus raycastable `createReadyBone`), `chicken`, and `salmon`. |
+| `src/rendering/ToonMaterials.ts` | Shared 3-band toon gradient map, cached `MeshToonMaterial` + ink outline helpers, and procedural `CanvasTexture` generators. |
+| `src/vfx/ParticleSystem.ts` | Pooled (`116`) 3D sphere particles (dust puffs, water spray, treat bursts, crash stars, golden sparkles, anvil impact). |
+| `src/input/InputManager.ts` | Keyboard listeners, Ready 3D bone pointer raycasting, and `28px`-threshold touch swipe handling. |
+| `src/ui/HUD.ts` | Builds and updates Ready/Playing/Pause/Game Over layers, modals, `#power-dock`, junction triggers, and 10 pooled 3D-projected popups. |
+| `src/audio/SoundManager.ts` | Procedural Web Audio synthesizer for all cartoon SFX with persisted mute state (`localStorage`, zero external audio files). |
+| `public/favicon.svg`, `public/icons.svg`, `src/assets/*` | Unused Vite starter assets (`hero.png`, `typescript.svg`, `vite.svg`, `favicon.svg`, `icons.svg`) unreferenced by `index.html` or `src/`. |
+
+---
+
+## 3. Stages / Levels
+
+Stages are defined in `STAGES`, `BIOME_LABELS`, and `STAMP_CARD_SLOTS` (`src/game/config.ts`), typed in `src/game/types.ts` (`StageId`, `StageCatalogId`), persisted via `Progression.ts` (`totoro_bone_dash_stages_v1`), and generated in `TrackManager.ts`. Runs remain in the selected stage with milestones every `ZONE_LENGTH = 200m`.
+
+| ID | Display Name | Unlock & Status | Scenery, Mechanics & Hazards |
+| :--- | :--- | :--- | :--- |
+| `park` | **Sunny Park** | **Playable** (unlocked by default) | Cycles `sidewalk` → `meadow` → `fitness` segments (`parkZoneForOrder`). Hazards: `hydrant`, `hurdle`, `bench`, `cones`, `branch`, `clothesline`, `gate`, `cart`, `doghouse`, `crates`, incoming `rccar` (with kid controller prop) & `tennisball`. At `400m+` (`pathDist >= 385`), branches lengthen (`64–75`) and alternate **Spinning Lawn Sprinkler Gauntlet** (`sprinkler`) and **Ice Cream Cart Rush** (`icecream_rush`). Stage mission: `jump_rccars`. |
+| `canyon` | **Red Rock Canyon** | **Playable** (starts locked; `30 🦴` unlock or `⚡ UNLOCK NOW (TEST)` in `#stages-modal`) | Desert road, mesa cliffs, painted tunnel cliff walls, rolling tumbleweeds. Hazards: falling ACME `anvil` (warning ring + whistle + slam), `hydrant`, `hurdle`, `clothesline`, `gate`, `doghouse`, `crates`, `tennisball`. Stage missions: `dodge_anvils`, `canyon_distance`. |
+| `alley` | **Moonlit Alley** | **Coming Soon** (`available: false`) | Listed in `STAGES` and `STAMP_CARD_SLOTS` only ("Rooftop moonlit chase"). |
+| `alps` | **Snowy Alps** | **Coming Soon** (`available: false`) | Listed in `STAGES` and `STAMP_CARD_SLOTS` only ("Slippery alpine slalom"). |
+
+---
+
+## 4. Core Mechanics & Tuning
+
+- **State Machine (`GameEngine.ts`)**: `READY` → `INTRO` (`2.05s` bone grab + double-take + camera orbit) → `PLAYING` ⇄ `PAUSED`; capture transitions to `CAPTURED` (`2.35s` showcase) → `GAMEOVER` → `READY` (replays opening animation from the bone).
+- **Track & Movement (`src/game/config.ts`)**: `TRACK_WIDTH = 7.2`, `LANE_WIDTH = 2.1`, `LANE_OFFSETS = [-2.1, 0, 2.1]`, `READY_BONE_S = 5.8`, `LANE_SWITCH_SPEED = 14.5`, `GRAVITY = -46`, `JUMP_VELOCITY = 16.2`, `JUMP_BUFFER_WINDOW = 0.14`, `FAST_DROP_VELOCITY = -34`, `SLIDE_DURATION = 0.68`. Buffered turns commit at `totoroS >= segment.length + 2.4`; missed turns trigger capture at `segment.length + TRACK_WIDTH - 0.85`.
+- **Run Pace Presets (`PACE_PRESETS`)**:
+  - `chill`: speed `9.2 → 18.5`, accel `0.13/s`, 1st turn `165m`, balls `>=420m`, obstacle spacing `20–27`.
+  - `classic` (default): speed `12.0 → 24.0`, accel `0.18/s`, 1st turn `155m`, balls `>=340m`, spacing `17–24`.
+  - `turbo`: speed `17.5 → 33.0`, accel `0.34/s`, 1st turn `125m`, balls `>=165m`, spacing `13.5–19`.
+- **Obstacles & Collision (`Obstacles.ts`, `GameEngine.ts`)**:
+  - `stumble`: `hydrant`, `hurdle`, `bench`, `cones`, `clothesline`, `gate`, `branch`, `rccar` (`speed: 8.4`), `sprinkler`.
+  - `hard`: `doghouse`, `crates`, `cart`, `tennisball` (`speed: 9.2`), `anvil`, `icecream_rush` (`speed: 7.6`). Hard hits while switching lanes or edge-grazing (excluding `tennisball`/`anvil`) downgrade to a stumble + lane push.
+- **Danger & Capture Showcase**: `dangerLevel` (`0 → 1 → 2`) rises on stumbles and decays by `1` per `DANGER_DECAY_DURATION = 8.0s`. Dogcatcher stays off-screen at `chaseDist + 6.5` when `0`, creeps in at `1`/`2`, and captures on a 3rd stumble, direct `hard` crash, or missed turn (`0–0.34s` net hoist, `0.34–0.54s` floor slam, `0.54–0.95s` pinned hop/squirm, held until `2.35s` before `GAMEOVER`).
+- **Collectibles & Scoring**:
+  - Distance: `ds * 1.8 * mult`.
+  - `bone`: `+10×mult`, `+1` power charge, `+bankMult` banked.
+  - `chicken`: `+50×mult`, triggers `MAGNET_DURATION = 6.0s` (pulls all treats within `distSq < 110`).
+  - `salmon`: `+100×mult`, triggers `SALMON_MULT_DURATION = 7.0s` (`+1×` score multiplier), clears `dangerLevel`.
+  - Bonuses: `+25×mult` turn, `+25×mult` RC car hop, `+30×mult` spraying sprinkler `DRY HOP!`, `+40×mult` Zoomies `SMASH!`, `+150×mult` per `200m` milestone (`+500` on Stage Master unlock).
+- **Bone-Charged Power-Ups (`POWER_CHARGE_BONES = 12`)**:
+  - `magnet` (**Super Magnet**, `7.5s`): pulls nearby bones, chickens, and salmon toward Totoro.
+  - `zoomies` (**Invincible Zoomies**, `6.0s`): `1.32×` speed, clears `dangerLevel`, smashes hit obstacles without penalty (`+40×mult`), pauses bone charging while active.
+- **Progression & Storage (`STORAGE_KEYS`)**: 8 `localStorage` keys (`bestScore`, `muted`, `pace`, `bank`, `stages`, `missions`, `stamps`, `powerUp`). Includes 6 Closet accessories (`none`, `bandana` `20🦴`, `goggles` `50🦴`, `bowtie` `3🍗`, `propeller` `100🦴+2🐟`, `crown` `200🦴+5🐟`), 3 active stage-filtered missions (`11` templates), and `200m` Stage Stamps unlocking **Stage Master** (`grandSweepUnlocked`: permanent `+1×` base score mult, `2×` banked bones, golden sparkle trail).
+
+---
+
+## 5. HUD & UI Screens
+
+Built in `src/ui/HUD.ts`, styled in `src/styles/main.css`, and mounted inside `#hud-root` (`index.html`):
+
+- **Top-Right Persistent Controls**: Mute (`🔊`/`🔇`) and Pause (`⏸`, shown in `PLAYING`/`PAUSED`).
+- **Ready Screen (`.ready-layer`)**: Stage kicker & title, `#ready-missions-card` (with `#btn-roll-missions`), 3D-tracked `"TAP THE BONE! ▼"` button, `.ready-options-dock` (`#btn-closet`, `#btn-stamps`, Park/Canyon stage pills + `#btn-stages`, `SUPERPOWER` pills, `RUN PACE` pills), and desktop/mobile control hints.
+- **Ready Modals**: `#closet-modal` (wardrobe unlock/equip), `#stamps-modal` (Stage Stamp Card & Stage Master progress), `#stages-modal` (stage select, `30 🦴` Canyon unlock, and test unlock).
+- **Playing HUD (`.playing-layer`)**: `.score-panel` (Score, Best, treat counters, `200m` progress bar, `STAGE STREAK` pills), `.status-stack` (`#zone-banner`, `#mission-toast`, `.danger-banner`, `.zoomies-pill`, `.salmon-pill`, `.magnet-pill`), bottom-center `#power-dock` (`🧲`/`⚡` mini switchers + clickable `#btn-power-activate` meter), corner `.turn-trigger-btn` triggers, and `.popup-layer` (10 pooled 3D-projected comic popups).
+- **Pause Modal (`#pause-modal`)**: Active goals list, `#btn-resume`, `#btn-pause-restart`, `#btn-pause-title`.
+- **Game Over Modal (`.iris-backdrop` / `.gameover-card`)**: Capture reason headline, score & `#go-new-best`, run stats grid, `#go-milestones`, `#go-stage-unlock`, `#go-next-unlock`, and `#btn-run-again`.
+
+---
+
+## 6. Known Issues, Edge Cases & Constraints
+
+- **Strict TypeScript Settings (`tsconfig.json`)**: `strict`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `noUnusedLocals`, and `noUnusedParameters` forbid non-`type` type imports, enums, parameter properties, and unused bindings.
+- **Segment Texture Memory**: `TrackManager.createSegment()` calls `baseDeckTex.clone()` per segment, while `disposeSegment()` removes `seg.group` without explicitly calling `.dispose()` on cloned textures/geometries.
+- **Incoming Hazard Turn Containment Coupling**: `rccar`, `tennisball`, and `icecream_rush` must stay clamped inside `[34, segment.length - 14]`, start hidden when `!isFirst`, activate only when `seg === activeSegment && totoroS >= 1.5 && 10 <= distAhead <= 50`, despawn by `obs.s <= 1.2 || obs.s < totoroS - 4.0`, skip unactivated collision checks in `GameEngine.checkObstacleCollisions()`, and get retired in `TrackManager.commitTurn()`. Branch lengths (`54–67`, or `64–75` for `400m+` Park) must stay wide enough for `[34, length - 14]`.
+- **Capture Showcase Timing Coupling**: `Dogcatcher.updateFloorSlam()` (`0.34s` hoist, `0.54s` slam), `Totoro.setPosePinnedOnFloor()` (`0.54–0.95s` hop), and `GameEngine.updateCaptured()` (`2.35s` → `GAMEOVER`) all share `capturedTimer` in seconds.
+- **Debug & Unused Leftovers**: `#stages-modal` intentionally includes `⚡ UNLOCK NOW (TEST)` for Canyon testing; `STUMBLE_DANGER_DURATION` (`src/game/config.ts`), `createBoardwalkTexture()` (`src/rendering/ToonMaterials.ts`), `public/*.svg`, and `src/assets/*` are unused.
+- **Verification Coverage Note**: `400m+` Park set-pieces (`sprinkler`/`icecream_rush`) and full `12/12` power-up activation (`F` / `SMASH!`) pass `tsc`, `vite build`, and unit config assertions, but were not reached during the `145m` (`10/12` bones) automated browser playtest.
+- **Bundle Size Warning**: `vite build` outputs a single ~`733 kB` JS chunk (Three.js + game), producing Vite's non-fatal `>500 kB` chunk warning.
+
+---
+
+## 7. Recent Changes
+
+- **2026-12-15 (GitHub Pages & Repo Setup)**: Added `base: './'` to `vite.config.ts` (preserving existing dev server settings), added `.github/workflows/deploy-pages.yml` (`npm ci`, `npm run build`, GitHub Pages deploy on `main` / `workflow_dispatch`), verified `npm run build`, and initialized/pushed private repository `jrserafin11/totoro-bone-dash` (`main`).
+- **2026-12-15 (Baseline)**: Inspected codebase and established `GAME_LOG.md` documenting the current playable baseline: Park (`sidewalk`/`meadow`/`fitness` segments + `400m+` Sprinkler Gauntlet and Ice Cream Rush set-pieces), standalone unlockable Canyon (`30 🦴` / test unlock + Falling ACME Anvils), Bone-Charged Power-Up Bar (`Super Magnet` & `Invincible Zoomies`), active-segment incoming hazard turn containment, `2.35s` translucent net-capture showcase, missions, stage stamps, and wardrobe accessories.

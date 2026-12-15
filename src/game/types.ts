@@ -1,0 +1,310 @@
+import type * as THREE from 'three';
+
+export type GameState = 'READY' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'CAPTURED' | 'GAMEOVER';
+
+export type PaceMode = 'chill' | 'classic' | 'turbo';
+
+export type BiomeId = 'park' | 'canyon';
+
+export type StageId = BiomeId;
+
+export type StageCatalogId = StageId | 'alley' | 'alps';
+
+export interface StageDef {
+  id: StageCatalogId;
+  name: string;
+  shortName: string;
+  icon: string;
+  color: string;
+  available: boolean;
+  desc: string;
+  costBones: number;
+  costChickens: number;
+  costSalmon: number;
+}
+
+export interface StageProfile {
+  unlocked: StageId[];
+  selected: StageId;
+}
+
+export type AccessoryId = 'none' | 'bandana' | 'goggles' | 'bowtie' | 'propeller' | 'crown';
+
+export interface AccessoryDef {
+  id: AccessoryId;
+  name: string;
+  icon: string;
+  desc: string;
+  costBones: number;
+  costChickens: number;
+  costSalmon: number;
+}
+
+export interface TreatBank {
+  bones: number;
+  chickens: number;
+  salmon: number;
+  unlocked: AccessoryId[];
+  equipped: AccessoryId;
+}
+
+export type DirIndex = 0 | 1 | 2 | 3;
+
+export type JunctionKind = 'left' | 'right' | 'tee';
+
+export type ParkZoneId = 'sidewalk' | 'meadow' | 'fitness';
+
+export type PowerUpId = 'magnet' | 'zoomies';
+
+export interface PowerUpDef {
+  id: PowerUpId;
+  name: string;
+  shortName: string;
+  icon: string;
+  desc: string;
+  duration: number;
+  accentColor: string;
+}
+
+export type ObstacleKind =
+  | 'hydrant'
+  | 'hurdle'
+  | 'clothesline'
+  | 'gate'
+  | 'doghouse'
+  | 'crates'
+  | 'tennisball'
+  | 'anvil'
+  | 'rccar'
+  | 'bench'
+  | 'cones'
+  | 'branch'
+  | 'cart'
+  | 'sprinkler'
+  | 'icecream_rush';
+
+export type CollectibleKind = 'bone' | 'chicken' | 'salmon';
+
+export type CaptureReason = 'net' | 'crash' | 'wall' | 'missed-turn' | 'anvil';
+
+export type MissionKind =
+  | 'jump_hydrants'
+  | 'jump_rccars'
+  | 'slide_obstacles'
+  | 'grab_bones'
+  | 'grab_chickens'
+  | 'grab_salmon'
+  | 'make_turns'
+  | 'dodge_anvils'
+  | 'reach_milestone'
+  | 'canyon_distance'
+  | 'run_distance';
+
+export interface ActiveMission {
+  id: string;
+  kind: MissionKind;
+  icon: string;
+  title: string;
+  target: number;
+  progress: number;
+  rewardBones: number;
+  rewardSalmon: number;
+  completed: boolean;
+  completedThisRun: boolean;
+}
+
+export interface MissionProgressState {
+  missions: ActiveMission[];
+  completedTotal: number;
+}
+
+export type StampZoneId = StageCatalogId;
+
+export interface StampSlotDef {
+  id: StampZoneId;
+  name: string;
+  icon: string;
+  color: string;
+  available: boolean;
+  subtitle: string;
+}
+
+export interface StampProfile {
+  collected: BiomeId[];
+  grandSweepUnlocked: boolean;
+  bestZonesInOneRun: number;
+}
+
+export interface TumbleweedProp {
+  mesh: THREE.Group;
+  baseX: number;
+  baseZ: number;
+  dir: number;
+  speed: number;
+  range: number;
+  phase: number;
+}
+
+export interface AnimatedSceneryProp {
+  update: (time: number, dt: number) => void;
+}
+
+export interface TrackHazardEvent {
+  type:
+    | 'anvil_warn'
+    | 'anvil_slam'
+    | 'rc_warn'
+    | 'rc_dust'
+    | 'sprinkler_warn'
+    | 'sprinkler_spray'
+    | 'icecream_warn'
+    | 'icecream_dust';
+  worldPos: THREE.Vector3;
+  playAudio: boolean;
+}
+
+export interface ObstacleInstance {
+  id: number;
+  kind: ObstacleKind;
+  mesh: THREE.Group;
+  s: number;
+  lane: number;
+  centerX: number;
+  halfWidth: number;
+  halfDepth: number;
+  minY: number;
+  maxY: number;
+  severity: 'stumble' | 'hard';
+  action: 'jump' | 'slide' | 'dodge';
+  speed: number;
+  activated: boolean;
+  hit: boolean;
+  cleared?: boolean;
+  laundryItems?: THREE.Object3D[];
+  ballVisual?: THREE.Object3D;
+  anvilState?: 'idle' | 'warning' | 'falling' | 'landed';
+  anvilTimer?: number;
+  anvilY?: number;
+  anvilBounce?: number;
+  anvilVisual?: THREE.Object3D;
+  anvilWarningRing?: THREE.Object3D;
+  anvilShadow?: THREE.Object3D;
+  anvilPlayAudio?: boolean;
+  rcCarVisual?: THREE.Group;
+  rcWheels?: THREE.Object3D[];
+  rcHeadlightGlow?: THREE.Object3D;
+  rcDustTimer?: number;
+  sprinklerState?: 'idle' | 'warning' | 'spraying';
+  sprinklerTimer?: number;
+  sprinklerHead?: THREE.Object3D;
+  sprinklerWarningRing?: THREE.Object3D;
+  sprinklerRings?: THREE.Mesh[];
+  sprinklerMaxHalfWidth?: number;
+  iceCreamVisual?: THREE.Group;
+  iceCreamCone?: THREE.Object3D;
+  iceCreamWheels?: THREE.Object3D[];
+  iceCreamGlow?: THREE.Object3D;
+  iceCreamDustTimer?: number;
+}
+
+export interface CollectibleInstance {
+  id: number;
+  kind: CollectibleKind;
+  mesh: THREE.Group;
+  s: number;
+  lane: number;
+  x: number;
+  y: number;
+  baseY: number;
+  collected: boolean;
+  magnetized: boolean;
+  phase: number;
+}
+
+export interface TrackSegment {
+  id: number;
+  origin: THREE.Vector3;
+  dirIndex: DirIndex;
+  length: number;
+  junctionKind: JunctionKind;
+  biome: BiomeId;
+  parkZone?: ParkZoneId;
+  group: THREE.Group;
+  obstacles: ObstacleInstance[];
+  collectibles: CollectibleInstance[];
+  tumbleweeds: TumbleweedProp[];
+  animatedProps: AnimatedSceneryProp[];
+  leftBranch: TrackSegment | null;
+  rightBranch: TrackSegment | null;
+  signMesh: THREE.Object3D | null;
+  passedAt?: number;
+}
+
+export interface RunStats {
+  score: number;
+  bestScore: number;
+  distance: number;
+  bones: number;
+  chickens: number;
+  salmon: number;
+  turns: number;
+  isNewBest: boolean;
+  captureReason: CaptureReason;
+}
+
+export interface HudSnapshot {
+  state: GameState;
+  pace: PaceMode;
+  biome: BiomeId;
+  stageProfile: StageProfile;
+  canAffordCanyonUnlock: boolean;
+  stageMilestoneLabel: string;
+  stageProgress: number;
+  nextMilestoneDist: number;
+  zoneBanner: { visible: boolean; title: string; subtitle: string };
+  bank: TreatBank;
+  canAffordAnyUnlock: boolean;
+  nextUnlock: { name: string; icon: string; summary: string; pct: number; ready: boolean } | null;
+  missions: ActiveMission[];
+  missionsCompletedTotal: number;
+  missionToast: { visible: boolean; title: string; reward: string };
+  stamps: StampProfile;
+  milestonesClearedThisRun: number;
+  newStampsThisRun: BiomeId[];
+  unlockedGrandSweepThisRun: boolean;
+  activeMultiplier: number;
+  muted: boolean;
+  score: number;
+  bestScore: number;
+  distance: number;
+  bones: number;
+  chickens: number;
+  salmon: number;
+  dangerLevel: 0 | 1 | 2;
+  dangerTimer: number;
+  dangerMax: number;
+  magnetTimer: number;
+  magnetMax: number;
+  multiplierTimer: number;
+  multiplierMax: number;
+  selectedPower: PowerUpId;
+  powerCharge: number;
+  powerChargeMax: number;
+  zoomiesTimer: number;
+  zoomiesMax: number;
+  junctionPrompt: {
+    active: boolean;
+    canLeft: boolean;
+    canRight: boolean;
+    bufferedTurn: -1 | 0 | 1;
+  };
+  boneScreenPos: { x: number; y: number; visible: boolean };
+  stats: RunStats;
+}
+
+export interface ComicPopupEvent {
+  text: string;
+  color: string;
+  worldPos: THREE.Vector3;
+  scale?: number;
+}
