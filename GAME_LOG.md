@@ -13,7 +13,7 @@ Living technical reference for `/home/antigravity/totoro-runner`. Keep concise a
   - Dev: `npm run dev` (or `npm run dev -- --host 0.0.0.0 --port 5173`; `vite.config.ts` sets `base: './'`, `host: '0.0.0.0'`, `port: 5173`, `strictPort: true`, `allowedHosts: true`, `cors: true`).
   - Build: `npm run build` (`tsc && vite build`).
   - Preview: `npm run preview`.
-  - Deploy: `.github/workflows/deploy-pages.yml` builds and deploys `dist/` to GitHub Pages on push to `main` or `workflow_dispatch` (repo `jrserafin11/totoro-bone-dash`).
+  - Deploy: `.github/workflows/deploy-pages.yml` builds and deploys `dist/` to GitHub Pages (`https://jrserafin11.github.io/totoro-bone-dash/`) on push to `main` or `workflow_dispatch` (public repo `jrserafin11/totoro-bone-dash`).
 - **Viewport & Controls**:
   - **Renderer**: Full-viewport WebGL (`devicePixelRatio` capped at `2.5`, `PCFSoftShadowMap` `2048×2048`, `58°` base FOV up to `+14°` portrait boost + portrait camera pullback).
   - **Desktop**: Click 3D bone or `Space`/`Enter` (start from Ready); `A`/`D` or `←`/`→` (lane switch, or 90° turn near junction); `Q`/`E` (early 90° turn buffer); `W`/`↑`/`Space` (jump); `S`/`↓` (slide / midair fast-drop); `F`/`Shift` (activate full Superpower); `1`/`2` (select Magnet / Zoomies); `P`/`Esc` (pause); `M` (mute); `Space`/`Enter`/`R` (restart on Game Over).
@@ -117,5 +117,6 @@ Built in `src/ui/HUD.ts`, styled in `src/styles/main.css`, and mounted inside `#
 
 ## 7. Recent Changes
 
-- **2026-12-15 (GitHub Pages & Repo Setup)**: Added `base: './'` to `vite.config.ts` (preserving existing dev server settings), added `.github/workflows/deploy-pages.yml` (`npm ci`, `npm run build`, GitHub Pages deploy on `main` / `workflow_dispatch`), verified `npm run build`, and initialized/pushed private repository `jrserafin11/totoro-bone-dash` (`main`).
+- **2026-12-15 (Public GitHub Pages Deploy)**: Switched `jrserafin11/totoro-bone-dash` visibility to `PUBLIC` and configured GitHub Pages workflow deployment to publish `https://jrserafin11.github.io/totoro-bone-dash/` for mobile testing.
+- **2026-12-15 (GitHub Pages & Repo Setup)**: Added `base: './'` to `vite.config.ts` (preserving existing dev server settings), added `.github/workflows/deploy-pages.yml` (`npm ci`, `npm run build`, GitHub Pages deploy on `main` / `workflow_dispatch`), verified `npm run build`, and initialized/pushed repository `jrserafin11/totoro-bone-dash` (`main`).
 - **2026-12-15 (Baseline)**: Inspected codebase and established `GAME_LOG.md` documenting the current playable baseline: Park (`sidewalk`/`meadow`/`fitness` segments + `400m+` Sprinkler Gauntlet and Ice Cream Rush set-pieces), standalone unlockable Canyon (`30 🦴` / test unlock + Falling ACME Anvils), Bone-Charged Power-Up Bar (`Super Magnet` & `Invincible Zoomies`), active-segment incoming hazard turn containment, `2.35s` translucent net-capture showcase, missions, stage stamps, and wardrobe accessories.
