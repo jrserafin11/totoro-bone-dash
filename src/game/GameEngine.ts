@@ -93,6 +93,16 @@ export interface ZoomiesTurnDecision {
 export function resolveZoomiesJunctionTurn(
   input: ZoomiesTurnDecisionInput
 ): ZoomiesTurnDecision {
+  if (input.junctionKind === 'straight') {
+    return {
+      nextBufferedTurn: 0,
+      autoBuffered: false,
+      nextZoomiesTurnGrace: false,
+      shouldCommit: false,
+      missedTurn: false,
+    };
+  }
+
   const segLen = input.segmentLength;
   const turnCommitS = segLen + 2.4;
   const missedTurnS = segLen + TRACK_WIDTH - 0.85;
@@ -880,12 +890,29 @@ export class GameEngine {
     }
   }
 
+  private getTurnZoneApproach(): number {
+    const preset = PACE_PRESETS[this.pace];
+    if (!this.activeSegment?.isQuickTurn) return preset.turnZoneApproach;
+    return Math.min(
+      Math.max(preset.turnZoneApproach, this.speed * 0.45),
+      Math.max(4, this.activeSegment.length - 8)
+    );
+  }
+
+  private getEarlyBufferDist(): number {
+    const preset = PACE_PRESETS[this.pace];
+    if (!this.activeSegment?.isQuickTurn) return preset.earlyBufferDist;
+    return Math.min(
+      Math.max(preset.earlyBufferDist, this.speed * 0.9),
+      Math.max(8, this.activeSegment.length - 4)
+    );
+  }
+
   private handleHorizontalAction(dir: -1 | 1): void {
     if (this.state !== 'PLAYING') return;
-    const preset = PACE_PRESETS[this.pace];
     const distToJunction = this.activeSegment.length - this.totoroS;
 
-    if (distToJunction <= preset.turnZoneApproach) {
+    if (distToJunction <= this.getTurnZoneApproach()) {
       if (this.isValidTurnForActive(dir)) {
         this.bufferedTurn = dir;
         this.zoomiesAutoBuffered = false;
@@ -898,10 +925,9 @@ export class GameEngine {
 
   private requestTurn(dir: -1 | 1): void {
     if (this.state !== 'PLAYING') return;
-    const preset = PACE_PRESETS[this.pace];
     const distToJunction = this.activeSegment.length - this.totoroS;
 
-    if (distToJunction <= preset.earlyBufferDist && this.isValidTurnForActive(dir)) {
+    if (distToJunction <= this.getEarlyBufferDist() && this.isValidTurnForActive(dir)) {
       this.bufferedTurn = dir;
       this.zoomiesAutoBuffered = false;
     }
@@ -909,6 +935,7 @@ export class GameEngine {
 
   private isValidTurnForActive(dir: -1 | 1): boolean {
     const kind = this.activeSegment.junctionKind;
+    if (kind === 'straight') return false;
     return dir === -1 ? kind === 'left' || kind === 'tee' : kind === 'right' || kind === 'tee';
   }
 
@@ -1228,33 +1255,42 @@ export class GameEngine {
       this.slideTimer = Math.max(0, this.slideTimer - dt);
     }
 
-    // Junction turn execution, Zoomies auto-turn & missed-turn check
-    const turnDecision = resolveZoomiesJunctionTurn({
-      totoroS: this.totoroS,
-      segmentLength: this.activeSegment.length,
-      junctionKind: this.activeSegment.junctionKind,
-      hasLeftBranch: this.activeSegment.leftBranch !== null,
-      hasRightBranch: this.activeSegment.rightBranch !== null,
-      segmentId: this.activeSegment.id,
-      targetLane: this.targetLane,
-      bufferedTurn: this.bufferedTurn,
-      wasZoomiesActive,
-      isZoomiesActive,
-      zoomiesTurnGrace: this.zoomiesTurnGrace,
-    });
+    // Seamless straight-segment advance vs junction turn / Zoomies auto-turn / missed-turn check
+    if (this.activeSegment.junctionKind === 'straight') {
+      while (
+        this.activeSegment.junctionKind === 'straight' &&
+        this.totoroS >= this.activeSegment.length
+      ) {
+        this.executeStraightAdvance();
+      }
+    } else {
+      const turnDecision = resolveZoomiesJunctionTurn({
+        totoroS: this.totoroS,
+        segmentLength: this.activeSegment.length,
+        junctionKind: this.activeSegment.junctionKind,
+        hasLeftBranch: this.activeSegment.leftBranch !== null,
+        hasRightBranch: this.activeSegment.rightBranch !== null,
+        segmentId: this.activeSegment.id,
+        targetLane: this.targetLane,
+        bufferedTurn: this.bufferedTurn,
+        wasZoomiesActive,
+        isZoomiesActive,
+        zoomiesTurnGrace: this.zoomiesTurnGrace,
+      });
 
-    this.zoomiesTurnGrace = turnDecision.nextZoomiesTurnGrace;
-    if (turnDecision.autoBuffered) {
-      this.bufferedTurn = turnDecision.nextBufferedTurn;
-      this.zoomiesAutoBuffered = true;
-    }
+      this.zoomiesTurnGrace = turnDecision.nextZoomiesTurnGrace;
+      if (turnDecision.autoBuffered) {
+        this.bufferedTurn = turnDecision.nextBufferedTurn;
+        this.zoomiesAutoBuffered = true;
+      }
 
-    if (turnDecision.shouldCommit && turnDecision.nextBufferedTurn !== 0) {
-      this.executeTurn(turnDecision.nextBufferedTurn);
-    } else if (turnDecision.missedTurn) {
-      this.captureReason = 'missed-turn';
-      this.enterCapturedState();
-      return;
+      if (turnDecision.shouldCommit && turnDecision.nextBufferedTurn !== 0) {
+        this.executeTurn(turnDecision.nextBufferedTurn);
+      } else if (turnDecision.missedTurn) {
+        this.captureReason = 'missed-turn';
+        this.enterCapturedState();
+        return;
+      }
     }
 
     // Update Totoro world transform, shadow & mood
@@ -1418,6 +1454,32 @@ export class GameEngine {
     this.applyChaseCamera(dt, false);
   }
 
+  private executeStraightAdvance(): void {
+    const overshootS = this.totoroS - this.activeSegment.length;
+    const prevParkZone = this.activeSegment.parkZone;
+    const nextSeg = this.trackManager.commitStraight(this.activeSegment, this.speed);
+    this.activeSegment = nextSeg;
+    this.totoroS = overshootS;
+    this.bufferedTurn = 0;
+    this.zoomiesAutoBuffered = false;
+    this.zoomiesTurnGrace = false;
+
+    if (this.currentBiome === 'park' && nextSeg.parkZone && nextSeg.parkZone !== prevParkZone) {
+      const zoneLabel =
+        nextSeg.parkZone === 'meadow'
+          ? '🌿 LUSH MEADOW!'
+          : nextSeg.parkZone === 'fitness'
+            ? '🏋️ FITNESS PARK!'
+            : '🚶 PARK SIDEWALK!';
+      const worldPoint = this.segmentPointToWorld(nextSeg, this.totoroS, this.lateralX, 0);
+      this.hud.spawnPopup(
+        zoneLabel,
+        '#70e000',
+        worldPoint.add(new THREE.Vector3(0, 1.5, 0))
+      );
+    }
+  }
+
   private executeTurn(turnDir: -1 | 1): void {
     const wasAutoTurn = this.zoomiesAutoBuffered;
     const worldPoint = this.segmentPointToWorld(
@@ -1427,7 +1489,7 @@ export class GameEngine {
       0
     );
 
-    const nextSeg = this.trackManager.commitTurn(this.activeSegment, turnDir);
+    const nextSeg = this.trackManager.commitTurn(this.activeSegment, turnDir, this.speed);
     this.activeSegment = nextSeg;
 
     const newFwd = dirForward(nextSeg.dirIndex);
@@ -1980,13 +2042,13 @@ export class GameEngine {
   }
 
   private buildHudSnapshot(): HudSnapshot {
-    const preset = PACE_PRESETS[this.pace];
     const distToJunction = this.activeSegment ? this.activeSegment.length - this.totoroS : 999;
     const jKind = this.activeSegment?.junctionKind ?? 'left';
 
     const showTurnPrompt =
       this.state === 'PLAYING' &&
-      distToJunction <= preset.earlyBufferDist &&
+      jKind !== 'straight' &&
+      distToJunction <= this.getEarlyBufferDist() &&
       distToJunction >= -TRACK_WIDTH;
 
     const boneScreenPos = { x: 0, y: 0, visible: false };

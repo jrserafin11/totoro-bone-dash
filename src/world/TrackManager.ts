@@ -3,10 +3,22 @@ import {
   dirForward,
   dirRight,
   dirYaw,
+  INCOMING_HAZARD_MIN_SEG_LEN,
   LANE_OFFSETS,
   LANE_WIDTH,
   PACE_PRESETS,
+  PARK_SETPIECE_CHUNK_MAX,
+  PARK_SETPIECE_CHUNK_MIN,
+  QUICK_TURN_COMBO_PATTERNS,
+  QUICK_TURN_MAX_LEN,
+  QUICK_TURN_MIN_ALT_LEN,
+  QUICK_TURN_MIN_UTURN_LEN,
+  QUICK_TURN_REACTION_SEC,
   READY_BONE_S,
+  STRAIGHT_CHUNK_MAX,
+  STRAIGHT_CHUNK_MIN,
+  STRAIGHT_SINGLE_MAX,
+  STRAIGHT_STRETCH_BANDS,
   TRACK_WIDTH,
   turnLeft,
   turnRight,
@@ -37,6 +49,7 @@ import {
   createPaintedTunnelTexture,
   createSidewalkTexture,
   createSignArrowTexture,
+  getToonGradientMap,
   getToonMaterial,
 } from '../rendering/ToonMaterials';
 import {
@@ -63,6 +76,193 @@ import {
   createTennisBallObstacle,
 } from '../entities/Obstacles';
 
+export interface SegmentPlan {
+  remainingStraightMeters: number;
+  comboQueue: ('left' | 'right')[];
+  incomingTurnDir: -1 | 1 | null;
+  sectionsCompleted: number;
+}
+
+export interface PlannedChildSpec {
+  length: number;
+  junctionKind: JunctionKind;
+  isQuickTurn: boolean;
+  nextPlan: SegmentPlan;
+}
+
+function rollStraightTargetDist(pathDist: number, rng: () => number): number {
+  const eligible = STRAIGHT_STRETCH_BANDS.filter((b) => pathDist >= b.minPathDist);
+  const pool = eligible.length > 0 ? eligible : [STRAIGHT_STRETCH_BANDS[0]];
+  const totalWeight = pool.reduce((sum, b) => sum + b.weight, 0);
+  let roll = rng() * totalWeight;
+  let picked = pool[pool.length - 1];
+  for (const band of pool) {
+    roll -= band.weight;
+    if (roll <= 0) {
+      picked = band;
+      break;
+    }
+  }
+  return picked.minDist + Math.floor(rng() * (picked.maxDist - picked.minDist + 1));
+}
+
+function rollStraightEnding(
+  endDist: number,
+  currentSpeed: number,
+  pace: PaceMode,
+  sectionsCompleted: number,
+  rng: () => number
+): { junctionKind: 'left' | 'right' | 'tee'; comboQueue: ('left' | 'right')[] } {
+  const isEarly = endDist < 220 && sectionsCompleted < 1 && pace !== 'turbo';
+  const isMid = !isEarly && endDist < 480 && currentSpeed < 22;
+
+  const r = rng();
+  let tier: 'single' | 'easy' | 'medium' | 'hard';
+  if (isEarly) {
+    tier = r < 0.75 ? 'single' : 'easy';
+  } else if (isMid) {
+    tier = r < 0.45 ? 'single' : r < 0.75 ? 'easy' : 'medium';
+  } else {
+    tier = r < 0.28 ? 'single' : r < 0.48 ? 'easy' : r < 0.74 ? 'medium' : 'hard';
+  }
+
+  if (tier === 'single') {
+    const sRoll = rng();
+    const junctionKind: 'left' | 'right' | 'tee' =
+      sRoll < 0.36 ? 'left' : sRoll < 0.72 ? 'right' : 'tee';
+    return { junctionKind, comboQueue: [] };
+  }
+
+  const patterns = QUICK_TURN_COMBO_PATTERNS[tier];
+  const pattern = patterns[Math.floor(rng() * patterns.length)];
+  return {
+    junctionKind: pattern[0],
+    comboQueue: pattern.slice(1),
+  };
+}
+
+function splitStraightChunk(
+  targetMeters: number,
+  childDist: number,
+  currentSpeed: number,
+  pace: PaceMode,
+  stage: BiomeId,
+  sectionsCompleted: number,
+  incomingTurnDir: -1 | 1 | null,
+  rng: () => number
+): PlannedChildSpec {
+  if (targetMeters <= STRAIGHT_SINGLE_MAX) {
+    const length = Math.max(50, Math.round(targetMeters));
+    const ending = rollStraightEnding(
+      childDist + length,
+      currentSpeed,
+      pace,
+      sectionsCompleted,
+      rng
+    );
+    return {
+      length,
+      junctionKind: ending.junctionKind,
+      isQuickTurn: false,
+      nextPlan: {
+        remainingStraightMeters: 0,
+        comboQueue: ending.comboQueue,
+        incomingTurnDir,
+        sectionsCompleted: sectionsCompleted + 1,
+      },
+    };
+  }
+
+  const chunkMin = stage === 'park' && childDist >= 385 ? PARK_SETPIECE_CHUNK_MIN : STRAIGHT_CHUNK_MIN;
+  const chunkMax = stage === 'park' && childDist >= 385 ? PARK_SETPIECE_CHUNK_MAX : STRAIGHT_CHUNK_MAX;
+  const maxChunk = Math.min(chunkMax, Math.floor(targetMeters - INCOMING_HAZARD_MIN_SEG_LEN));
+  const minChunk = Math.min(chunkMin, maxChunk);
+  const length = minChunk + Math.floor(rng() * Math.max(1, maxChunk - minChunk + 1));
+
+  return {
+    length,
+    junctionKind: 'straight',
+    isQuickTurn: false,
+    nextPlan: {
+      remainingStraightMeters: targetMeters - length,
+      comboQueue: [],
+      incomingTurnDir,
+      sectionsCompleted,
+    },
+  };
+}
+
+function computeQuickTurnLength(
+  currentSpeed: number,
+  pace: PaceMode,
+  isUTurn: boolean,
+  pathDist: number,
+  rng: () => number
+): number {
+  const minGeom = isUTurn ? QUICK_TURN_MIN_UTURN_LEN : QUICK_TURN_MIN_ALT_LEN;
+  const tighten = Math.min(0.14, Math.max(0, (pathDist - 250) / 2500));
+  const reactionSec = Math.max(1.15, QUICK_TURN_REACTION_SEC[pace] - tighten);
+  const speedLen = Math.round(currentSpeed * reactionSec);
+  const baseLen = Math.max(minGeom, Math.min(QUICK_TURN_MAX_LEN - 4, speedLen));
+  return Math.min(QUICK_TURN_MAX_LEN, baseLen + Math.floor(rng() * 5));
+}
+
+export function planChildSegment(
+  parentPlan: SegmentPlan,
+  parentJunctionKind: JunctionKind,
+  turnDirTaken: -1 | 0 | 1,
+  childDist: number,
+  currentSpeed: number,
+  pace: PaceMode,
+  stage: BiomeId,
+  rng: () => number = Math.random
+): PlannedChildSpec {
+  if (parentJunctionKind === 'straight' && parentPlan.remainingStraightMeters > 0) {
+    return splitStraightChunk(
+      parentPlan.remainingStraightMeters,
+      childDist,
+      currentSpeed,
+      pace,
+      stage,
+      parentPlan.sectionsCompleted,
+      parentPlan.incomingTurnDir,
+      rng
+    );
+  }
+
+  if (parentPlan.comboQueue.length > 0) {
+    const nextDir = parentPlan.comboQueue[0];
+    const restQueue = parentPlan.comboQueue.slice(1);
+    const isUTurn =
+      (turnDirTaken === -1 && nextDir === 'left') ||
+      (turnDirTaken === 1 && nextDir === 'right');
+    const length = computeQuickTurnLength(currentSpeed, pace, isUTurn, childDist, rng);
+    return {
+      length,
+      junctionKind: nextDir,
+      isQuickTurn: true,
+      nextPlan: {
+        remainingStraightMeters: 0,
+        comboQueue: restQueue,
+        incomingTurnDir: turnDirTaken === 0 ? null : turnDirTaken,
+        sectionsCompleted: parentPlan.sectionsCompleted,
+      },
+    };
+  }
+
+  const targetDist = rollStraightTargetDist(childDist, rng);
+  return splitStraightChunk(
+    targetDist,
+    childDist,
+    currentSpeed,
+    pace,
+    stage,
+    parentPlan.sectionsCompleted,
+    turnDirTaken === 0 ? null : turnDirTaken,
+    rng
+  );
+}
+
 export class TrackManager {
   private readonly scene: THREE.Scene;
   private nextSegmentId = 1;
@@ -71,9 +271,16 @@ export class TrackManager {
   private retiredSegments: TrackSegment[] = [];
   private pace: PaceMode = 'classic';
   private stage: BiomeId = 'park';
+  private currentSpeed = 12;
   private stubGroups: THREE.Group[] = [];
+  private stubbedSegIds = new Set<number>();
   private segmentPathDist = new Map<number, number>();
   private segmentOrder = new Map<number, number>();
+  private segmentPlans = new Map<number, SegmentPlan>();
+  private segmentDisposables = new Map<
+    number,
+    { textures: THREE.Texture[]; materials: THREE.Material[] }
+  >();
   private nextParkSetPiece: 'sprinkler' | 'icecream' = 'sprinkler';
 
   constructor(scene: THREE.Scene) {
@@ -84,6 +291,7 @@ export class TrackManager {
     this.clearAll();
     this.pace = pace;
     this.stage = stage;
+    this.currentSpeed = PACE_PRESETS[pace].startSpeed;
     this.nextParkSetPiece = 'sprinkler';
 
     const preset = PACE_PRESETS[pace];
@@ -100,7 +308,14 @@ export class TrackManager {
       0
     );
 
-    this.ensureOutgoingBranches(root);
+    this.segmentPlans.set(root.id, {
+      remainingStraightMeters: 0,
+      comboQueue: [],
+      incomingTurnDir: null,
+      sectionsCompleted: 0,
+    });
+
+    this.ensureOutgoingBranches(root, 2);
     return root;
   }
 
@@ -118,7 +333,10 @@ export class TrackManager {
     }
   }
 
-  public commitTurn(segment: TrackSegment, turnDir: -1 | 1): TrackSegment {
+  public commitTurn(segment: TrackSegment, turnDir: -1 | 1, currentSpeed?: number): TrackSegment {
+    if (currentSpeed !== undefined) {
+      this.currentSpeed = currentSpeed;
+    }
     const chosen = turnDir === -1 ? segment.leftBranch : segment.rightBranch;
     const unchosen = turnDir === -1 ? segment.rightBranch : segment.leftBranch;
 
@@ -136,9 +354,27 @@ export class TrackManager {
       this.retiredSegments.push(unchosen);
     }
 
-    this.cleanupStubsForSegment(chosen);
-    this.ensureOutgoingBranches(chosen);
+    this.ensureOutgoingBranches(chosen, 2);
+    this.cleanupStaleStubs(chosen);
     return chosen;
+  }
+
+  public commitStraight(segment: TrackSegment, currentSpeed?: number): TrackSegment {
+    if (currentSpeed !== undefined) {
+      this.currentSpeed = currentSpeed;
+    }
+    const next = segment.straightBranch;
+    if (!next) {
+      throw new Error(`Missing straightBranch on segment ${segment.id}`);
+    }
+
+    this.retireIncomingHazards(segment);
+    segment.passedAt = performance.now();
+    this.retiredSegments.push(segment);
+
+    this.ensureOutgoingBranches(next, 2);
+    this.cleanupStaleStubs(next);
+    return next;
   }
 
   public updateReadyScenery(dt: number, time: number, activeSegment: TrackSegment): void {
@@ -161,10 +397,34 @@ export class TrackManager {
     totoroS: number,
     currentSpeed = 14
   ): TrackHazardEvent[] {
+    this.currentSpeed = currentSpeed;
     const events: TrackHazardEvent[] = [];
     const liveSegments: TrackSegment[] = [activeSegment];
     if (activeSegment.leftBranch) liveSegments.push(activeSegment.leftBranch);
     if (activeSegment.rightBranch) liveSegments.push(activeSegment.rightBranch);
+    if (activeSegment.straightBranch) liveSegments.push(activeSegment.straightBranch);
+
+    const farStraight = activeSegment.straightBranch?.straightBranch;
+    if (farStraight) {
+      for (const col of farStraight.collectibles) {
+        if (col.collected) continue;
+        col.mesh.rotation.y += dt * (col.kind === 'bone' ? 2.6 : 3.2);
+        if (!col.magnetized) {
+          col.y = col.baseY + Math.sin(time * 4.2 + col.phase) * 0.14;
+          col.mesh.position.y = col.y;
+        }
+      }
+      for (const tw of farStraight.tumbleweeds) {
+        const travel = Math.sin(time * tw.speed + tw.phase) * tw.range * tw.dir;
+        tw.mesh.position.x = tw.baseX + travel;
+        tw.mesh.position.y = 0.54 + Math.abs(Math.sin(time * 4.4 + tw.phase)) * 0.24;
+        tw.mesh.rotation.z -= dt * tw.speed * tw.dir * 5.2;
+        tw.mesh.rotation.x += dt * 1.4;
+      }
+      for (const prop of farStraight.animatedProps) {
+        prop.update(time, dt);
+      }
+    }
 
     for (const seg of liveSegments) {
       if (seg.signMesh) {
@@ -340,7 +600,11 @@ export class TrackManager {
               const p = 0.88 + Math.sin(time * 6 + obs.id) * 0.08;
               obs.sprinklerWarningRing.scale.setScalar(p);
             }
-            if (seg === activeSegment && distAhead <= triggerDist && distAhead > 0) {
+            if (
+              (seg === activeSegment || seg === activeSegment.straightBranch) &&
+              distAhead <= triggerDist &&
+              distAhead > 0
+            ) {
               obs.sprinklerState = 'warning';
               obs.sprinklerTimer = 0;
               obs.activated = true;
@@ -513,12 +777,28 @@ export class TrackManager {
     }
     for (const stub of this.stubGroups) {
       this.scene.remove(stub);
+      stub.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+        }
+      });
     }
+    for (const owned of this.segmentDisposables.values()) {
+      for (const tex of owned.textures) {
+        tex.dispose();
+      }
+      for (const mat of owned.materials) {
+        mat.dispose();
+      }
+    }
+    this.segmentDisposables.clear();
     this.segments = [];
     this.retiredSegments = [];
     this.stubGroups = [];
+    this.stubbedSegIds.clear();
     this.segmentPathDist.clear();
     this.segmentOrder.clear();
+    this.segmentPlans.clear();
   }
 
   private computeBiomeAt(): BiomeId {
@@ -543,43 +823,110 @@ export class TrackManager {
     }
   }
 
-  private ensureOutgoingBranches(segment: TrackSegment): void {
+  private createOwnedTextureMaterial(
+    baseTex: THREE.CanvasTexture,
+    repeatX: number,
+    repeatY: number,
+    ownedTextures: THREE.Texture[],
+    ownedMaterials: THREE.Material[]
+  ): THREE.MeshToonMaterial {
+    const tex = baseTex.clone();
+    tex.needsUpdate = true;
+    tex.repeat.set(repeatX, repeatY);
+    const mat = new THREE.MeshToonMaterial({
+      color: 0xffffff,
+      gradientMap: getToonGradientMap(),
+      map: tex,
+    });
+    ownedTextures.push(tex);
+    ownedMaterials.push(mat);
+    return mat;
+  }
+
+  private ensureOutgoingBranches(segment: TrackSegment, straightLookaheadDepth = 2): void {
     const fwd = dirForward(segment.dirIndex);
     const right = dirRight(segment.dirIndex);
+    const parentDist = this.segmentPathDist.get(segment.id) ?? 0;
+    const parentOrder = this.segmentOrder.get(segment.id) ?? 0;
+    const childOrder = parentOrder + 1;
+    const parentPlan =
+      this.segmentPlans.get(segment.id) ?? {
+        remainingStraightMeters: 0,
+        comboQueue: [],
+        incomingTurnDir: null,
+        sectionsCompleted: 0,
+      };
+
+    if (segment.junctionKind === 'straight') {
+      if (!segment.straightBranch) {
+        const straightOrigin = segment.origin.clone().addScaledVector(fwd, segment.length);
+        const childDist = parentDist + segment.length;
+        const spec = planChildSegment(
+          parentPlan,
+          'straight',
+          0,
+          childDist,
+          this.currentSpeed,
+          this.pace,
+          this.stage
+        );
+        segment.straightBranch = this.createSegment(
+          straightOrigin,
+          segment.dirIndex,
+          spec.length,
+          spec.junctionKind,
+          false,
+          childDist,
+          childOrder,
+          spec.isQuickTurn
+        );
+        this.segmentPlans.set(segment.straightBranch.id, spec.nextPlan);
+      }
+
+      if (segment.straightBranch.junctionKind === 'straight') {
+        if (straightLookaheadDepth > 1) {
+          this.ensureOutgoingBranches(segment.straightBranch, straightLookaheadDepth - 1);
+        }
+      } else {
+        this.addPreviewStubs(segment.straightBranch);
+      }
+      return;
+    }
+
     const jCenter = segment.origin
       .clone()
       .addScaledVector(fwd, segment.length + TRACK_WIDTH / 2);
-
-    const parentDist = this.segmentPathDist.get(segment.id) ?? 0;
     const childDist = parentDist + segment.length + TRACK_WIDTH;
-    const parentOrder = this.segmentOrder.get(segment.id) ?? 0;
-    const childOrder = parentOrder + 1;
-
-    const makeChildJunction = (): JunctionKind => {
-      const r = Math.random();
-      if (r < 0.36) return 'left';
-      if (r < 0.72) return 'right';
-      return 'tee';
-    };
 
     if (segment.junctionKind === 'left' || segment.junctionKind === 'tee') {
       if (!segment.leftBranch) {
         const leftOrigin = jCenter.clone().addScaledVector(right, -TRACK_WIDTH / 2);
         const leftDir = turnLeft(segment.dirIndex);
-        const len =
-          this.stage === 'park' && childDist >= 385
-            ? 64 + Math.floor(Math.random() * 12)
-            : 54 + Math.floor(Math.random() * 14);
+        const spec = planChildSegment(
+          parentPlan,
+          segment.junctionKind,
+          -1,
+          childDist,
+          this.currentSpeed,
+          this.pace,
+          this.stage
+        );
         segment.leftBranch = this.createSegment(
           leftOrigin,
           leftDir,
-          len,
-          makeChildJunction(),
+          spec.length,
+          spec.junctionKind,
           false,
           childDist,
-          childOrder
+          childOrder,
+          spec.isQuickTurn
         );
-        this.addPreviewStubs(segment.leftBranch);
+        this.segmentPlans.set(segment.leftBranch.id, spec.nextPlan);
+        if (segment.leftBranch.junctionKind === 'straight') {
+          this.ensureOutgoingBranches(segment.leftBranch, 1);
+        } else {
+          this.addPreviewStubs(segment.leftBranch);
+        }
       }
     }
 
@@ -587,25 +934,41 @@ export class TrackManager {
       if (!segment.rightBranch) {
         const rightOrigin = jCenter.clone().addScaledVector(right, TRACK_WIDTH / 2);
         const rightDir = turnRight(segment.dirIndex);
-        const len =
-          this.stage === 'park' && childDist >= 385
-            ? 64 + Math.floor(Math.random() * 12)
-            : 54 + Math.floor(Math.random() * 14);
+        const spec = planChildSegment(
+          parentPlan,
+          segment.junctionKind,
+          1,
+          childDist,
+          this.currentSpeed,
+          this.pace,
+          this.stage
+        );
         segment.rightBranch = this.createSegment(
           rightOrigin,
           rightDir,
-          len,
-          makeChildJunction(),
+          spec.length,
+          spec.junctionKind,
           false,
           childDist,
-          childOrder
+          childOrder,
+          spec.isQuickTurn
         );
-        this.addPreviewStubs(segment.rightBranch);
+        this.segmentPlans.set(segment.rightBranch.id, spec.nextPlan);
+        if (segment.rightBranch.junctionKind === 'straight') {
+          this.ensureOutgoingBranches(segment.rightBranch, 1);
+        } else {
+          this.addPreviewStubs(segment.rightBranch);
+        }
       }
     }
   }
 
   private addPreviewStubs(branch: TrackSegment): void {
+    if (branch.junctionKind === 'straight' || this.stubbedSegIds.has(branch.id)) {
+      return;
+    }
+    this.stubbedSegIds.add(branch.id);
+
     const fwd = dirForward(branch.dirIndex);
     const right = dirRight(branch.dirIndex);
     const jCenter = branch.origin
@@ -641,17 +1004,54 @@ export class TrackManager {
     }
   }
 
-  private cleanupStubsForSegment(_chosen: TrackSegment): void {
+  private cleanupStaleStubs(active: TrackSegment): void {
+    const keepIds = new Set<number>();
+    const collect = (seg: TrackSegment | null): void => {
+      if (!seg) return;
+      const isLeaf = !seg.leftBranch && !seg.rightBranch && !seg.straightBranch;
+      if (seg !== active && isLeaf && seg.junctionKind !== 'straight') {
+        keepIds.add(seg.id);
+      }
+      collect(seg.leftBranch);
+      collect(seg.rightBranch);
+      collect(seg.straightBranch);
+    };
+    collect(active);
+
+    const kept: THREE.Group[] = [];
     for (const stub of this.stubGroups) {
-      this.scene.remove(stub);
+      const ownerId = Number(stub.userData.ownerSegId ?? -1);
+      if (keepIds.has(ownerId)) {
+        kept.push(stub);
+      } else {
+        this.scene.remove(stub);
+        this.stubbedSegIds.delete(ownerId);
+        stub.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry.dispose();
+          }
+        });
+      }
     }
-    this.stubGroups = [];
+    this.stubGroups = kept;
   }
 
   private disposeSegment(seg: TrackSegment): void {
     this.scene.remove(seg.group);
+    const owned = this.segmentDisposables.get(seg.id);
+    if (owned) {
+      for (const tex of owned.textures) {
+        tex.dispose();
+      }
+      for (const mat of owned.materials) {
+        mat.dispose();
+      }
+      this.segmentDisposables.delete(seg.id);
+    }
     this.segmentPathDist.delete(seg.id);
     this.segmentOrder.delete(seg.id);
+    this.segmentPlans.delete(seg.id);
+    this.stubbedSegIds.delete(seg.id);
     const idx = this.segments.indexOf(seg);
     if (idx !== -1) {
       this.segments.splice(idx, 1);
@@ -665,82 +1065,93 @@ export class TrackManager {
     junctionKind: JunctionKind,
     isFirst: boolean,
     pathDist: number,
-    segOrder = 0
+    segOrder = 0,
+    isQuickTurn = false
   ): TrackSegment {
     const biome = this.computeBiomeAt();
     const parkZone: ParkZoneId | undefined =
       biome === 'park' ? this.parkZoneForOrder(segOrder) : undefined;
+    const isStraight = junctionKind === 'straight';
     const group = new THREE.Group();
     group.position.copy(origin);
     group.rotation.y = dirYaw(dirIndex);
 
+    const ownedTextures: THREE.Texture[] = [];
+    const ownedMaterials: THREE.Material[] = [];
+
     // 1. Road / Park Section deck
     const baseDeckTex = this.getDeckTexture(biome, parkZone);
-    const deckTex = baseDeckTex.clone();
-    deckTex.needsUpdate = true;
-    deckTex.repeat.set(1, Math.max(1, Math.round(length / 7.5)));
-    const deckMat = getToonMaterial(0xffffff, { map: deckTex });
+    const deckMat = this.createOwnedTextureMaterial(
+      baseDeckTex,
+      1,
+      Math.max(1, Math.round(length / 7.5)),
+      ownedTextures,
+      ownedMaterials
+    );
 
     const boardwalk = new THREE.Mesh(new THREE.BoxGeometry(TRACK_WIDTH, 0.24, length), deckMat);
     boardwalk.position.set(0, -0.12, -length / 2);
     boardwalk.receiveShadow = true;
     group.add(boardwalk);
 
-    // 2. Junction square at the end
-    const jMat = getToonMaterial(0xffffff, { map: baseDeckTex });
-    const junctionDeck = new THREE.Mesh(
-      new THREE.BoxGeometry(TRACK_WIDTH, 0.24, TRACK_WIDTH),
-      jMat
-    );
-    junctionDeck.position.set(0, -0.12, -(length + TRACK_WIDTH / 2));
-    junctionDeck.receiveShadow = true;
-    group.add(junctionDeck);
+    let signMesh: THREE.Object3D | null = null;
+    if (!isStraight) {
+      // 2. Junction square at the end
+      const jMat = getToonMaterial(0xffffff, { map: baseDeckTex });
+      const junctionDeck = new THREE.Mesh(
+        new THREE.BoxGeometry(TRACK_WIDTH, 0.24, TRACK_WIDTH),
+        jMat
+      );
+      junctionDeck.position.set(0, -0.12, -(length + TRACK_WIDTH / 2));
+      junctionDeck.receiveShadow = true;
+      group.add(junctionDeck);
 
-    // 3. Yellow/black striped Turn Approach Crosswalk mat
-    const crosswalkMat = getToonMaterial(0xffffff, { map: createCrosswalkTexture() });
-    const crosswalk = new THREE.Mesh(
-      new THREE.PlaneGeometry(TRACK_WIDTH - 0.55, 8.2),
-      crosswalkMat
-    );
-    crosswalk.rotation.x = -Math.PI / 2;
-    crosswalk.position.set(0, 0.022, -(length - 4.3));
-    crosswalk.receiveShadow = true;
-    group.add(crosswalk);
+      // 3. Yellow/black striped Turn Approach Crosswalk mat
+      const crosswalkMat = getToonMaterial(0xffffff, { map: createCrosswalkTexture() });
+      const crosswalk = new THREE.Mesh(
+        new THREE.PlaneGeometry(TRACK_WIDTH - 0.55, 8.2),
+        crosswalkMat
+      );
+      crosswalk.rotation.x = -Math.PI / 2;
+      crosswalk.position.set(0, 0.022, -(length - 4.3));
+      crosswalk.receiveShadow = true;
+      group.add(crosswalk);
 
-    // 4. Looney Tunes Painted Brick Tunnel Wall (framed by desert mesa cliff in Canyon!)
-    const wallMat = getToonMaterial(0xffffff, { map: createPaintedTunnelTexture() });
-    const wallBackingMat = getToonMaterial(biome === 'park' ? 0xa43429 : 0xb6341a);
-    const brickWall = new THREE.Mesh(
-      new THREE.BoxGeometry(TRACK_WIDTH + 0.6, 4.3, 0.75),
-      [wallBackingMat, wallBackingMat, wallBackingMat, wallBackingMat, wallMat, wallBackingMat]
-    );
-    brickWall.position.set(0, 2.15, -(length + TRACK_WIDTH + 0.36));
-    brickWall.castShadow = true;
-    brickWall.receiveShadow = true;
-    addCartoonOutline(brickWall, 1.02);
-    group.add(brickWall);
+      // 4. Looney Tunes Painted Brick Tunnel Wall (framed by desert mesa cliff in Canyon!)
+      const wallMat = getToonMaterial(0xffffff, { map: createPaintedTunnelTexture() });
+      const wallBackingMat = getToonMaterial(biome === 'park' ? 0xa43429 : 0xb6341a);
+      const brickWall = new THREE.Mesh(
+        new THREE.BoxGeometry(TRACK_WIDTH + 0.6, 4.3, 0.75),
+        [wallBackingMat, wallBackingMat, wallBackingMat, wallBackingMat, wallMat, wallBackingMat]
+      );
+      brickWall.position.set(0, 2.15, -(length + TRACK_WIDTH + 0.36));
+      brickWall.castShadow = true;
+      brickWall.receiveShadow = true;
+      addCartoonOutline(brickWall, 1.02);
+      group.add(brickWall);
 
-    if (biome !== 'park') {
-      const rockMat = getToonMaterial(0xffffff, {
-        map: createMesaRockTexture(),
-      });
-      for (const side of [-1, 1]) {
-        const cliff = new THREE.Mesh(new THREE.BoxGeometry(4.4, 8.2, 3.6), rockMat);
-        cliff.position.set(side * (TRACK_WIDTH / 2 + 2.2), 4.1, -(length + TRACK_WIDTH + 1.6));
-        cliff.castShadow = true;
-        addCartoonOutline(cliff, 1.03);
-        group.add(cliff);
+      if (biome !== 'park') {
+        const rockMat = getToonMaterial(0xffffff, {
+          map: createMesaRockTexture(),
+        });
+        for (const side of [-1, 1]) {
+          const cliff = new THREE.Mesh(new THREE.BoxGeometry(4.4, 8.2, 3.6), rockMat);
+          cliff.position.set(side * (TRACK_WIDTH / 2 + 2.2), 4.1, -(length + TRACK_WIDTH + 1.6));
+          cliff.castShadow = true;
+          addCartoonOutline(cliff, 1.03);
+          group.add(cliff);
+        }
+        const capCliff = new THREE.Mesh(new THREE.BoxGeometry(TRACK_WIDTH + 6.4, 2.8, 3.2), rockMat);
+        capCliff.position.set(0, 5.7, -(length + TRACK_WIDTH + 1.4));
+        addCartoonOutline(capCliff, 1.02);
+        group.add(capCliff);
       }
-      const capCliff = new THREE.Mesh(new THREE.BoxGeometry(TRACK_WIDTH + 6.4, 2.8, 3.2), rockMat);
-      capCliff.position.set(0, 5.7, -(length + TRACK_WIDTH + 1.4));
-      addCartoonOutline(capCliff, 1.02);
-      group.add(capCliff);
-    }
 
-    // 5. Tall Cartoon Arrow Signpost mounted prominently above the tunnel wall
-    const signMesh = this.buildArrowSignpost(junctionKind);
-    signMesh.position.set(0, 3.65, -(length + TRACK_WIDTH - 0.25));
-    group.add(signMesh);
+      // 5. Tall Cartoon Arrow Signpost mounted prominently above the tunnel wall
+      signMesh = this.buildArrowSignpost(junctionKind);
+      signMesh.position.set(0, 3.65, -(length + TRACK_WIDTH - 0.25));
+      group.add(signMesh);
+    }
 
     const tumbleweeds: TumbleweedProp[] = [];
     const animatedProps: AnimatedSceneryProp[] = [];
@@ -752,11 +1163,23 @@ export class TrackManager {
         length,
         junctionKind,
         isFirst,
+        isQuickTurn,
         parkZone ?? 'sidewalk',
-        animatedProps
+        animatedProps,
+        ownedTextures,
+        ownedMaterials
       );
     } else {
-      this.buildCanyonScenery(group, length, junctionKind, isFirst, tumbleweeds);
+      this.buildCanyonScenery(
+        group,
+        length,
+        junctionKind,
+        isFirst,
+        isQuickTurn,
+        tumbleweeds,
+        ownedTextures,
+        ownedMaterials
+      );
     }
 
     const segment: TrackSegment = {
@@ -774,9 +1197,15 @@ export class TrackManager {
       animatedProps,
       leftBranch: null,
       rightBranch: null,
+      straightBranch: null,
+      isQuickTurn,
       signMesh,
     };
 
+    this.segmentDisposables.set(segment.id, {
+      textures: ownedTextures,
+      materials: ownedMaterials,
+    });
     this.segmentPathDist.set(segment.id, pathDist);
     this.segmentOrder.set(segment.id, segOrder);
     this.populateGameplayItems(segment, isFirst, pathDist);
@@ -786,7 +1215,7 @@ export class TrackManager {
     return segment;
   }
 
-  private buildArrowSignpost(kind: JunctionKind): THREE.Group {
+  private buildArrowSignpost(kind: 'left' | 'right' | 'tee'): THREE.Group {
     const g = new THREE.Group();
     const poleMat = getToonMaterial(0x7c4a1d);
     const boardMat = getToonMaterial(0xffffff, { map: createSignArrowTexture(kind) });
@@ -814,15 +1243,22 @@ export class TrackManager {
     length: number,
     junctionKind: JunctionKind,
     isFirst: boolean,
+    isQuickTurn: boolean,
     parkZone: ParkZoneId,
-    animatedProps: AnimatedSceneryProp[]
+    animatedProps: AnimatedSceneryProp[],
+    ownedTextures: THREE.Texture[],
+    ownedMaterials: THREE.Material[]
   ): void {
-    const grassWidth = 24;
+    const isStraight = junctionKind === 'straight';
+    const grassWidth = isQuickTurn ? 16 : 24;
     const makeGrassPatch = (w: number, d: number, x: number, z: number) => {
-      const tex = createGrassTexture().clone();
-      tex.needsUpdate = true;
-      tex.repeat.set(Math.max(1, Math.round(w / 6)), Math.max(1, Math.round(d / 6)));
-      const mat = getToonMaterial(0xffffff, { map: tex });
+      const mat = this.createOwnedTextureMaterial(
+        createGrassTexture(),
+        Math.max(1, Math.round(w / 6)),
+        Math.max(1, Math.round(d / 6)),
+        ownedTextures,
+        ownedMaterials
+      );
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), mat);
       mesh.position.set(x, -0.22, z);
       mesh.receiveShadow = true;
@@ -843,7 +1279,9 @@ export class TrackManager {
       group.add(startDeck);
     }
 
-    makeGrassPatch(TRACK_WIDTH + grassWidth * 2, 18, 0, -(length + TRACK_WIDTH + 9));
+    if (!isStraight) {
+      makeGrassPatch(TRACK_WIDTH + grassWidth * 2, 18, 0, -(length + TRACK_WIDTH + 9));
+    }
 
     const addZoneEdge = (x: number, centerZ: number, runLen: number) => {
       if (parkZone === 'sidewalk') {
@@ -873,7 +1311,13 @@ export class TrackManager {
       addZoneEdge(-(TRACK_WIDTH / 2 + 0.16), -(length + TRACK_WIDTH / 2), TRACK_WIDTH - 0.6);
     }
 
-    const edgeRunLen = isFirst ? length + 13.2 : length - 0.8;
+    const edgeRunLen = isFirst
+      ? isStraight
+        ? length + 14
+        : length + 13.2
+      : isStraight
+        ? length
+        : length - 0.8;
     const edgeCenterZ = isFirst ? -(length - 14) / 2 : -length / 2;
     for (const side of [-1, 1]) {
       addZoneEdge(side * (TRACK_WIDTH / 2 + 0.16), edgeCenterZ, edgeRunLen);
@@ -1027,27 +1471,29 @@ export class TrackManager {
       idx++;
     }
 
-    if (parkZone === 'meadow') {
-      const backTreeL = this.buildTree(1.3);
-      backTreeL.position.set(-6.2, 0, -(length + TRACK_WIDTH + 5.8));
-      group.add(backTreeL);
-      const backPineR = this.buildPineTree(1.25);
-      backPineR.position.set(6.5, 0, -(length + TRACK_WIDTH + 6.4));
-      group.add(backPineR);
-    } else if (parkZone === 'fitness') {
-      const backRig = this.buildPullUpRig();
-      backRig.position.set(6.8, 0, -(length + TRACK_WIDTH + 6.5));
-      group.add(backRig);
-      const backTree = this.buildTree(1.25);
-      backTree.position.set(-6.2, 0, -(length + TRACK_WIDTH + 5.5));
-      group.add(backTree);
-    } else {
-      const backHouse = this.buildHouse(0xffd6a5, 0x3a86ff);
-      backHouse.position.set(6.5, 0, -(length + TRACK_WIDTH + 6.5));
-      group.add(backHouse);
-      const backTree = this.buildTree(1.2);
-      backTree.position.set(-5.8, 0, -(length + TRACK_WIDTH + 5.2));
-      group.add(backTree);
+    if (!isStraight) {
+      if (parkZone === 'meadow') {
+        const backTreeL = this.buildTree(1.3);
+        backTreeL.position.set(-6.2, 0, -(length + TRACK_WIDTH + 5.8));
+        group.add(backTreeL);
+        const backPineR = this.buildPineTree(1.25);
+        backPineR.position.set(6.5, 0, -(length + TRACK_WIDTH + 6.4));
+        group.add(backPineR);
+      } else if (parkZone === 'fitness') {
+        const backRig = this.buildPullUpRig();
+        backRig.position.set(6.8, 0, -(length + TRACK_WIDTH + 6.5));
+        group.add(backRig);
+        const backTree = this.buildTree(1.25);
+        backTree.position.set(-6.2, 0, -(length + TRACK_WIDTH + 5.5));
+        group.add(backTree);
+      } else {
+        const backHouse = this.buildHouse(0xffd6a5, 0x3a86ff);
+        backHouse.position.set(6.5, 0, -(length + TRACK_WIDTH + 6.5));
+        group.add(backHouse);
+        const backTree = this.buildTree(1.2);
+        backTree.position.set(-5.8, 0, -(length + TRACK_WIDTH + 5.2));
+        group.add(backTree);
+      }
     }
   }
 
@@ -1499,15 +1945,22 @@ export class TrackManager {
     length: number,
     junctionKind: JunctionKind,
     isFirst: boolean,
-    tumbleweeds: TumbleweedProp[]
+    isQuickTurn: boolean,
+    tumbleweeds: TumbleweedProp[],
+    ownedTextures: THREE.Texture[],
+    ownedMaterials: THREE.Material[]
   ): void {
-    const desertWidth = 34;
+    const isStraight = junctionKind === 'straight';
+    const desertWidth = isQuickTurn ? 18 : 34;
 
     const makeSandPatch = (w: number, d: number, x: number, z: number) => {
-      const tex = createDesertSandTexture().clone();
-      tex.needsUpdate = true;
-      tex.repeat.set(Math.max(1, Math.round(w / 8)), Math.max(1, Math.round(d / 8)));
-      const mat = getToonMaterial(0xffffff, { map: tex });
+      const mat = this.createOwnedTextureMaterial(
+        createDesertSandTexture(),
+        Math.max(1, Math.round(w / 8)),
+        Math.max(1, Math.round(d / 8)),
+        ownedTextures,
+        ownedMaterials
+      );
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), mat);
       mesh.position.set(x, -0.22, z);
       mesh.receiveShadow = true;
@@ -1528,7 +1981,9 @@ export class TrackManager {
       group.add(startRoad);
     }
 
-    makeSandPatch(TRACK_WIDTH + desertWidth * 2, 18, 0, -(length + TRACK_WIDTH + 9));
+    if (!isStraight) {
+      makeSandPatch(TRACK_WIDTH + desertWidth * 2, 18, 0, -(length + TRACK_WIDTH + 9));
+    }
 
     if (junctionKind === 'left') {
       makeSandPatch(
@@ -1559,7 +2014,13 @@ export class TrackManager {
     }
 
     // Low rustic desert highway timber guardrails
-    const railRunLen = isFirst ? length + 13.2 : length - 0.8;
+    const railRunLen = isFirst
+      ? isStraight
+        ? length + 14
+        : length + 13.2
+      : isStraight
+        ? length
+        : length - 0.8;
     const railCenterZ = isFirst ? -(length - 14) / 2 : -length / 2;
     for (const side of [-1, 1]) {
       this.addCanyonGuardrailRun(group, side * (TRACK_WIDTH / 2 + 0.15), railCenterZ, railRunLen);
@@ -1585,7 +2046,7 @@ export class TrackManager {
     }
 
     // Rolling visual tumbleweeds drifting across sandy desert plains
-    const twCount = isFirst ? 4 : 3;
+    const twCount = isFirst ? 4 : isQuickTurn ? 1 : 3;
     for (let i = 0; i < twCount; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const baseX =
@@ -1612,7 +2073,8 @@ export class TrackManager {
     // Road Runner inspired towering red-rock mesas, balanced capstones, overhang anvil cliffs & saguaro cacti!
     let cursor = isFirst ? 14 : 10;
     let idx = 0;
-    while (cursor < length - 8) {
+    const endMargin = isQuickTurn ? 9 : 8;
+    while (cursor < length - endMargin) {
       for (const side of [-1, 1]) {
         const z = -cursor - (side === 1 ? 4 : 0);
         if (z < -(length - 5)) continue;
@@ -1620,14 +2082,15 @@ export class TrackManager {
         if ((idx + (side > 0 ? 1 : 0)) % 3 === 0) {
           // Overhanging red cliff with ACME anvil perched on top (image_3.png!)
           const cliff = this.buildOverhangCliffWithAnvil(side);
-          cliff.position.set(side * 12.2, 0, z);
+          cliff.position.set(side * (isQuickTurn ? 11.4 : 12.2), 0, z);
           group.add(cliff);
         } else {
           // Towering red-rock sandstone mesa / balanced spire (image_2.png!)
           const balanced = idx % 2 === 1;
           const height = 10 + ((idx * 3 + (side > 0 ? 2 : 0)) % 8);
           const mesa = this.buildMesaPillar(height, 4.4 + (idx % 2) * 1.4, balanced);
-          mesa.position.set(side * (10.5 + (idx % 3) * 3.2), 0, z);
+          const mesaX = isQuickTurn ? 10.5 + (idx % 2) * 2.0 : 10.5 + (idx % 3) * 3.2;
+          mesa.position.set(side * mesaX, 0, z);
           group.add(mesa);
         }
 
@@ -1653,13 +2116,15 @@ export class TrackManager {
     }
 
     // Towering distant mesas behind the painted canyon tunnel wall
-    const backMesaL = this.buildMesaPillar(16, 6.2, true);
-    backMesaL.position.set(-9.5, 0, -(length + TRACK_WIDTH + 9));
-    group.add(backMesaL);
+    if (!isStraight) {
+      const backMesaL = this.buildMesaPillar(16, 6.2, true);
+      backMesaL.position.set(-9.5, 0, -(length + TRACK_WIDTH + 9));
+      group.add(backMesaL);
 
-    const backMesaR = this.buildMesaPillar(13, 5.4, false);
-    backMesaR.position.set(9.8, 0, -(length + TRACK_WIDTH + 8.2));
-    group.add(backMesaR);
+      const backMesaR = this.buildMesaPillar(13, 5.4, false);
+      backMesaR.position.set(9.8, 0, -(length + TRACK_WIDTH + 8.2));
+      group.add(backMesaR);
+    }
   }
 
   private addCanyonGuardrailRun(
@@ -2063,13 +2528,16 @@ export class TrackManager {
       }
     } else {
       const enterLane = Math.floor(Math.random() * 3) - 1;
-      this.spawnBoneLine(segment, enterLane, 4.5, 2, 2.8, 0.55);
+      const startBoneS = segment.isQuickTurn ? 5.0 : 4.5;
+      this.spawnBoneLine(segment, enterLane, startBoneS, 2, 2.8, 0.55);
 
       let cursor = startSafeS + 2;
       let rowIdx = 0;
 
+      const allowIncoming = segment.length >= INCOMING_HAZARD_MIN_SEG_LEN;
+
       // 400m+ periodic Park set-piece events (alternating Sprinkler Gauntlet & Ice Cream Cart Rush)
-      const hasParkSetPiece = !isDesert && pathDist >= 385 && segment.length >= 54;
+      const hasParkSetPiece = !isDesert && pathDist >= 385 && allowIncoming;
       if (hasParkSetPiece) {
         const eventType = this.nextParkSetPiece;
         this.nextParkSetPiece = eventType === 'sprinkler' ? 'icecream' : 'sprinkler';
@@ -2139,9 +2607,10 @@ export class TrackManager {
       }
 
       while (cursor < endSafeS - 4) {
-        const forceAnvil = isDesert && rowIdx === 0;
+        const forceAnvil = isDesert && !segment.isQuickTurn && rowIdx === 0;
         const forceRc =
           !isDesert &&
+          allowIncoming &&
           !hasParkSetPiece &&
           rowIdx === 0 &&
           cursor >= 34 &&
@@ -2160,9 +2629,11 @@ export class TrackManager {
       }
     }
 
-    const turnHintLane =
-      segment.junctionKind === 'left' ? -1 : segment.junctionKind === 'right' ? 1 : 0;
-    this.spawnBoneLine(segment, turnHintLane, segment.length - 8.5, 3, 2.6, 0.55);
+    if (segment.junctionKind !== 'straight') {
+      const turnHintLane =
+        segment.junctionKind === 'left' ? -1 : segment.junctionKind === 'right' ? 1 : 0;
+      this.spawnBoneLine(segment, turnHintLane, segment.length - 8.5, 3, 2.6, 0.55);
+    }
   }
 
   private spawnObstaclePatternRow(
@@ -2175,7 +2646,8 @@ export class TrackManager {
     const preset = PACE_PRESETS[this.pace];
     const absDist = pathDist + s;
     const allowBall = absDist >= preset.ballStartDist;
-    const safeIncoming = s >= 34 && s <= segment.length - 14;
+    const safeIncoming =
+      segment.length >= INCOMING_HAZARD_MIN_SEG_LEN && s >= 34 && s <= segment.length - 14;
     const isDesert = segment.biome !== 'park';
     const parkZone = segment.parkZone ?? 'sidewalk';
     const spacing =

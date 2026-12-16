@@ -50,7 +50,7 @@ export interface TreatBank {
 
 export type DirIndex = 0 | 1 | 2 | 3;
 
-export type JunctionKind = 'left' | 'right' | 'tee';
+export type JunctionKind = 'left' | 'right' | 'tee' | 'straight';
 
 export type ParkZoneId = 'sidewalk' | 'meadow' | 'fitness';
 
@@ -236,6 +236,8 @@ export interface TrackSegment {
   animatedProps: AnimatedSceneryProp[];
   leftBranch: TrackSegment | null;
   rightBranch: TrackSegment | null;
+  straightBranch: TrackSegment | null;
+  isQuickTurn?: boolean;
   signMesh: THREE.Object3D | null;
   passedAt?: number;
 }

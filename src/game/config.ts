@@ -53,6 +53,59 @@ export const READY_BONE_S = 5.8;
 export const ZONE_LENGTH = 200;
 export const PLAYABLE_BIOMES: BiomeId[] = ['park', 'canyon'];
 
+export const INCOMING_HAZARD_MIN_SEG_LEN = 54;
+export const STRAIGHT_CHUNK_MIN = 58;
+export const STRAIGHT_CHUNK_MAX = 72;
+export const PARK_SETPIECE_CHUNK_MIN = 64;
+export const PARK_SETPIECE_CHUNK_MAX = 74;
+export const STRAIGHT_SINGLE_MAX = 108; // Rem <= 108 stays 1 chunk; > 108 splits so every chunk >= 54
+
+export const QUICK_TURN_MIN_ALT_LEN = 30;
+export const QUICK_TURN_MIN_UTURN_LEN = 36; // 36 + 7.2 = 43.2m centerline clearance prevents U-turn prop/cliff overlap
+export const QUICK_TURN_MAX_LEN = 50; // Always < INCOMING_HAZARD_MIN_SEG_LEN (54)
+
+export const QUICK_TURN_REACTION_SEC: Record<PaceMode, number> = {
+  chill: 1.7,
+  classic: 1.5,
+  turbo: 1.32,
+};
+
+export interface StraightStretchBand {
+  label: 'short' | 'medium' | 'long' | 'marathon';
+  minDist: number;
+  maxDist: number;
+  minPathDist: number;
+  weight: number;
+}
+
+export const STRAIGHT_STRETCH_BANDS: StraightStretchBand[] = [
+  { label: 'short', minDist: 50, maxDist: 105, minPathDist: 0, weight: 28 },
+  { label: 'medium', minDist: 106, maxDist: 260, minPathDist: 0, weight: 36 },
+  { label: 'long', minDist: 261, maxDist: 450, minPathDist: 140, weight: 24 },
+  { label: 'marathon', minDist: 451, maxDist: 600, minPathDist: 260, weight: 12 },
+];
+
+export const QUICK_TURN_COMBO_PATTERNS: Record<'easy' | 'medium' | 'hard', ('left' | 'right')[][]> = {
+  easy: [
+    ['left', 'right'],
+    ['right', 'left'],
+  ],
+  medium: [
+    ['left', 'right', 'left'],
+    ['right', 'left', 'right'],
+    ['left', 'left', 'right'],
+    ['right', 'right', 'left'],
+  ],
+  hard: [
+    ['left', 'right', 'left', 'right'],
+    ['right', 'left', 'right', 'left'],
+    ['left', 'left', 'right', 'right'],
+    ['right', 'right', 'left', 'left'],
+    ['right', 'right', 'left', 'right'],
+    ['left', 'left', 'right', 'left'],
+  ],
+};
+
 export interface PacePreset {
   label: string;
   tagline: string;
