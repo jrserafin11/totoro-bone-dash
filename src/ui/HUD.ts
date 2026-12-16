@@ -98,23 +98,17 @@ export class HUD {
   private lastSweepKey = '';
 
   private readonly playingLayer: HTMLDivElement;
-  private readonly scoreVal: HTMLSpanElement;
-  private readonly bestVal: HTMLSpanElement;
-  private readonly bonesVal: HTMLSpanElement;
-  private readonly chickenVal: HTMLSpanElement;
-  private readonly salmonVal: HTMLSpanElement;
-  private readonly zoneLabel: HTMLSpanElement;
-  private readonly zoneDist: HTMLSpanElement;
-  private readonly zoneFill: HTMLDivElement;
-  private readonly runSweepRow: HTMLDivElement;
+  private readonly hudScoreVal: HTMLDivElement;
+  private readonly hudDistVal: HTMLSpanElement;
+  private readonly hudBonesVal: HTMLElement;
 
   private readonly zoneBanner: HTMLDivElement;
   private readonly zoneBannerTitle: HTMLDivElement;
   private readonly zoneBannerSub: HTMLDivElement;
 
   private readonly missionToast: HTMLDivElement;
-  private readonly missionToastTitle: HTMLDivElement;
-  private readonly missionToastReward: HTMLDivElement;
+  private readonly missionToastTitle: HTMLElement;
+  private readonly missionToastReward: HTMLElement;
 
   private readonly zoomiesPill: HTMLDivElement;
   private readonly zoomiesBar: HTMLDivElement;
@@ -134,7 +128,8 @@ export class HUD {
   private readonly powerActivateFill: HTMLDivElement;
   private readonly powerActivateIcon: HTMLSpanElement;
   private readonly powerActivateLabel: HTMLSpanElement;
-  private readonly powerActivateState: HTMLSpanElement;
+  private readonly powerActivateText: HTMLSpanElement;
+  private readonly powerKeyHint: HTMLSpanElement;
 
   private readonly turnLeftBtn: HTMLButtonElement;
   private readonly turnRightBtn: HTMLButtonElement;
@@ -143,6 +138,16 @@ export class HUD {
   private readonly pauseBtn: HTMLButtonElement;
 
   private readonly pauseModal: HTMLDivElement;
+  private readonly pauseScoreVal: HTMLSpanElement;
+  private readonly pauseBestVal: HTMLElement;
+  private readonly pauseDistVal: HTMLElement;
+  private readonly pauseBonesVal: HTMLElement;
+  private readonly pauseChickenVal: HTMLElement;
+  private readonly pauseSalmonVal: HTMLElement;
+  private readonly pauseZoneLabel: HTMLSpanElement;
+  private readonly pauseZoneDist: HTMLElement;
+  private readonly pauseZoneFill: HTMLDivElement;
+  private readonly pauseSweepRow: HTMLDivElement;
   private readonly pauseMissionsList: HTMLDivElement;
 
   private readonly gameOverModal: HTMLDivElement;
@@ -528,44 +533,21 @@ export class HUD {
     this.playingLayer = document.createElement('div');
     this.playingLayer.className = 'hud-layer playing-layer hidden';
 
-    const scorePanel = document.createElement('div');
-    scorePanel.className = 'score-panel';
-    scorePanel.innerHTML = `
-      <div class="score-main-row">
-        <span class="score-label">SCORE</span>
-        <span class="score-value" id="hud-score">0</span>
+    const hudStrip = document.createElement('div');
+    hudStrip.id = 'playing-hud-strip';
+    hudStrip.className = 'playing-hud-strip';
+    hudStrip.innerHTML = `
+      <div class="hud-score-num" id="hud-score">0</div>
+      <div class="hud-sub-pills">
+        <span class="hud-mini-pill hud-dist-pill" id="hud-dist">0m</span>
+        <span class="hud-mini-pill hud-bones-pill">🦴 <b id="hud-bones">0</b></span>
       </div>
-      <div class="score-best-row">
-        <span>BEST</span>
-        <span class="best-value" id="hud-best">0</span>
-      </div>
-      <div class="treat-counters">
-        <span class="treat-chip bone-chip" title="Bones (+10)">🦴 <b id="hud-bones">0</b></span>
-        <span class="treat-chip chicken-chip" title="Chickens (+50 + Magnet)">🍗 <b id="hud-chickens">0</b></span>
-        <span class="treat-chip salmon-chip" title="Salmon (+100 + Mult)">🐟 <b id="hud-salmon">0</b></span>
-      </div>
-      <div class="zone-progress-wrap">
-        <div class="zone-progress-meta">
-          <span id="hud-zone-label">🏡 Park • 200m</span>
-          <b id="hud-zone-dist">200m</b>
-        </div>
-        <div class="zone-progress-track">
-          <div class="zone-progress-fill" id="hud-zone-fill"></div>
-        </div>
-      </div>
-      <div class="run-sweep-row" id="hud-sweep-row"></div>
     `;
-    this.playingLayer.appendChild(scorePanel);
+    this.playingLayer.appendChild(hudStrip);
 
-    this.scoreVal = scorePanel.querySelector('#hud-score')!;
-    this.bestVal = scorePanel.querySelector('#hud-best')!;
-    this.bonesVal = scorePanel.querySelector('#hud-bones')!;
-    this.chickenVal = scorePanel.querySelector('#hud-chickens')!;
-    this.salmonVal = scorePanel.querySelector('#hud-salmon')!;
-    this.zoneLabel = scorePanel.querySelector('#hud-zone-label')!;
-    this.zoneDist = scorePanel.querySelector('#hud-zone-dist')!;
-    this.zoneFill = scorePanel.querySelector('#hud-zone-fill')!;
-    this.runSweepRow = scorePanel.querySelector('#hud-sweep-row')!;
+    this.hudScoreVal = hudStrip.querySelector('#hud-score')!;
+    this.hudDistVal = hudStrip.querySelector('#hud-dist')!;
+    this.hudBonesVal = hudStrip.querySelector('#hud-bones')!;
 
     // Status center stack (Zone Banner, Mission Toast, Danger, Power-ups)
     const statusStack = document.createElement('div');
@@ -585,9 +567,9 @@ export class HUD {
     this.missionToast.id = 'mission-toast';
     this.missionToast.className = 'mission-toast hidden';
     this.missionToast.innerHTML = `
-      <div class="mt-kicker">🎯 GOAL COMPLETE!</div>
-      <div class="mt-title"></div>
-      <div class="mt-reward"></div>
+      <span class="mt-kicker">🎯</span>
+      <span class="mt-title"></span>
+      <span class="mt-reward"></span>
     `;
     this.missionToastTitle = this.missionToast.querySelector('.mt-title')!;
     this.missionToastReward = this.missionToast.querySelector('.mt-reward')!;
@@ -663,13 +645,16 @@ export class HUD {
       <div class="power-activate-content">
         <span class="power-act-icon">🧲</span>
         <span class="power-act-label">Magnet</span>
-        <span class="power-act-state">🦴 0/12</span>
+        <span class="power-act-state">
+          <span class="power-act-text">🦴 0/12</span><span class="power-key-hint hidden"> / [F]</span>
+        </span>
       </div>
     `;
     this.powerActivateFill = this.powerActivateBtn.querySelector('.power-activate-fill')!;
     this.powerActivateIcon = this.powerActivateBtn.querySelector('.power-act-icon')!;
     this.powerActivateLabel = this.powerActivateBtn.querySelector('.power-act-label')!;
-    this.powerActivateState = this.powerActivateBtn.querySelector('.power-act-state')!;
+    this.powerActivateText = this.powerActivateBtn.querySelector('.power-act-text')!;
+    this.powerKeyHint = this.powerActivateBtn.querySelector('.power-key-hint')!;
     this.powerActivateBtn.addEventListener('click', () => this.callbacks.onActivatePower());
 
     this.powerDock.append(miniRow, this.powerActivateBtn);
@@ -715,9 +700,34 @@ export class HUD {
     this.pauseModal.className = 'modal-backdrop hidden';
     this.pauseModal.setAttribute('data-ui-control', 'true');
     this.pauseModal.innerHTML = `
-      <div class="comic-modal">
+      <div class="comic-modal pause-card">
         <h2 class="modal-title">PAUSED!</h2>
         <p class="modal-sub">Catch your breath, Totoro!</p>
+        <div class="pause-stats-card" id="pause-stats-card">
+          <div class="score-main-row">
+            <span class="score-label">SCORE</span>
+            <span class="score-value" id="pause-score">0</span>
+          </div>
+          <div class="score-best-row">
+            <span>BEST <b id="pause-best">0</b></span>
+            <span>DIST <b id="pause-dist">0m</b></span>
+          </div>
+          <div class="treat-counters">
+            <span class="treat-chip bone-chip" title="Bones (+10)">🦴 <b id="pause-bones">0</b></span>
+            <span class="treat-chip chicken-chip" title="Chickens (+50 + Magnet)">🍗 <b id="pause-chickens">0</b></span>
+            <span class="treat-chip salmon-chip" title="Salmon (+100 + Mult)">🐟 <b id="pause-salmon">0</b></span>
+          </div>
+          <div class="zone-progress-wrap">
+            <div class="zone-progress-meta">
+              <span id="pause-zone-label">🏡 Park • 200m</span>
+              <b id="pause-zone-dist">200m left</b>
+            </div>
+            <div class="zone-progress-track">
+              <div class="zone-progress-fill" id="pause-zone-fill"></div>
+            </div>
+          </div>
+          <div class="run-sweep-row" id="pause-sweep-row"></div>
+        </div>
         <div class="pause-missions-box">
           <div class="missions-head"><span>🎯 ACTIVE GOALS</span></div>
           <div class="missions-list" id="pause-missions-list"></div>
@@ -729,6 +739,16 @@ export class HUD {
         </div>
       </div>
     `;
+    this.pauseScoreVal = this.pauseModal.querySelector('#pause-score')!;
+    this.pauseBestVal = this.pauseModal.querySelector('#pause-best')!;
+    this.pauseDistVal = this.pauseModal.querySelector('#pause-dist')!;
+    this.pauseBonesVal = this.pauseModal.querySelector('#pause-bones')!;
+    this.pauseChickenVal = this.pauseModal.querySelector('#pause-chickens')!;
+    this.pauseSalmonVal = this.pauseModal.querySelector('#pause-salmon')!;
+    this.pauseZoneLabel = this.pauseModal.querySelector('#pause-zone-label')!;
+    this.pauseZoneDist = this.pauseModal.querySelector('#pause-zone-dist')!;
+    this.pauseZoneFill = this.pauseModal.querySelector('#pause-zone-fill')!;
+    this.pauseSweepRow = this.pauseModal.querySelector('#pause-sweep-row')!;
     this.pauseMissionsList = this.pauseModal.querySelector('#pause-missions-list')!;
     this.pauseModal.querySelector('#btn-resume')!.addEventListener('click', () => this.callbacks.onTogglePause());
     this.pauseModal.querySelector('#btn-pause-restart')!.addEventListener('click', () => this.callbacks.onQuickRestart());
@@ -927,17 +947,9 @@ export class HUD {
     this.playingLayer.classList.toggle('hidden', !showPlayingHud);
 
     if (showPlayingHud) {
-      this.scoreVal.textContent = Math.floor(snapshot.score).toLocaleString();
-      this.bestVal.textContent = Math.floor(snapshot.bestScore).toLocaleString();
-      this.bonesVal.textContent = String(snapshot.bones);
-      this.chickenVal.textContent = String(snapshot.chickens);
-      this.salmonVal.textContent = String(snapshot.salmon);
-
-      this.zoneLabel.textContent = snapshot.stageMilestoneLabel;
-      this.zoneDist.textContent = `${snapshot.nextMilestoneDist}m`;
-      this.zoneFill.style.width = `${Math.round(snapshot.stageProgress * 100)}%`;
-
-      this.renderRunSweepRow(snapshot);
+      this.hudScoreVal.textContent = Math.floor(snapshot.score).toLocaleString();
+      this.hudDistVal.textContent = `${Math.floor(snapshot.distance)}m`;
+      this.hudBonesVal.textContent = String(snapshot.bones);
 
       this.zoneBanner.classList.toggle('hidden', !snapshot.zoneBanner.visible);
       if (snapshot.zoneBanner.visible) {
@@ -1005,11 +1017,12 @@ export class HUD {
       this.powerActivateBtn.classList.toggle('is-active', isZoomActive);
       this.powerActivateBtn.classList.toggle('is-zoomies', snapshot.selectedPower === 'zoomies');
       this.powerActivateBtn.disabled = !isPowerReady;
-      this.powerActivateState.textContent = isZoomActive
+      this.powerActivateText.textContent = isZoomActive
         ? `⚡ ${snapshot.zoomiesTimer.toFixed(1)}s`
         : isPowerReady
-          ? 'READY! TAP / [F]'
+          ? 'READY! TAP'
           : `🦴 ${snapshot.powerCharge}/${snapshot.powerChargeMax}`;
+      this.powerKeyHint.classList.toggle('hidden', !isPowerReady);
 
       const jp = snapshot.junctionPrompt;
       this.turnLeftBtn.classList.toggle('hidden', !(jp.active && jp.canLeft));
@@ -1022,6 +1035,16 @@ export class HUD {
     const isPaused = snapshot.state === 'PAUSED';
     this.pauseModal.classList.toggle('hidden', !isPaused);
     if (isPaused) {
+      this.pauseScoreVal.textContent = Math.floor(snapshot.score).toLocaleString();
+      this.pauseBestVal.textContent = Math.floor(snapshot.bestScore).toLocaleString();
+      this.pauseDistVal.textContent = `${Math.floor(snapshot.distance)}m`;
+      this.pauseBonesVal.textContent = String(snapshot.bones);
+      this.pauseChickenVal.textContent = String(snapshot.chickens);
+      this.pauseSalmonVal.textContent = String(snapshot.salmon);
+      this.pauseZoneLabel.textContent = snapshot.stageMilestoneLabel;
+      this.pauseZoneDist.textContent = `${snapshot.nextMilestoneDist}m left`;
+      this.pauseZoneFill.style.width = `${Math.round(snapshot.stageProgress * 100)}%`;
+      this.renderRunSweepRow(snapshot);
       this.renderMissionsList(this.pauseMissionsList, snapshot.missions, 'pause');
     }
 
@@ -1156,7 +1179,7 @@ export class HUD {
       ? `<span class="sweep-mult-chip" title="Stage Master Perk Active">✨ ${snapshot.activeMultiplier}×</span>`
       : '';
 
-    this.runSweepRow.innerHTML = `<span class="sweep-label">STAGE STREAK</span><div class="sweep-chips">${badges}${multChip}</div>`;
+    this.pauseSweepRow.innerHTML = `<span class="sweep-label">STAGE STREAK</span><div class="sweep-chips">${badges}${multChip}</div>`;
   }
 
   private renderGameOverMilestones(snapshot: HudSnapshot): void {
