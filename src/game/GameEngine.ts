@@ -56,6 +56,7 @@ import type {
   CaptureReason,
   GameState,
   HudSnapshot,
+  JunctionKind,
   MissionKind,
   MissionProgressState,
   PaceMode,
@@ -66,6 +67,113 @@ import type {
   TrackSegment,
   TreatBank,
 } from './types';
+
+export interface ZoomiesTurnDecisionInput {
+  totoroS: number;
+  segmentLength: number;
+  junctionKind: JunctionKind;
+  hasLeftBranch: boolean;
+  hasRightBranch: boolean;
+  segmentId: number;
+  targetLane: number;
+  bufferedTurn: -1 | 0 | 1;
+  wasZoomiesActive: boolean;
+  isZoomiesActive: boolean;
+  zoomiesTurnGrace: boolean;
+}
+
+export interface ZoomiesTurnDecision {
+  nextBufferedTurn: -1 | 0 | 1;
+  autoBuffered: boolean;
+  nextZoomiesTurnGrace: boolean;
+  shouldCommit: boolean;
+  missedTurn: boolean;
+}
+
+export function resolveZoomiesJunctionTurn(
+  input: ZoomiesTurnDecisionInput
+): ZoomiesTurnDecision {
+  const segLen = input.segmentLength;
+  const turnCommitS = segLen + 2.4;
+  const missedTurnS = segLen + TRACK_WIDTH - 0.85;
+  const autoBufferStartS = segLen - 1.2;
+  const inJunctionZone = input.totoroS >= segLen && input.totoroS < missedTurnS;
+
+  const isValid = (dir: -1 | 0 | 1): dir is -1 | 1 => {
+    if (dir === -1) {
+      return (input.junctionKind === 'left' || input.junctionKind === 'tee') && input.hasLeftBranch;
+    }
+    if (dir === 1) {
+      return (input.junctionKind === 'right' || input.junctionKind === 'tee') && input.hasRightBranch;
+    }
+    return false;
+  };
+
+  let nextGrace = input.zoomiesTurnGrace;
+  if ((input.isZoomiesActive || input.wasZoomiesActive) && inJunctionZone) {
+    nextGrace = true;
+  }
+
+  let nextBufferedTurn = input.bufferedTurn;
+  let autoBuffered = false;
+
+  if (
+    !isValid(nextBufferedTurn) &&
+    ((input.isZoomiesActive && input.totoroS >= autoBufferStartS && input.totoroS < missedTurnS) ||
+      (nextGrace && inJunctionZone))
+  ) {
+    let picked: -1 | 1;
+    if (input.junctionKind === 'left') {
+      picked = -1;
+    } else if (input.junctionKind === 'right') {
+      picked = 1;
+    } else if (input.targetLane < 0 && input.hasLeftBranch) {
+      picked = -1;
+    } else if (input.targetLane > 0 && input.hasRightBranch) {
+      picked = 1;
+    } else {
+      const preferred: -1 | 1 = input.segmentId % 2 === 0 ? -1 : 1;
+      picked =
+        preferred === -1 && input.hasLeftBranch
+          ? -1
+          : preferred === 1 && input.hasRightBranch
+            ? 1
+            : input.hasLeftBranch
+              ? -1
+              : 1;
+    }
+    nextBufferedTurn = picked;
+    autoBuffered = true;
+  }
+
+  if (input.totoroS >= turnCommitS && isValid(nextBufferedTurn)) {
+    return {
+      nextBufferedTurn,
+      autoBuffered,
+      nextZoomiesTurnGrace: nextGrace,
+      shouldCommit: true,
+      missedTurn: false,
+    };
+  }
+
+  if (input.totoroS >= missedTurnS) {
+    return {
+      nextBufferedTurn,
+      autoBuffered,
+      nextZoomiesTurnGrace: nextGrace,
+      shouldCommit: false,
+      missedTurn: true,
+    };
+  }
+
+  return {
+    nextBufferedTurn,
+    autoBuffered,
+    nextZoomiesTurnGrace: nextGrace,
+    shouldCommit: false,
+    missedTurn: false,
+  };
+}
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -126,6 +234,8 @@ export class GameEngine {
   private powerCharge = 0;
   private zoomiesTimer = 0;
   private zoomiesTrailAccum = 0;
+  private zoomiesTurnGrace = false;
+  private zoomiesAutoBuffered = false;
   private boneStreak = 0;
   private footstepAccum = 0;
   private zoneBannerTimer = 0;
@@ -705,6 +815,8 @@ export class GameEngine {
     this.powerCharge = 0;
     this.zoomiesTimer = 0;
     this.zoomiesTrailAccum = 0;
+    this.zoomiesTurnGrace = false;
+    this.zoomiesAutoBuffered = false;
     this.boneStreak = 0;
     this.footstepAccum = 0;
     this.zoneBannerTimer = 0;
@@ -776,6 +888,7 @@ export class GameEngine {
     if (distToJunction <= preset.turnZoneApproach) {
       if (this.isValidTurnForActive(dir)) {
         this.bufferedTurn = dir;
+        this.zoomiesAutoBuffered = false;
         return;
       }
     }
@@ -790,6 +903,7 @@ export class GameEngine {
 
     if (distToJunction <= preset.earlyBufferDist && this.isValidTurnForActive(dir)) {
       this.bufferedTurn = dir;
+      this.zoomiesAutoBuffered = false;
     }
   }
 
@@ -1013,11 +1127,13 @@ export class GameEngine {
   private updatePlaying(dt: number): void {
     const preset = PACE_PRESETS[this.pace];
     this.speed = Math.min(preset.maxSpeed, this.speed + preset.accelPerSec * dt);
+    const wasZoomiesActive = this.zoomiesTimer > 0;
     if (this.zoomiesTimer > 0) {
       this.zoomiesTimer = Math.max(0, this.zoomiesTimer - dt);
     }
+    const isZoomiesActive = this.zoomiesTimer > 0;
 
-    const effectiveSpeed = this.zoomiesTimer > 0 ? this.speed * 1.32 : this.speed;
+    const effectiveSpeed = isZoomiesActive ? this.speed * 1.32 : this.speed;
     const ds = effectiveSpeed * dt;
     this.totoroS += ds;
     this.distance += ds;
@@ -1112,14 +1228,30 @@ export class GameEngine {
       this.slideTimer = Math.max(0, this.slideTimer - dt);
     }
 
-    // Junction turn execution & missed-turn check
-    if (
-      this.totoroS >= this.activeSegment.length + 2.4 &&
-      this.bufferedTurn !== 0 &&
-      this.isValidTurnForActive(this.bufferedTurn)
-    ) {
-      this.executeTurn(this.bufferedTurn);
-    } else if (this.totoroS >= this.activeSegment.length + TRACK_WIDTH - 0.85) {
+    // Junction turn execution, Zoomies auto-turn & missed-turn check
+    const turnDecision = resolveZoomiesJunctionTurn({
+      totoroS: this.totoroS,
+      segmentLength: this.activeSegment.length,
+      junctionKind: this.activeSegment.junctionKind,
+      hasLeftBranch: this.activeSegment.leftBranch !== null,
+      hasRightBranch: this.activeSegment.rightBranch !== null,
+      segmentId: this.activeSegment.id,
+      targetLane: this.targetLane,
+      bufferedTurn: this.bufferedTurn,
+      wasZoomiesActive,
+      isZoomiesActive,
+      zoomiesTurnGrace: this.zoomiesTurnGrace,
+    });
+
+    this.zoomiesTurnGrace = turnDecision.nextZoomiesTurnGrace;
+    if (turnDecision.autoBuffered) {
+      this.bufferedTurn = turnDecision.nextBufferedTurn;
+      this.zoomiesAutoBuffered = true;
+    }
+
+    if (turnDecision.shouldCommit && turnDecision.nextBufferedTurn !== 0) {
+      this.executeTurn(turnDecision.nextBufferedTurn);
+    } else if (turnDecision.missedTurn) {
       this.captureReason = 'missed-turn';
       this.enterCapturedState();
       return;
@@ -1287,6 +1419,7 @@ export class GameEngine {
   }
 
   private executeTurn(turnDir: -1 | 1): void {
+    const wasAutoTurn = this.zoomiesAutoBuffered;
     const worldPoint = this.segmentPointToWorld(
       this.activeSegment,
       this.totoroS,
@@ -1307,6 +1440,8 @@ export class GameEngine {
 
     this.targetYaw += turnDir === -1 ? Math.PI / 2 : -Math.PI / 2;
     this.bufferedTurn = 0;
+    this.zoomiesAutoBuffered = false;
+    this.zoomiesTurnGrace = false;
 
     this.turns += 1;
     this.recordMissionProgress('make_turns', 1);
@@ -1315,8 +1450,12 @@ export class GameEngine {
 
     this.sound.playTurn();
     this.particles.spawnDustPuff(worldPoint, 8);
-    const turnLabel =
-      this.currentBiome === 'park' && nextSeg.parkZone
+    if (wasAutoTurn) {
+      this.particles.spawnTreatBurst(worldPoint, 0x38bdf8);
+    }
+    const turnLabel = wasAutoTurn
+      ? '⚡ AUTO-TURN!'
+      : this.currentBiome === 'park' && nextSeg.parkZone
         ? nextSeg.parkZone === 'meadow'
           ? '🌿 LUSH MEADOW!'
           : nextSeg.parkZone === 'fitness'
@@ -1325,7 +1464,7 @@ export class GameEngine {
         : 'NICE TURN!';
     this.hud.spawnPopup(
       turnLabel,
-      '#70e000',
+      wasAutoTurn ? '#38bdf8' : '#70e000',
       worldPoint.clone().add(new THREE.Vector3(0, 1.5, 0))
     );
   }
@@ -1585,6 +1724,8 @@ export class GameEngine {
     this.state = 'CAPTURED';
     this.capturedTimer = 0;
     this.zoomiesTimer = 0;
+    this.zoomiesTurnGrace = false;
+    this.zoomiesAutoBuffered = false;
     this.cameraShake = 0.65;
     this.zoneBannerTimer = 0;
     this.missionToastTimer = 0;

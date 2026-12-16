@@ -36,9 +36,11 @@ Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult 
 - **Standalone Stages**: **Sunny Park** (`park`, unlocked by default; cycles `sidewalk`/`meadow`/`fitness` scenery with `400m+` Spinning Lawn Sprinkler Gauntlet & Ice Cream Cart Rush set-pieces) and **Red Rock Canyon** (`canyon`, unlockable via `30 🦴` or test unlock; mesa cliffs, rolling tumbleweeds, falling ACME anvils with ground warning & whistle).
 - **Full Intro Sequence**: Ready screen with Totoro facing the 3D bone → click/tap bone triggers opening dash, chomp, pursuer reveal, and camera orbit into chase view — replayed cleanly on `"RUN AGAIN!"`.
 - **3-Lane Desktop & Mobile Controls**: Lane switches (`A`/`D` or `←`/`→`), jumps (`W`/`↑`/`Space`), slides/fast-drop (`S`/`↓`), early 90° turns (`Q`/`E` or lane keys near junctions + mobile corner triggers), touch swipes, power-up controls (`F`/`Shift`/`1`/`2` & `#power-dock`), pause (`P`/`Esc`), and mute (`M`).
-- **Bone-Charged Power-Up Bar (`POWER_CHARGE_BONES = 12`)**: Selectable **Super Magnet** (`magnet`, pulls nearby treats) and **Invincible Zoomies** (`zoomies`, `1.32×` speed + obstacle smashing without harm).
-- **Persistent Progression (`src/game/Progression.ts`)**: Treat Bank (`bones`/`chickens`/`salmon`), Wardrobe Closet accessories, Stage Stamp Card & **Stage Master** perk (`+1×` mult, `2×` bank bones, golden trail), and 3 stage-filtered Active Goals (`#ready-missions-card` / `#pause-modal`).
+- **Bone-Charged Power-Up Bar (`POWER_CHARGE_BONES = 12`)**: Selectable **Super Magnet** (`magnet`, pulls nearby treats) and **Invincible Zoomies** (`zoomies`, `1.32×` speed, obstacle smashing without harm, and auto-turn at 90° junctions with expiry grace).
+- **Persistent Progression (`src/game/Progression.ts`)**: Treat Bank (`bones`/`chickens`/`salmon`), Wardrobe Closet accessories, Stage Stamp Card & **Stage Master** perk (`+1×` mult, `2×` bank bones, golden trail), and 3 stage-filtered Active Goals (`#goals-modal` / `#pause-modal`).
 - **Escalating Dogcatcher Chase & Readable Net Capture**: `dangerLevel` (`0 → 1 → 2` with `8.0s` clean-run decay) and the `2.35s` translucent floor net-capture showcase visibly displaying Totoro's shocked face before the Game Over card appears.
+- **Uncluttered Side-Rail Ready Screen**: `.ready-layer`, `.ready-rail`, 6 picker modals, clear center bone + `"TAP THE BONE! ▼"`.
+- **Slim Mobile Playing HUD**: `#playing-hud-strip` clear of Mute/Pause, lifted `.turn-trigger-btn` above `#power-dock`, and `#pause-stats-card` inside `#pause-modal`.
 
 ---
 
