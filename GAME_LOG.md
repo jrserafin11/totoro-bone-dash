@@ -16,7 +16,7 @@ Living technical reference for `/home/antigravity/totoro-runner`. Keep concise a
   - Deploy: `.github/workflows/deploy-pages.yml` builds and deploys `dist/` to GitHub Pages (`https://jrserafin11.github.io/totoro-bone-dash/`) on push to `main` or `workflow_dispatch` (public repo `jrserafin11/totoro-bone-dash`).
 - **Viewport & Controls**:
   - **Renderer**: Full-viewport WebGL (`devicePixelRatio` capped at `2.5`, `PCFSoftShadowMap` `2048×2048`, `58°` base FOV up to `+14°` portrait boost + portrait camera pullback).
-  - **Desktop**: Click 3D bone or `Space`/`Enter` (start from Ready); `A`/`D` or `←`/`→` (lane switch, or 90° turn near junction); `Q`/`E` (early 90° turn buffer); `W`/`↑`/`Space` (jump); `S`/`↓` (slide / midair fast-drop); `F`/`Shift` (activate full Superpower); `1`/`2` (select Magnet / Zoomies); `P`/`Esc` (pause); `M` (mute); `Space`/`Enter`/`R` (restart on Game Over).
+  - **Desktop**: Click 3D bone or `Space`/`Enter` (start from Ready when no modal is open); `A`/`D` or `←`/`→` (lane switch, or 90° turn near junction); `Q`/`E` (early 90° turn buffer); `W`/`↑`/`Space` (jump); `S`/`↓` (slide / midair fast-drop); `F`/`Shift` (activate full Superpower); `1`/`2` (select Magnet / Zoomies); `P` (pause); `Esc` (close Ready modal or pause); `M` (mute); `Space`/`Enter`/`R` (restart on Game Over).
   - **Mobile / Touch**: Tap 3D bone or `"TAP THE BONE! ▼"`; swipe (`SWIPE_THRESHOLD = 28px`) left/right/up/down; corner `TURN LEFT`/`TURN RIGHT` buttons; tap `#power-dock` controls to switch/activate Superpower.
 
 ---
@@ -34,7 +34,7 @@ Living technical reference for `/home/antigravity/totoro-runner`. Keep concise a
 | `GAME_LOG.md` | Living technical reference tracking architecture, stages, tuning, HUD, constraints, and changes. |
 | `AGENTS.md` | Permanent build rules: core identity, surgical edits, protected couplings, locked features, and end-of-task workflow. |
 | `src/main.ts` | Imports `src/styles/main.css` and instantiates `GameEngine` on `#game-canvas` and `#hud-root`. |
-| `src/styles/main.css` | Cartoon-inked responsive HUD, Ready dock, modals, `#power-dock`, comic popups, and mobile (`<=720px` / `<760px`) breakpoints. |
+| `src/styles/main.css` | Cartoon-inked responsive HUD, Ready side rails/bottom hint, picker & status modals, `#power-dock`, comic popups, and mobile (`<=720px`) breakpoints. |
 | `src/game/GameEngine.ts` | Main RAF loop, state machine (`READY`/`INTRO`/`PLAYING`/`PAUSED`/`CAPTURED`/`GAMEOVER`), Three.js lighting/camera, physics, collisions, power-ups, capture showcase, and `localStorage` sync. |
 | `src/game/config.ts` | Physics/tuning constants, `PACE_PRESETS`, `POWER_UPS`, `ACCESSORIES`, `STAGES`, `BIOME_LABELS`, `STAMP_CARD_SLOTS`, `STORAGE_KEYS`, and vector/math helpers. |
 | `src/game/types.ts` | Shared TypeScript types for game state, stages, obstacles, collectibles, missions, stamps, power-ups, track segments, and `HudSnapshot`. |
@@ -46,8 +46,8 @@ Living technical reference for `/home/antigravity/totoro-runner`. Keep concise a
 | `src/entities/Collectibles.ts` | Procedural meshes for `bone` (plus raycastable `createReadyBone`), `chicken`, and `salmon`. |
 | `src/rendering/ToonMaterials.ts` | Shared 3-band toon gradient map, cached `MeshToonMaterial` + ink outline helpers, and procedural `CanvasTexture` generators. |
 | `src/vfx/ParticleSystem.ts` | Pooled (`116`) 3D sphere particles (dust puffs, water spray, treat bursts, crash stars, golden sparkles, anvil impact). |
-| `src/input/InputManager.ts` | Keyboard listeners, Ready 3D bone pointer raycasting, and `28px`-threshold touch swipe handling. |
-| `src/ui/HUD.ts` | Builds and updates Ready/Playing/Pause/Game Over layers, modals, `#power-dock`, junction triggers, and 10 pooled 3D-projected popups. |
+| `src/input/InputManager.ts` | Keyboard listeners (including `Esc` modal close & Ready `Space`/`Enter` modal guard), Ready 3D bone pointer raycasting, and `28px`-threshold touch swipe handling. |
+| `src/ui/HUD.ts` | Builds and updates Ready side rails/modals, Playing/Pause/Game Over layers, `#power-dock`, junction triggers, and 10 pooled 3D-projected popups. |
 | `src/audio/SoundManager.ts` | Procedural Web Audio synthesizer for all cartoon SFX with persisted mute state (`localStorage`, zero external audio files). |
 | `public/favicon.svg`, `public/icons.svg`, `src/assets/*` | Unused Vite starter assets (`hero.png`, `typescript.svg`, `vite.svg`, `favicon.svg`, `icons.svg`) unreferenced by `index.html` or `src/`. |
 
@@ -95,9 +95,9 @@ Stages are defined in `STAGES`, `BIOME_LABELS`, and `STAMP_CARD_SLOTS` (`src/gam
 
 Built in `src/ui/HUD.ts`, styled in `src/styles/main.css`, and mounted inside `#hud-root` (`index.html`):
 
-- **Top-Right Persistent Controls**: Mute (`🔊`/`🔇`) and Pause (`⏸`, shown in `PLAYING`/`PAUSED`).
-- **Ready Screen (`.ready-layer`)**: Stage kicker & title, `#ready-missions-card` (with `#btn-roll-missions`), 3D-tracked `"TAP THE BONE! ▼"` button, `.ready-options-dock` (`#btn-closet`, `#btn-stamps`, Park/Canyon stage pills + `#btn-stages`, `SUPERPOWER` pills, `RUN PACE` pills), and desktop/mobile control hints.
-- **Ready Modals**: `#closet-modal` (wardrobe unlock/equip), `#stamps-modal` (Stage Stamp Card & Stage Master progress), `#stages-modal` (stage select, `30 🦴` Canyon unlock, and test unlock).
+- **Top-Right Persistent Controls**: `#ready-bones-pill` (`🦴 N` in Ready), Mute (`🔊`/`🔇`), and Pause (`⏸`, shown in `PLAYING`/`PAUSED`).
+- **Ready Screen (`.ready-layer`)**: Compact top-left stage badge + title, open center stage for Totoro & 3D-tracked `"TAP THE BONE! ▼"`, compact edge side rails (`.ready-rail-left`: `#btn-goals`, `#btn-closet`, `#btn-stamps`; `.ready-rail-right`: `#btn-stages`, `#btn-power`, `#btn-pace`) with `pointer-events: none` wrappers so empty space never blocks 3D bone raycasting, and subtle `.ready-bottom-hint`.
+- **Ready Modals**: `#goals-modal` (3 active missions + `#btn-roll-missions`), `#closet-modal` (wardrobe unlock/equip), `#stamps-modal` (Stage Stamp Card & Stage Master progress), `#stages-modal` (stage select, `30 🦴` Canyon unlock, and test unlock), `#power-modal` (Magnet/Zoomies picker), and `#pace-modal` (Chill/Classic/Turbo pace picker).
 - **Playing HUD (`.playing-layer`)**: `.score-panel` (Score, Best, treat counters, `200m` progress bar, `STAGE STREAK` pills), `.status-stack` (`#zone-banner`, `#mission-toast`, `.danger-banner`, `.zoomies-pill`, `.salmon-pill`, `.magnet-pill`), bottom-center `#power-dock` (`🧲`/`⚡` mini switchers + clickable `#btn-power-activate` meter), corner `.turn-trigger-btn` triggers, and `.popup-layer` (10 pooled 3D-projected comic popups).
 - **Pause Modal (`#pause-modal`)**: Active goals list, `#btn-resume`, `#btn-pause-restart`, `#btn-pause-title`.
 - **Game Over Modal (`.iris-backdrop` / `.gameover-card`)**: Capture reason headline, score & `#go-new-best`, run stats grid, `#go-milestones`, `#go-stage-unlock`, `#go-next-unlock`, and `#btn-run-again`.
@@ -118,6 +118,7 @@ Built in `src/ui/HUD.ts`, styled in `src/styles/main.css`, and mounted inside `#
 
 ## 7. Recent Changes
 
+- **2026-12-16 (Ready Screen Side-Rail Redesign)**: Replaced the center-covering Ready missions card and bottom dock with an uncluttered Temple Run 2 / Subway Surfers style layout featuring `#ready-bones-pill`, left/right edge icon rails (`Goals`/`Closet`/`Stamps`, `Stages`/`Power`/`Pace`), lower-corner mobile rails (`<=720px`) respecting `env(safe-area-inset-bottom)`, `#goals-modal`/`#power-modal`/`#pace-modal`, modal keyboard guardrails (`Space`/`Enter` block while modals are open, `Esc` to close), `pointer-events: none` canvas raycast passthrough, and immediate HUD sync on `M` mute toggle.
 - **2026-12-15 (Agent Build Rules)**: Added `AGENTS.md` in the repository root codifying core visual/audio/mobile identity, surgical-edit constraints, protected `localStorage`/coupling invariants, locked features, and the end-of-task workflow; updated `GAME_LOG.md`.
 - **2026-12-15 (Public GitHub Pages Deploy)**: Switched `jrserafin11/totoro-bone-dash` visibility to `PUBLIC` and configured GitHub Pages workflow deployment to publish `https://jrserafin11.github.io/totoro-bone-dash/` for mobile testing.
 - **2026-12-15 (GitHub Pages & Repo Setup)**: Added `base: './'` to `vite.config.ts` (preserving existing dev server settings), added `.github/workflows/deploy-pages.yml` (`npm ci`, `npm run build`, GitHub Pages deploy on `main` / `workflow_dispatch`), verified `npm run build`, and initialized/pushed repository `jrserafin11/totoro-bone-dash` (`main`).

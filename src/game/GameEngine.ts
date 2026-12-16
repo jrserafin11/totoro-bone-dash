@@ -271,6 +271,7 @@ export class GameEngine {
       onToggleMute: () => {
         this.sound.unlock();
         this.sound.toggleMute();
+        this.hud.update(this.buildHudSnapshot(), 0, this.camera);
       },
       onTogglePause: () => this.togglePause(),
       onTurnLeft: () => this.requestTurn(-1),
@@ -293,9 +294,15 @@ export class GameEngine {
       onMuteToggle: () => {
         this.sound.unlock();
         this.sound.toggleMute();
+        this.hud.update(this.buildHudSnapshot(), 0, this.camera);
       },
       onQuickRestart: () => this.resetToReady(),
       isReadyState: () => this.state === 'READY' && !this.hud.isAnyModalOpen(),
+      isModalOpen: () => this.hud.isAnyModalOpen(),
+      onCloseModal: () => {
+        this.hud.closeAllModals();
+        this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+      },
       isGameOverState: () => this.state === 'GAMEOVER',
       getReadyBoneTarget: () => this.readyBone.group,
     });
@@ -495,9 +502,12 @@ export class GameEngine {
   private selectPace(mode: PaceMode): void {
     this.pace = mode;
     localStorage.setItem(STORAGE_KEYS.pace, mode);
+    this.sound.unlock();
+    this.sound.playLaneSwitch();
     if (this.state === 'READY') {
       this.activeSegment = this.trackManager.reset(this.pace, this.stageProfile.selected);
     }
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
   private selectPower(power: PowerUpId): void {

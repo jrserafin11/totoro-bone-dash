@@ -15,6 +15,8 @@ export interface InputCallbacks {
   onMuteToggle: () => void;
   onQuickRestart: () => void;
   isReadyState: () => boolean;
+  isModalOpen: () => boolean;
+  onCloseModal: () => void;
   isGameOverState: () => boolean;
   getReadyBoneTarget: () => THREE.Object3D | null;
 }
@@ -81,8 +83,37 @@ export class InputManager {
       return;
     }
 
-    if (code === 'KeyP' || key === 'p' || code === 'Escape') {
-      this.callbacks.onPauseToggle();
+    if (code === 'Escape') {
+      if (this.callbacks.isModalOpen()) {
+        e.preventDefault();
+        this.callbacks.onCloseModal();
+      } else {
+        this.callbacks.onPauseToggle();
+      }
+      return;
+    }
+
+    if (code === 'KeyP' || key === 'p') {
+      if (!this.callbacks.isModalOpen()) {
+        this.callbacks.onPauseToggle();
+      }
+      return;
+    }
+
+    if (code === 'Digit1') {
+      this.callbacks.onSelectPower('magnet');
+      return;
+    }
+
+    if (code === 'Digit2') {
+      this.callbacks.onSelectPower('zoomies');
+      return;
+    }
+
+    if (this.callbacks.isModalOpen()) {
+      if (code === 'Space' || code === 'Enter') {
+        e.preventDefault();
+      }
       return;
     }
 
@@ -114,10 +145,6 @@ export class InputManager {
       this.callbacks.onSlide();
     } else if (code === 'KeyF' || key === 'f' || code === 'ShiftLeft' || code === 'ShiftRight') {
       this.callbacks.onActivatePower();
-    } else if (code === 'Digit1') {
-      this.callbacks.onSelectPower('magnet');
-    } else if (code === 'Digit2') {
-      this.callbacks.onSelectPower('zoomies');
     }
   };
 

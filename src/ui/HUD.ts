@@ -47,42 +47,51 @@ interface PopupSlot {
   worldPos: THREE.Vector3;
 }
 
+type ReadyModalId = 'goals' | 'closet' | 'stamps' | 'stages' | 'power' | 'pace';
+
 export class HUD {
   private readonly root: HTMLElement;
   private readonly callbacks: HudCallbacks;
 
   private readonly readyLayer: HTMLDivElement;
   private readonly titleKicker: HTMLDivElement;
+  private readonly readyBonesVal: HTMLElement;
   private readonly boneCalloutBtn: HTMLButtonElement;
-  private readonly closetBtn: HTMLButtonElement;
+  private readonly goalsRailBadge: HTMLSpanElement;
   private readonly closetNewBadge: HTMLSpanElement;
-  private readonly stampsBtn: HTMLButtonElement;
   private readonly stampsCountBadge: HTMLSpanElement;
+  private readonly stagesRailIcon: HTMLSpanElement;
+  private readonly stagesRailBadge: HTMLSpanElement;
+  private readonly powerRailBtn: HTMLButtonElement;
+  private readonly powerRailIcon: HTMLSpanElement;
+  private readonly paceRailBadge: HTMLSpanElement;
+
+  private activeReadyModal: ReadyModalId | null = null;
+
+  private readonly goalsModal: HTMLDivElement;
   private readonly readyMissionsList: HTMLDivElement;
-  private readonly paceButtons = new Map<PaceMode, HTMLButtonElement>();
-  private readonly powerButtons = new Map<PowerUpId, HTMLButtonElement>();
-  private readonly stageButtons = new Map<StageId, HTMLButtonElement>();
-  private latestStageUnlocked = new Set<StageId>(['park']);
-  private readonly paceTagline: HTMLDivElement;
 
   private readonly closetModal: HTMLDivElement;
   private readonly closetWallet: HTMLDivElement;
   private readonly closetGrid: HTMLDivElement;
-  private closetOpen = false;
   private lastClosetKey = '';
 
   private readonly stampsModal: HTMLDivElement;
   private readonly stampsWallet: HTMLDivElement;
   private readonly stampsGrid: HTMLDivElement;
   private readonly stampsSweepBox: HTMLDivElement;
-  private stampsOpen = false;
   private lastStampsKey = '';
 
   private readonly stagesModal: HTMLDivElement;
   private readonly stagesWallet: HTMLDivElement;
   private readonly stagesGrid: HTMLDivElement;
-  private stagesOpen = false;
   private lastStagesKey = '';
+
+  private readonly powerModal: HTMLDivElement;
+  private readonly powerModalButtons = new Map<PowerUpId, HTMLButtonElement>();
+
+  private readonly paceModal: HTMLDivElement;
+  private readonly paceModalButtons = new Map<PaceMode, HTMLButtonElement>();
 
   private lastReadyMissionsKey = '';
   private lastPauseMissionsKey = '';
@@ -180,34 +189,23 @@ export class HUD {
     topRightBar.append(this.muteBtn, this.pauseBtn);
     this.root.appendChild(topRightBar);
 
-    // READY LAYER
+    // READY LAYER (Clean center stage + compact side icon rails)
     this.readyLayer = document.createElement('div');
     this.readyLayer.className = 'hud-layer ready-layer';
 
     const titleWrap = document.createElement('div');
     titleWrap.className = 'ready-title-wrap';
     titleWrap.innerHTML = `
-      <div class="title-kicker">🏡 SUNNY PARK STAGE</div>
+      <div class="title-kicker">🏡 SUNNY PARK</div>
       <div class="game-title">TOTORO'S<br/><span>BONE DASH!</span></div>
     `;
     this.titleKicker = titleWrap.querySelector('.title-kicker')!;
 
-    // Ready Active Missions Card (Top-Right on desktop, compact strip below title on mobile)
-    const missionsCard = document.createElement('div');
-    missionsCard.id = 'ready-missions-card';
-    missionsCard.className = 'ready-missions-card';
-    missionsCard.setAttribute('data-ui-control', 'true');
-    missionsCard.innerHTML = `
-      <div class="missions-head">
-        <span>🎯 ACTIVE GOALS</span>
-        <button type="button" class="roll-missions-btn" id="btn-roll-missions" title="Roll 3 new goals">↻ NEW</button>
-      </div>
-      <div class="missions-list" id="ready-missions-list"></div>
-    `;
-    this.readyMissionsList = missionsCard.querySelector('#ready-missions-list')!;
-    missionsCard.querySelector('#btn-roll-missions')!.addEventListener('click', () => {
-      this.callbacks.onRollMissions();
-    });
+    const bonesPill = document.createElement('div');
+    bonesPill.id = 'ready-bones-pill';
+    bonesPill.className = 'ready-bones-pill';
+    bonesPill.innerHTML = `🦴 <b id="ready-bones-val">0</b>`;
+    this.readyBonesVal = bonesPill.querySelector('#ready-bones-val')!;
 
     this.boneCalloutBtn = document.createElement('button');
     this.boneCalloutBtn.type = 'button';
@@ -219,137 +217,150 @@ export class HUD {
     `;
     this.boneCalloutBtn.addEventListener('click', () => this.callbacks.onBoneTap());
 
-    // Ready Bottom-Left Options Dock (Closet + Stamps + Stage Select + Run Pace)
-    const optionsDock = document.createElement('div');
-    optionsDock.className = 'ready-options-dock';
-    optionsDock.setAttribute('data-ui-control', 'true');
+    // Left Side Rail: Goals, Closet, Stamps
+    const leftRail = document.createElement('div');
+    leftRail.className = 'ready-rail ready-rail-left';
 
-    const topToolsRow = document.createElement('div');
-    topToolsRow.className = 'ready-tools-row';
+    const goalsBtn = document.createElement('button');
+    goalsBtn.type = 'button';
+    goalsBtn.id = 'btn-goals';
+    goalsBtn.className = 'rail-btn';
+    goalsBtn.setAttribute('data-ui-control', 'true');
+    goalsBtn.innerHTML = `
+      <div class="rail-tile rail-goals">
+        <span class="rail-icon">🎯</span>
+        <span class="rail-badge rail-badge-goals" id="rail-goals-badge">3</span>
+      </div>
+      <span class="rail-label">Goals</span>
+    `;
+    this.goalsRailBadge = goalsBtn.querySelector('#rail-goals-badge')!;
+    goalsBtn.addEventListener('click', () => this.openReadyModal('goals'));
 
-    this.closetBtn = document.createElement('button');
-    this.closetBtn.type = 'button';
-    this.closetBtn.id = 'btn-closet';
-    this.closetBtn.className = 'closet-btn';
-    this.closetBtn.innerHTML = `👕 CLOSET <span class="closet-new-badge hidden">NEW!</span>`;
-    this.closetNewBadge = this.closetBtn.querySelector('.closet-new-badge')!;
-    this.closetBtn.addEventListener('click', () => {
-      this.stampsOpen = false;
-      this.stagesOpen = false;
-      this.closetOpen = true;
-    });
+    const closetBtn = document.createElement('button');
+    closetBtn.type = 'button';
+    closetBtn.id = 'btn-closet';
+    closetBtn.className = 'rail-btn';
+    closetBtn.setAttribute('data-ui-control', 'true');
+    closetBtn.innerHTML = `
+      <div class="rail-tile rail-closet">
+        <span class="rail-icon">👕</span>
+        <span class="rail-badge rail-badge-new closet-new-badge hidden">NEW!</span>
+      </div>
+      <span class="rail-label">Closet</span>
+    `;
+    this.closetNewBadge = closetBtn.querySelector('.closet-new-badge')!;
+    closetBtn.addEventListener('click', () => this.openReadyModal('closet'));
 
-    this.stampsBtn = document.createElement('button');
-    this.stampsBtn.type = 'button';
-    this.stampsBtn.id = 'btn-stamps';
-    this.stampsBtn.className = 'stamps-btn';
-    this.stampsBtn.innerHTML = `🏅 STAMPS <span class="stamps-count-badge" id="stamps-btn-badge">0/2</span>`;
-    this.stampsCountBadge = this.stampsBtn.querySelector('#stamps-btn-badge')!;
-    this.stampsBtn.addEventListener('click', () => {
-      this.closetOpen = false;
-      this.stagesOpen = false;
-      this.stampsOpen = true;
-    });
+    const stampsBtn = document.createElement('button');
+    stampsBtn.type = 'button';
+    stampsBtn.id = 'btn-stamps';
+    stampsBtn.className = 'rail-btn';
+    stampsBtn.setAttribute('data-ui-control', 'true');
+    stampsBtn.innerHTML = `
+      <div class="rail-tile rail-stamps">
+        <span class="rail-icon">🏅</span>
+        <span class="rail-badge rail-badge-stamps" id="stamps-btn-badge">0/2</span>
+      </div>
+      <span class="rail-label">Stamps</span>
+    `;
+    this.stampsCountBadge = stampsBtn.querySelector('#stamps-btn-badge')!;
+    stampsBtn.addEventListener('click', () => this.openReadyModal('stamps'));
 
-    const stageRow = document.createElement('div');
-    stageRow.className = 'biome-pill-row';
-    const stageDefs: [StageId, string][] = [
-      ['park', '🏡 Park'],
-      ['canyon', '🔒 Canyon'],
-    ];
-    for (const [sId, label] of stageDefs) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'pace-pill-btn biome-pill-btn';
-      btn.textContent = label;
-      btn.dataset.stage = sId;
-      btn.addEventListener('click', () => {
-        if (this.latestStageUnlocked.has(sId)) {
-          this.callbacks.onSelectStage(sId);
-        } else {
-          this.closetOpen = false;
-          this.stampsOpen = false;
-          this.stagesOpen = true;
-        }
-      });
-      this.stageButtons.set(sId, btn);
-      stageRow.appendChild(btn);
-    }
+    leftRail.append(goalsBtn, closetBtn, stampsBtn);
 
-    const stagesMapBtn = document.createElement('button');
-    stagesMapBtn.type = 'button';
-    stagesMapBtn.id = 'btn-stages';
-    stagesMapBtn.className = 'pace-pill-btn stages-map-btn';
-    stagesMapBtn.title = 'Stages & Unlocks';
-    stagesMapBtn.textContent = '🗺️';
-    stagesMapBtn.addEventListener('click', () => {
-      this.closetOpen = false;
-      this.stampsOpen = false;
-      this.stagesOpen = true;
-    });
-    stageRow.appendChild(stagesMapBtn);
+    // Right Side Rail: Stages, Power, Pace
+    const rightRail = document.createElement('div');
+    rightRail.className = 'ready-rail ready-rail-right';
 
-    topToolsRow.append(this.closetBtn, this.stampsBtn, stageRow);
+    const stagesBtn = document.createElement('button');
+    stagesBtn.type = 'button';
+    stagesBtn.id = 'btn-stages';
+    stagesBtn.className = 'rail-btn';
+    stagesBtn.setAttribute('data-ui-control', 'true');
+    stagesBtn.innerHTML = `
+      <div class="rail-tile rail-stages">
+        <span class="rail-icon" id="rail-stages-icon">🏡</span>
+        <span class="rail-badge rail-badge-unlock hidden" id="rail-stages-badge">🔓</span>
+      </div>
+      <span class="rail-label">Stages</span>
+    `;
+    this.stagesRailIcon = stagesBtn.querySelector('#rail-stages-icon')!;
+    this.stagesRailBadge = stagesBtn.querySelector('#rail-stages-badge')!;
+    stagesBtn.addEventListener('click', () => this.openReadyModal('stages'));
 
-    const paceBox = document.createElement('div');
-    paceBox.className = 'pace-box';
+    this.powerRailBtn = document.createElement('button');
+    this.powerRailBtn.type = 'button';
+    this.powerRailBtn.id = 'btn-power';
+    this.powerRailBtn.className = 'rail-btn';
+    this.powerRailBtn.setAttribute('data-ui-control', 'true');
+    this.powerRailBtn.innerHTML = `
+      <div class="rail-tile rail-power">
+        <span class="rail-icon" id="rail-power-icon">🧲</span>
+      </div>
+      <span class="rail-label">Power</span>
+    `;
+    this.powerRailIcon = this.powerRailBtn.querySelector('#rail-power-icon')!;
+    this.powerRailBtn.addEventListener('click', () => this.openReadyModal('power'));
 
-    const paceLabel = document.createElement('div');
-    paceLabel.className = 'pace-label';
-    paceLabel.textContent = 'RUN PACE';
+    const paceBtn = document.createElement('button');
+    paceBtn.type = 'button';
+    paceBtn.id = 'btn-pace';
+    paceBtn.className = 'rail-btn';
+    paceBtn.setAttribute('data-ui-control', 'true');
+    paceBtn.innerHTML = `
+      <div class="rail-tile rail-pace">
+        <span class="rail-icon">💨</span>
+        <span class="rail-badge rail-badge-pace" id="rail-pace-badge">Classic</span>
+      </div>
+      <span class="rail-label">Pace</span>
+    `;
+    this.paceRailBadge = paceBtn.querySelector('#rail-pace-badge')!;
+    paceBtn.addEventListener('click', () => this.openReadyModal('pace'));
 
-    const paceRow = document.createElement('div');
-    paceRow.className = 'pace-pill-row';
+    rightRail.append(stagesBtn, this.powerRailBtn, paceBtn);
 
-    const modes: PaceMode[] = ['chill', 'classic', 'turbo'];
-    for (const mode of modes) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'pace-pill-btn';
-      btn.textContent = PACE_PRESETS[mode].label;
-      btn.dataset.pace = mode;
-      btn.addEventListener('click', () => this.callbacks.onSelectPace(mode));
-      this.paceButtons.set(mode, btn);
-      paceRow.appendChild(btn);
-    }
-
-    this.paceTagline = document.createElement('div');
-    this.paceTagline.className = 'pace-tagline';
-    paceBox.append(paceLabel, paceRow, this.paceTagline);
-
-    const powerBox = document.createElement('div');
-    powerBox.className = 'pace-box';
-
-    const powerLabel = document.createElement('div');
-    powerLabel.className = 'pace-label';
-    powerLabel.textContent = 'SUPERPOWER (F / SHIFT)';
-
-    const powerRow = document.createElement('div');
-    powerRow.className = 'pace-pill-row';
-    for (const def of POWER_UPS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'pace-pill-btn power-pill-btn';
-      btn.dataset.power = def.id;
-      btn.title = def.desc;
-      btn.textContent = `${def.icon} ${def.name}`;
-      btn.addEventListener('click', () => this.callbacks.onSelectPower(def.id));
-      this.powerButtons.set(def.id, btn);
-      powerRow.appendChild(btn);
-    }
-    powerBox.append(powerLabel, powerRow);
-
-    optionsDock.append(topToolsRow, powerBox, paceBox);
-
-    const controlsHint = document.createElement('div');
-    controlsHint.className = 'ready-controls-hint';
-    controlsHint.innerHTML = `
-      <span class="hint-desktop"><strong>A/D or ◄►</strong> Lanes &nbsp;•&nbsp; <strong>W/Space</strong> Jump &nbsp;•&nbsp; <strong>S/▼</strong> Slide &nbsp;•&nbsp; <strong>Q/E or ◄►</strong> Turn 90° &nbsp;•&nbsp; <strong>F/Shift</strong> Power</span>
-      <span class="hint-mobile"><strong>SWIPE</strong> Move/Jump/Slide &nbsp;•&nbsp; <strong>TAP BAR</strong> Power &nbsp;•&nbsp; <strong>ARROWS</strong> Turn 90°</span>
+    const bottomHint = document.createElement('div');
+    bottomHint.className = 'ready-bottom-hint';
+    bottomHint.innerHTML = `
+      <span class="hint-desktop">Click bone or <strong>Space</strong> to run &nbsp;•&nbsp; <strong>A/D</strong> Move &nbsp;•&nbsp; <strong>W</strong> Jump &nbsp;•&nbsp; <strong>S</strong> Slide &nbsp;•&nbsp; <strong>F</strong> Power</span>
+      <span class="hint-mobile">Tap the bone to run &nbsp;•&nbsp; <strong>Swipe</strong> to dodge</span>
     `;
 
-    this.readyLayer.append(titleWrap, missionsCard, this.boneCalloutBtn, optionsDock, controlsHint);
+    this.readyLayer.append(
+      titleWrap,
+      bonesPill,
+      this.boneCalloutBtn,
+      leftRail,
+      rightRail,
+      bottomHint
+    );
     this.root.appendChild(this.readyLayer);
+
+    // GOALS MODAL
+    this.goalsModal = document.createElement('div');
+    this.goalsModal.id = 'goals-modal';
+    this.goalsModal.className = 'modal-backdrop hidden';
+    this.goalsModal.setAttribute('data-ui-control', 'true');
+    this.goalsModal.innerHTML = `
+      <div class="comic-modal goals-card">
+        <div class="that-all-tag">DAILY &amp; RUN MISSIONS</div>
+        <h2 class="modal-title">ACTIVE GOALS</h2>
+        <div class="missions-head">
+          <span>🎯 COMPLETE FOR BONUS TREATS</span>
+          <button type="button" class="roll-missions-btn" id="btn-roll-missions" title="Roll 3 new goals">↻ NEW</button>
+        </div>
+        <div class="missions-list goals-modal-list" id="ready-missions-list"></div>
+        <button type="button" class="comic-btn primary" id="btn-goals-done">DONE</button>
+      </div>
+    `;
+    this.readyMissionsList = this.goalsModal.querySelector('#ready-missions-list')!;
+    this.goalsModal.querySelector('#btn-roll-missions')!.addEventListener('click', () => {
+      this.callbacks.onRollMissions();
+    });
+    this.goalsModal.querySelector('#btn-goals-done')!.addEventListener('click', () => {
+      this.closeAllModals();
+    });
+    this.root.appendChild(this.goalsModal);
 
     // CLOSET / WARDROBE MODAL
     this.closetModal = document.createElement('div');
@@ -368,7 +379,7 @@ export class HUD {
     this.closetWallet = this.closetModal.querySelector('#closet-wallet')!;
     this.closetGrid = this.closetModal.querySelector('#closet-grid')!;
     this.closetModal.querySelector('#btn-closet-done')!.addEventListener('click', () => {
-      this.closetOpen = false;
+      this.closeAllModals();
     });
     this.root.appendChild(this.closetModal);
 
@@ -391,7 +402,7 @@ export class HUD {
     this.stampsGrid = this.stampsModal.querySelector('#stamps-grid')!;
     this.stampsSweepBox = this.stampsModal.querySelector('#stamps-sweep-box')!;
     this.stampsModal.querySelector('#btn-stamps-done')!.addEventListener('click', () => {
-      this.stampsOpen = false;
+      this.closeAllModals();
     });
     this.root.appendChild(this.stampsModal);
 
@@ -412,9 +423,106 @@ export class HUD {
     this.stagesWallet = this.stagesModal.querySelector('#stages-wallet')!;
     this.stagesGrid = this.stagesModal.querySelector('#stages-grid')!;
     this.stagesModal.querySelector('#btn-stages-done')!.addEventListener('click', () => {
-      this.stagesOpen = false;
+      this.closeAllModals();
     });
     this.root.appendChild(this.stagesModal);
+
+    // SUPERPOWER PICKER MODAL
+    this.powerModal = document.createElement('div');
+    this.powerModal.id = 'power-modal';
+    this.powerModal.className = 'modal-backdrop hidden';
+    this.powerModal.setAttribute('data-ui-control', 'true');
+    this.powerModal.innerHTML = `
+      <div class="comic-modal picker-card">
+        <div class="that-all-tag">BONE-CHARGED (12 🦴)</div>
+        <h2 class="modal-title">PICK SUPERPOWER</h2>
+        <div class="picker-list" id="power-picker-list"></div>
+        <button type="button" class="comic-btn primary" id="btn-power-done">DONE</button>
+      </div>
+    `;
+    const powerList = this.powerModal.querySelector('#power-picker-list')!;
+    POWER_UPS.forEach((def, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'picker-option';
+      btn.dataset.power = def.id;
+      btn.innerHTML = `
+        <span class="po-icon">${def.icon}</span>
+        <div class="po-body">
+          <div class="po-head">
+            <span class="po-name">${def.name}</span>
+            <span class="po-pill">${def.duration.toFixed(1)}s • Key [${idx + 1}]</span>
+          </div>
+          <div class="po-desc">${def.desc}</div>
+        </div>
+      `;
+      btn.addEventListener('click', () => this.callbacks.onSelectPower(def.id));
+      this.powerModalButtons.set(def.id, btn);
+      powerList.appendChild(btn);
+    });
+    this.powerModal.querySelector('#btn-power-done')!.addEventListener('click', () => {
+      this.closeAllModals();
+    });
+    this.root.appendChild(this.powerModal);
+
+    // RUN PACE PICKER MODAL
+    this.paceModal = document.createElement('div');
+    this.paceModal.id = 'pace-modal';
+    this.paceModal.className = 'modal-backdrop hidden';
+    this.paceModal.setAttribute('data-ui-control', 'true');
+    this.paceModal.innerHTML = `
+      <div class="comic-modal picker-card">
+        <div class="that-all-tag">CHASE SPEED</div>
+        <h2 class="modal-title">RUN PACE</h2>
+        <div class="picker-list" id="pace-picker-list"></div>
+        <button type="button" class="comic-btn primary" id="btn-pace-done">DONE</button>
+      </div>
+    `;
+    const paceList = this.paceModal.querySelector('#pace-picker-list')!;
+    const paceDefs: [PaceMode, string][] = [
+      ['chill', '🐢'],
+      ['classic', '🐾'],
+      ['turbo', '🚀'],
+    ];
+    for (const [mode, icon] of paceDefs) {
+      const preset = PACE_PRESETS[mode];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'picker-option';
+      btn.dataset.pace = mode;
+      btn.innerHTML = `
+        <span class="po-icon">${icon}</span>
+        <div class="po-body">
+          <div class="po-head">
+            <span class="po-name">${preset.label}</span>
+            <span class="po-pill">${preset.startSpeed.toFixed(0)} → ${preset.maxSpeed.toFixed(0)}</span>
+          </div>
+          <div class="po-desc">${preset.tagline}</div>
+        </div>
+      `;
+      btn.addEventListener('click', () => this.callbacks.onSelectPace(mode));
+      this.paceModalButtons.set(mode, btn);
+      paceList.appendChild(btn);
+    }
+    this.paceModal.querySelector('#btn-pace-done')!.addEventListener('click', () => {
+      this.closeAllModals();
+    });
+    this.root.appendChild(this.paceModal);
+
+    for (const modal of [
+      this.goalsModal,
+      this.closetModal,
+      this.stampsModal,
+      this.stagesModal,
+      this.powerModal,
+      this.paceModal,
+    ]) {
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) {
+          this.closeAllModals();
+        }
+      });
+    }
 
     // PLAYING LAYER
     this.playingLayer = document.createElement('div');
@@ -670,11 +778,22 @@ export class HUD {
   }
 
   public isClosetOpen(): boolean {
-    return this.closetOpen;
+    return this.activeReadyModal === 'closet';
   }
 
   public isAnyModalOpen(): boolean {
-    return this.closetOpen || this.stampsOpen || this.stagesOpen;
+    return this.activeReadyModal !== null;
+  }
+
+  public closeAllModals(): void {
+    this.activeReadyModal = null;
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }
+
+  private openReadyModal(id: ReadyModalId): void {
+    this.activeReadyModal = id;
   }
 
   public spawnPopup(text: string, color: string, worldPos: THREE.Vector3, scale = 1): void {
@@ -706,47 +825,45 @@ export class HUD {
     );
 
     const isReady = snapshot.state === 'READY';
-    if (!isReady) {
-      if (this.closetOpen) this.closetOpen = false;
-      if (this.stampsOpen) this.stampsOpen = false;
-      if (this.stagesOpen) this.stagesOpen = false;
+    if (!isReady && this.activeReadyModal !== null) {
+      this.closeAllModals();
     }
 
     this.readyLayer.classList.toggle('hidden', !isReady);
     if (isReady) {
-      this.latestStageUnlocked = new Set<StageId>(snapshot.stageProfile.unlocked);
       this.titleKicker.textContent =
         snapshot.stageProfile.selected === 'canyon'
-          ? '🏜️ RED ROCK CANYON STAGE'
-          : '🏡 SUNNY PARK STAGE';
+          ? '🏜️ RED ROCK CANYON'
+          : '🏡 SUNNY PARK';
+      this.readyBonesVal.textContent = String(snapshot.bank.bones);
 
-      for (const [mode, btn] of this.paceButtons) {
-        btn.classList.toggle('active', mode === snapshot.pace);
-      }
-      for (const [pId, btn] of this.powerButtons) {
-        btn.classList.toggle('active', pId === snapshot.selectedPower);
-      }
-      for (const [sId, btn] of this.stageButtons) {
-        const isUnlocked = this.latestStageUnlocked.has(sId);
-        btn.classList.toggle('active', sId === snapshot.stageProfile.selected);
-        if (sId === 'canyon') {
-          btn.textContent = isUnlocked ? '🏜️ Canyon' : '🔒 Canyon';
-          btn.classList.toggle('is-locked', !isUnlocked);
-          btn.classList.toggle('can-unlock', !isUnlocked && snapshot.canAffordCanyonUnlock);
-        }
-      }
-      this.paceTagline.textContent = PACE_PRESETS[snapshot.pace].tagline;
+      const remainingGoals = snapshot.missions.filter((m) => !m.completed).length;
+      this.goalsRailBadge.textContent = remainingGoals > 0 ? String(remainingGoals) : '✓';
+      this.goalsRailBadge.classList.toggle('is-done', remainingGoals === 0);
+
       this.closetNewBadge.classList.toggle('hidden', !snapshot.canAffordAnyUnlock);
 
       this.stampsCountBadge.textContent = snapshot.stamps.grandSweepUnlocked
         ? '👑'
         : `${snapshot.stamps.collected.length}/${PLAYABLE_BIOMES.length}`;
 
-      this.renderMissionsList(this.readyMissionsList, snapshot.missions, 'ready');
+      this.stagesRailIcon.textContent =
+        snapshot.stageProfile.selected === 'canyon' ? '🏜️' : '🏡';
+      const showCanyonUnlock =
+        !snapshot.stageProfile.unlocked.includes('canyon') && snapshot.canAffordCanyonUnlock;
+      this.stagesRailBadge.classList.toggle('hidden', !showCanyonUnlock);
+
+      const activePower = POWER_UPS.find((p) => p.id === snapshot.selectedPower) ?? POWER_UPS[0];
+      this.powerRailIcon.textContent = activePower.icon;
+      this.powerRailBtn.classList.toggle('is-zoomies', snapshot.selectedPower === 'zoomies');
+
+      this.paceRailBadge.textContent =
+        snapshot.pace === 'turbo' ? 'Turbo' : snapshot.pace === 'chill' ? 'Chill' : 'Classic';
 
       if (snapshot.boneScreenPos.visible && !this.isAnyModalOpen()) {
-        const clampedX = clamp(snapshot.boneScreenPos.x, 86, window.innerWidth - 86);
-        const clampedY = clamp(snapshot.boneScreenPos.y - 46, 120, window.innerHeight - 175);
+        const sidePad = window.innerWidth <= 720 ? 84 : 130;
+        const clampedX = clamp(snapshot.boneScreenPos.x, sidePad, window.innerWidth - sidePad);
+        const clampedY = clamp(snapshot.boneScreenPos.y - 44, 114, window.innerHeight - 92);
         this.boneCalloutBtn.style.left = `${clampedX}px`;
         this.boneCalloutBtn.style.top = `${clampedY}px`;
         this.boneCalloutBtn.classList.remove('hidden');
@@ -755,25 +872,50 @@ export class HUD {
       }
     }
 
+    // Goals modal
+    const showGoals = isReady && this.activeReadyModal === 'goals';
+    this.goalsModal.classList.toggle('hidden', !showGoals);
+    if (showGoals) {
+      this.renderMissionsList(this.readyMissionsList, snapshot.missions, 'ready');
+    }
+
     // Closet modal
-    const showCloset = isReady && this.closetOpen;
+    const showCloset = isReady && this.activeReadyModal === 'closet';
     this.closetModal.classList.toggle('hidden', !showCloset);
     if (showCloset) {
       this.renderCloset(snapshot);
     }
 
     // Stage Stamp Card modal
-    const showStamps = isReady && this.stampsOpen;
+    const showStamps = isReady && this.activeReadyModal === 'stamps';
     this.stampsModal.classList.toggle('hidden', !showStamps);
     if (showStamps) {
       this.renderStampCard(snapshot);
     }
 
     // Stage Select & Unlock modal
-    const showStages = isReady && this.stagesOpen;
+    const showStages = isReady && this.activeReadyModal === 'stages';
     this.stagesModal.classList.toggle('hidden', !showStages);
     if (showStages) {
       this.renderStagesModal(snapshot);
+    }
+
+    // Superpower Picker modal
+    const showPower = isReady && this.activeReadyModal === 'power';
+    this.powerModal.classList.toggle('hidden', !showPower);
+    if (showPower) {
+      for (const [pId, btn] of this.powerModalButtons) {
+        btn.classList.toggle('is-active', pId === snapshot.selectedPower);
+      }
+    }
+
+    // Run Pace Picker modal
+    const showPace = isReady && this.activeReadyModal === 'pace';
+    this.paceModal.classList.toggle('hidden', !showPace);
+    if (showPace) {
+      for (const [mode, btn] of this.paceModalButtons) {
+        btn.classList.toggle('is-active', mode === snapshot.pace);
+      }
     }
 
     // Playing HUD
@@ -1209,7 +1351,7 @@ export class HUD {
         playBtn.disabled = isSelected;
         playBtn.addEventListener('click', () => {
           this.callbacks.onSelectStage(stage.id as StageId);
-          this.stagesOpen = false;
+          this.closeAllModals();
         });
         actions.appendChild(playBtn);
       } else {
@@ -1236,7 +1378,7 @@ export class HUD {
         unlockBtn.disabled = !canAfford;
         unlockBtn.addEventListener('click', () => {
           this.callbacks.onUnlockStage(sId, false);
-          this.stagesOpen = false;
+          this.closeAllModals();
         });
 
         const testBtn = document.createElement('button');
@@ -1246,7 +1388,7 @@ export class HUD {
         testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
         testBtn.addEventListener('click', () => {
           this.callbacks.onUnlockStage(sId, true);
-          this.stagesOpen = false;
+          this.closeAllModals();
         });
 
         actions.append(unlockBtn, testBtn);
