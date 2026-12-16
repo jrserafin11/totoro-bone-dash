@@ -32,6 +32,7 @@ Living technical reference for `/home/antigravity/totoro-runner`. Keep concise a
 | `.github/workflows/deploy-pages.yml` | GitHub Actions workflow (`npm ci`, `npm run build`, GitHub Pages artifact upload & deploy). |
 | `.gitignore` | Excludes `node_modules/`, `dist/`, logs, local env files, and editor artifacts from Git. |
 | `GAME_LOG.md` | Living technical reference tracking architecture, stages, tuning, HUD, constraints, and changes. |
+| `AGENTS.md` | Permanent build rules: core identity, surgical edits, protected couplings, locked features, and end-of-task workflow. |
 | `src/main.ts` | Imports `src/styles/main.css` and instantiates `GameEngine` on `#game-canvas` and `#hud-root`. |
 | `src/styles/main.css` | Cartoon-inked responsive HUD, Ready dock, modals, `#power-dock`, comic popups, and mobile (`<=720px` / `<760px`) breakpoints. |
 | `src/game/GameEngine.ts` | Main RAF loop, state machine (`READY`/`INTRO`/`PLAYING`/`PAUSED`/`CAPTURED`/`GAMEOVER`), Three.js lighting/camera, physics, collisions, power-ups, capture showcase, and `localStorage` sync. |
@@ -117,6 +118,7 @@ Built in `src/ui/HUD.ts`, styled in `src/styles/main.css`, and mounted inside `#
 
 ## 7. Recent Changes
 
+- **2026-12-15 (Agent Build Rules)**: Added `AGENTS.md` in the repository root codifying core visual/audio/mobile identity, surgical-edit constraints, protected `localStorage`/coupling invariants, locked features, and the end-of-task workflow; updated `GAME_LOG.md`.
 - **2026-12-15 (Public GitHub Pages Deploy)**: Switched `jrserafin11/totoro-bone-dash` visibility to `PUBLIC` and configured GitHub Pages workflow deployment to publish `https://jrserafin11.github.io/totoro-bone-dash/` for mobile testing.
 - **2026-12-15 (GitHub Pages & Repo Setup)**: Added `base: './'` to `vite.config.ts` (preserving existing dev server settings), added `.github/workflows/deploy-pages.yml` (`npm ci`, `npm run build`, GitHub Pages deploy on `main` / `workflow_dispatch`), verified `npm run build`, and initialized/pushed repository `jrserafin11/totoro-bone-dash` (`main`).
 - **2026-12-15 (Baseline)**: Inspected codebase and established `GAME_LOG.md` documenting the current playable baseline: Park (`sidewalk`/`meadow`/`fitness` segments + `400m+` Sprinkler Gauntlet and Ice Cream Rush set-pieces), standalone unlockable Canyon (`30 🦴` / test unlock + Falling ACME Anvils), Bone-Charged Power-Up Bar (`Super Magnet` & `Invincible Zoomies`), active-segment incoming hazard turn containment, `2.35s` translucent net-capture showcase, missions, stage stamps, and wardrobe accessories.

@@ -1,0 +1,50 @@
+# AGENTS.md — Totoro's Bone Dash Build Rules
+
+Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult [GAME_LOG.md](./GAME_LOG.md) for current architecture, file responsibilities, constants, and constraints before making changes.
+
+---
+
+## 1. Core Identity (Preserve Always)
+
+- **Visual Style**: Keep Totoro's Bone Dash's vintage Looney Tunes cartoon-inked procedural 3D aesthetic (`src/rendering/ToonMaterials.ts` 3-band toon shading, inverted-hull ink outlines, procedural geometry, and canvas textures). Avoid adding external 3D models, heavy texture packs, or realistic PBR shaders unless requested.
+- **Audio**: Keep procedural synthesized Web Audio SFX (`src/audio/SoundManager.ts`) working offline with zero external audio file dependencies.
+- **Mobile-First Usability**: Preserve crisp portrait responsiveness (`390×844` layout, `SWIPE_THRESHOLD = 28px`, portrait FOV boost + camera pullback, corner turn buttons, and non-overlapping HUD controls) alongside desktop keyboard/mouse controls.
+- **Existing Content**: Preserve all existing stages, obstacles, collectibles, audio cues, and mechanics unless explicitly asked to change or remove them.
+
+---
+
+## 2. Surgical Edits Only
+
+- Modify **only** the files, functions, and behaviors directly required by the current user request.
+- Do **not** redesign, remove, or refactor unrelated HUD screens, controls, runner physics, camera rigs, or progression systems during scoped feature or bug-fix tasks.
+- Preserve existing comments and docstrings unrelated to your edits.
+
+---
+
+## 3. Protected Data & Couplings
+
+- **Persistent Storage (`STORAGE_KEYS` in `src/game/config.ts`)**: Never wipe or break existing `localStorage` schemas (`bestScore`, `muted`, `pace`, `bank`, `stages`, `missions`, `stamps`, `powerUp`). Any future schema additions must include backward-compatible parsing/migration.
+- **Centralized Tuning**: Keep gameplay, physics, pace preset, power-up, stage, mission, and economy constants centralized in `src/game/config.ts` (never hardcode duplicate magic numbers across UI/entities).
+- **Strict TypeScript (`tsconfig.json`)**: Respect `strict`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `noUnusedLocals`, `noUnusedParameters`, and `noFallthroughCasesInSwitch` (always use `import type` for type-only imports, no TS `enum`s or constructor parameter properties, and zero unused bindings).
+- **Incoming-Hazard Turn Containment (`src/world/TrackManager.ts` & `src/game/GameEngine.ts`)**: Keep `rccar`, `tennisball`, and `icecream_rush` clamped to `[34, segment.length - 14]`, hidden when `!isFirst`, active only on `seg === activeSegment` (`totoroS >= 1.5 && 10 <= distAhead <= 50`), skipped when `!obs.activated` in `checkObstacleCollisions()`, despawned cleanly at `obs.s <= 1.2 || obs.s < totoroS - 4.0`, and retired in `commitTurn()`. Keep branch lengths (`54–67`, or `64–75` for `400m+` Park) compatible with `[34, length - 14]`.
+- **Capture Showcase Timing (`capturedTimer` = `2.35s`)**: Keep synchronized floor-capture timings across `Dogcatcher.updateFloorSlam()` (`0.34s` hoist, `0.54s` floor slam), `Totoro.setPosePinnedOnFloor()` (`0.54–0.95s` pinned hop/squirm), and `GameEngine.updateCaptured()` (`2.35s` → `GAMEOVER`) unless explicitly asked to revise capture pacing.
+
+---
+
+## 4. Locked Features (Do Not Regress)
+
+- **Standalone Stages**: **Sunny Park** (`park`, unlocked by default; cycles `sidewalk`/`meadow`/`fitness` scenery with `400m+` Spinning Lawn Sprinkler Gauntlet & Ice Cream Cart Rush set-pieces) and **Red Rock Canyon** (`canyon`, unlockable via `30 🦴` or test unlock; mesa cliffs, rolling tumbleweeds, falling ACME anvils with ground warning & whistle).
+- **Full Intro Sequence**: Ready screen with Totoro facing the 3D bone → click/tap bone triggers opening dash, chomp, pursuer reveal, and camera orbit into chase view — replayed cleanly on `"RUN AGAIN!"`.
+- **3-Lane Desktop & Mobile Controls**: Lane switches (`A`/`D` or `←`/`→`), jumps (`W`/`↑`/`Space`), slides/fast-drop (`S`/`↓`), early 90° turns (`Q`/`E` or lane keys near junctions + mobile corner triggers), touch swipes, power-up controls (`F`/`Shift`/`1`/`2` & `#power-dock`), pause (`P`/`Esc`), and mute (`M`).
+- **Bone-Charged Power-Up Bar (`POWER_CHARGE_BONES = 12`)**: Selectable **Super Magnet** (`magnet`, pulls nearby treats) and **Invincible Zoomies** (`zoomies`, `1.32×` speed + obstacle smashing without harm).
+- **Persistent Progression (`src/game/Progression.ts`)**: Treat Bank (`bones`/`chickens`/`salmon`), Wardrobe Closet accessories, Stage Stamp Card & **Stage Master** perk (`+1×` mult, `2×` bank bones, golden trail), and 3 stage-filtered Active Goals (`#ready-missions-card` / `#pause-modal`).
+- **Escalating Dogcatcher Chase & Readable Net Capture**: `dangerLevel` (`0 → 1 → 2` with `8.0s` clean-run decay) and the `2.35s` translucent floor net-capture showcase visibly displaying Totoro's shocked face before the Game Over card appears.
+
+---
+
+## 5. End-of-Task Workflow
+
+At the end of every feature, tweak, or bug fix:
+1. Run `npm run build` (`tsc && vite build`) and verify zero TypeScript or Vite build errors.
+2. Update `GAME_LOG.md` (File Map, affected sections, and Recent Changes), revising or removing any details that are no longer accurate.
+3. Stage and create one clean, descriptive git commit (and push to `main` when requested).
