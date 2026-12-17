@@ -989,7 +989,7 @@ export class HUD {
       const isSuperMagnetActive = snapshot.superMagnetTimer > 0;
       if (isSuperMagnetActive || snapshot.magnetTimer > 0) {
         this.magnetPill.classList.remove('hidden');
-        this.magnetLabelPrefix.textContent = isSuperMagnetActive ? '🧲 SUPER 2×' : '🍗 MINI-MAG';
+        this.magnetLabelPrefix.textContent = isSuperMagnetActive ? '🧲 SUPER MAG' : '🍗 MINI-MAG';
         const showTimer = isSuperMagnetActive ? snapshot.superMagnetTimer : snapshot.magnetTimer;
         const showMax = isSuperMagnetActive ? snapshot.superMagnetMax : snapshot.magnetMax;
         this.magnetText.textContent = `${showTimer.toFixed(1)}s`;
@@ -1037,7 +1037,7 @@ export class HUD {
       this.powerActivateText.textContent = isZoomActive
         ? `⚡ ${snapshot.zoomiesTimer.toFixed(1)}s`
         : isSuperMagnetActive
-          ? `🧲 2× ${snapshot.superMagnetTimer.toFixed(1)}s`
+          ? `🧲 ${snapshot.superMagnetTimer.toFixed(1)}s`
           : isPowerReady
             ? `${chargeState.current}/${chargeState.max} TAP!`
             : `🦴 ${chargeState.current}/${chargeState.max}`;

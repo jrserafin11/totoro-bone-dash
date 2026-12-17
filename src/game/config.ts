@@ -28,15 +28,15 @@ export const DANGER_DECAY_DURATION = 8.0;
 // Floor Chicken Mini-Magnet tuning
 export const CHICKEN_MAGNET_DURATION = 3.5;
 export const CHICKEN_MAGNET_PULL_DIST_SQ = 85;
-export const CHICKEN_SPAWN_CHANCE_ONCOMING = 0.22;
-export const CHICKEN_SPAWN_CHANCE_BALL = 0.3;
-export const CHICKEN_SPAWN_CHANCE_ROW = 0.14;
+export const CHICKEN_SPAWN_CHANCE_FIRST = 0.12;
+export const CHICKEN_SPAWN_CHANCE_ONCOMING = 0.08;
+export const CHICKEN_SPAWN_CHANCE_BALL = 0.1;
+export const CHICKEN_SPAWN_CHANCE_ROW = 0.05;
 
 // Bone-Charged Superpowers tuning
-export const SUPER_MAGNET_DURATION = 7.5;
+export const DEFAULT_POWER_CHARGE_BONES = 24;
+export const SUPER_MAGNET_DURATION = 9.0;
 export const SUPER_MAGNET_PULL_DIST_SQ = 180;
-export const SUPER_MAGNET_SCORE_MULT = 2;
-export const SUPER_MAGNET_BANK_MULT = 2;
 export const ZOOMIES_DURATION = 6.0;
 export const SALMON_MULT_DURATION = 7.0;
 
@@ -46,8 +46,8 @@ export const POWER_UPS: PowerUpDef[] = [
     name: 'Super Magnet',
     shortName: 'Magnet',
     icon: '🧲',
-    desc: 'Wide vacuum + 2× treat score & banked bones!',
-    chargeBones: 12,
+    desc: 'Wide vacuum pulls nearby bones, chickens & salmon!',
+    chargeBones: DEFAULT_POWER_CHARGE_BONES,
     duration: SUPER_MAGNET_DURATION,
     accentColor: '#ff8a3d',
   },
@@ -57,7 +57,7 @@ export const POWER_UPS: PowerUpDef[] = [
     shortName: 'Zoomies',
     icon: '⚡',
     desc: 'Turbo speed + smash obstacles & auto-turn!',
-    chargeBones: 24,
+    chargeBones: DEFAULT_POWER_CHARGE_BONES,
     duration: ZOOMIES_DURATION,
     accentColor: '#38bdf8',
   },
@@ -514,15 +514,12 @@ export interface TreatRewardResult {
 export function computeTreatRewards(
   kind: CollectibleKind,
   scoreMultiplier: number,
-  bankMultiplier: number,
-  superMagnetActive: boolean
+  bankMultiplier: number
 ): TreatRewardResult {
   const baseScore = kind === 'bone' ? 10 : kind === 'chicken' ? 50 : 100;
-  const superScoreMult = superMagnetActive ? SUPER_MAGNET_SCORE_MULT : 1;
-  const superBankMult = superMagnetActive ? SUPER_MAGNET_BANK_MULT : 1;
   return {
-    scoreGain: baseScore * scoreMultiplier * superScoreMult,
-    bankBoneGain: kind === 'bone' ? bankMultiplier * superBankMult : 0,
+    scoreGain: baseScore * scoreMultiplier,
+    bankBoneGain: kind === 'bone' ? bankMultiplier : 0,
   };
 }
 

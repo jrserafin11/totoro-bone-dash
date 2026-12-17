@@ -709,7 +709,7 @@ export class GameEngine {
       this.excitedTimer = Math.max(this.excitedTimer, 2.5);
       this.particles.spawnTreatBurst(this.totoroWorldPos, 0xff8a3d);
       this.hud.spawnPopup(
-        '🧲 SUPER MAGNET 2×!',
+        '🧲 SUPER MAGNET!',
         '#ff8a3d',
         this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.0, 0)),
         1.22
@@ -1798,7 +1798,7 @@ export class GameEngine {
         col.collected = true;
         col.mesh.visible = false;
         const worldPos = this.segmentPointToWorld(this.activeSegment, col.s, col.x, col.y);
-        const rewards = computeTreatRewards(col.kind, mult, bankMult, superMagnetActive);
+        const rewards = computeTreatRewards(col.kind, mult, bankMult);
 
         if (col.kind === 'bone') {
           this.bones += 1;
@@ -1809,12 +1809,11 @@ export class GameEngine {
           this.excitedTimer = Math.max(this.excitedTimer, 1.1);
           this.sound.playCollectBone(this.boneStreak);
           this.particles.spawnTreatBurst(worldPos, 0xffd43b);
-          const bonePopup = superMagnetActive
-            ? `+${rewards.scoreGain} • +${rewards.bankBoneGain}🦴`
-            : mult > 1
-              ? `+${rewards.scoreGain}!`
-              : 'YUM!';
-          this.hud.spawnPopup(bonePopup, superMagnetActive ? '#ff9f43' : '#ffd43b', worldPos);
+          this.hud.spawnPopup(
+            mult > 1 ? `+${rewards.scoreGain}!` : 'YUM!',
+            '#ffd43b',
+            worldPos
+          );
           this.recordMissionProgress('grab_bones', 1);
           this.chargePower(1);
         } else if (col.kind === 'chicken') {
@@ -1826,12 +1825,7 @@ export class GameEngine {
           this.excitedTimer = Math.max(this.excitedTimer, 2.5);
           this.sound.playCollectChicken();
           this.particles.spawnTreatBurst(worldPos, 0xff8a3d);
-          this.hud.spawnPopup(
-            superMagnetActive ? `MINI-MAG +${rewards.scoreGain}!` : 'MINI-MAG!',
-            '#ff8a3d',
-            worldPos,
-            1.1
-          );
+          this.hud.spawnPopup('MINI-MAG!', '#ff8a3d', worldPos, 1.1);
           this.recordMissionProgress('grab_chickens', 1);
         } else {
           this.salmon += 1;
@@ -1846,14 +1840,7 @@ export class GameEngine {
           this.sound.playCollectSalmon();
           this.particles.spawnTreatBurst(worldPos, 0xff6b5b);
           const activeMult = this.getScoreMultiplier();
-          this.hud.spawnPopup(
-            superMagnetActive
-              ? `${activeMult}× SALMON +${rewards.scoreGain}!`
-              : `${activeMult}× SALMON!`,
-            '#ff6b5b',
-            worldPos,
-            1.18
-          );
+          this.hud.spawnPopup(`${activeMult}× SALMON!`, '#ff6b5b', worldPos, 1.18);
           this.recordMissionProgress('grab_salmon', 1);
         }
 

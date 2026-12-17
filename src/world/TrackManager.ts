@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   CHICKEN_SPAWN_CHANCE_BALL,
+  CHICKEN_SPAWN_CHANCE_FIRST,
   CHICKEN_SPAWN_CHANCE_ONCOMING,
   CHICKEN_SPAWN_CHANCE_ROW,
   dirForward,
@@ -2578,7 +2579,11 @@ export class TrackManager {
           const rcSpeed = getOncomingHazardSpeed('rccar', rcS, this.pace);
           this.spawnRcCarWithKid(segment, rcS, 1, rcSpeed, 72);
           this.spawnBoneLine(segment, 1, 64, 3, 2.8, 0.55);
-          this.addCollectible(segment, 'chicken', 0, LANE_OFFSETS[1], 68, 0.72);
+          if (Math.random() < CHICKEN_SPAWN_CHANCE_FIRST) {
+            this.addCollectible(segment, 'chicken', 0, LANE_OFFSETS[1], 68, 0.72);
+          } else {
+            this.spawnBoneLine(segment, 0, 65.5, 3, 2.6, 0.55);
+          }
           firstSpawnedRc = true;
         }
       } else {
@@ -2609,7 +2614,11 @@ export class TrackManager {
               ? createAcmeCratesObstacle(crateS, crateLane, LANE_OFFSETS[2])
               : createParkCartObstacle(crateS, crateLane, LANE_OFFSETS[2]);
             this.addObstacle(segment, blocker);
-            this.addCollectible(segment, 'chicken', 0, LANE_OFFSETS[1], crateS, 0.72);
+            if (Math.random() < CHICKEN_SPAWN_CHANCE_FIRST) {
+              this.addCollectible(segment, 'chicken', 0, LANE_OFFSETS[1], crateS, 0.72);
+            } else {
+              this.spawnBoneLine(segment, 0, crateS - 2.6, 3, 2.6, 0.55);
+            }
           }
 
           if (!isDesert && endSafeS > 128) {
