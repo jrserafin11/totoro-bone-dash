@@ -4,6 +4,7 @@ import {
   PACE_PRESETS,
   PLAYABLE_BIOMES,
   POWER_UPS,
+  SLOT_2_UNLOCK_COST,
   STAGES,
   STAMP_CARD_SLOTS,
   clamp,
@@ -27,7 +28,10 @@ import { getPowerIconSvg } from './PowerIcons';
 
 export interface HudCallbacks {
   onSelectPace: (pace: PaceMode) => void;
-  onSelectPower: (power: PowerUpId) => void;
+  onEquipPowerSlot: (slotIndex: 0 | 1, power: PowerUpId) => void;
+  onUnlockSlot2: (instantTest: boolean) => void;
+  onUnlockPower: (power: PowerUpId, instantTest: boolean) => void;
+  onSwapPowerSlot: () => void;
   onActivatePower: () => void;
   onSelectStage: (stage: StageId) => void;
   onUnlockStage: (stage: StageId, instantTest: boolean) => void;
@@ -91,7 +95,11 @@ export class HUD {
   private lastStagesKey = '';
 
   private readonly powerModal: HTMLDivElement;
-  private readonly powerModalButtons = new Map<PowerUpId, HTMLButtonElement>();
+  private readonly powerWalletBones: HTMLDivElement;
+  private readonly powerLoadoutSlots: HTMLDivElement;
+  private readonly powerList: HTMLDivElement;
+  private editingPowerSlot: 0 | 1 = 0;
+  private lastPowerModalKey = '';
 
   private readonly paceModal: HTMLDivElement;
   private readonly paceModalButtons = new Map<PaceMode, HTMLButtonElement>();
@@ -127,7 +135,8 @@ export class HUD {
   private readonly dangerBanner: HTMLDivElement;
 
   private readonly powerDock: HTMLDivElement;
-  private readonly powerMiniButtons = new Map<PowerUpId, HTMLButtonElement>();
+  private readonly powerSwapBtn: HTMLButtonElement;
+  private readonly powerSwapIcon: HTMLSpanElement;
   private readonly powerActivateBtn: HTMLButtonElement;
   private readonly powerActivateFill: HTMLDivElement;
   private readonly powerActivateIcon: HTMLSpanElement;
@@ -136,6 +145,7 @@ export class HUD {
   private readonly powerKeyHint: HTMLSpanElement;
   private renderedRailPowerId: PowerUpId = 'magnet';
   private renderedDockPowerId: PowerUpId = 'magnet';
+  private renderedSwapPowerId: PowerUpId | null = null;
   private renderedMagnetPillMode: 'super' | 'mini' | null = null;
 
   private readonly turnLeftBtn: HTMLButtonElement;
@@ -439,39 +449,27 @@ export class HUD {
     });
     this.root.appendChild(this.stagesModal);
 
-    // SUPERPOWER PICKER MODAL
+    // SUPERPOWER LOADOUT MODAL
     this.powerModal = document.createElement('div');
     this.powerModal.id = 'power-modal';
     this.powerModal.className = 'modal-backdrop hidden';
     this.powerModal.setAttribute('data-ui-control', 'true');
     this.powerModal.innerHTML = `
-      <div class="comic-modal picker-card">
+      <div class="comic-modal picker-card power-modal-card">
         <div class="that-all-tag">BONE-CHARGED SUPERPOWERS</div>
-        <h2 class="modal-title">PICK SUPERPOWER</h2>
-        <div class="picker-list" id="power-picker-list"></div>
+        <h2 class="modal-title">SUPERPOWER LOADOUT</h2>
+        <div class="power-wallet-row" id="power-wallet-bones"></div>
+        <div class="loadout-section">
+          <div class="loadout-kicker">EQUIPPED LOADOUT</div>
+          <div class="loadout-slots-grid" id="power-loadout-slots"></div>
+        </div>
+        <div class="picker-list power-picker-list" id="power-picker-list"></div>
         <button type="button" class="comic-btn primary" id="btn-power-done">DONE</button>
       </div>
     `;
-    const powerList = this.powerModal.querySelector('#power-picker-list')!;
-    POWER_UPS.forEach((def, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'picker-option';
-      btn.dataset.power = def.id;
-      btn.innerHTML = `
-        <span class="po-icon po-icon-svg">${getPowerIconSvg(def.id, 'power-svg-modal')}</span>
-        <div class="po-body">
-          <div class="po-head">
-            <span class="po-name">${def.name}</span>
-            <span class="po-pill">🦴 ${def.chargeBones} • ${def.duration.toFixed(1)}s • [${idx + 1}]</span>
-          </div>
-          <div class="po-desc">${def.desc}</div>
-        </div>
-      `;
-      btn.addEventListener('click', () => this.callbacks.onSelectPower(def.id));
-      this.powerModalButtons.set(def.id, btn);
-      powerList.appendChild(btn);
-    });
+    this.powerWalletBones = this.powerModal.querySelector('#power-wallet-bones')!;
+    this.powerLoadoutSlots = this.powerModal.querySelector('#power-loadout-slots')!;
+    this.powerList = this.powerModal.querySelector('#power-picker-list')!;
     this.powerModal.querySelector('#btn-power-done')!.addEventListener('click', () => {
       this.closeAllModals();
     });
@@ -630,20 +628,17 @@ export class HUD {
     this.powerDock.className = 'power-dock';
     this.powerDock.setAttribute('data-ui-control', 'true');
 
-    const miniRow = document.createElement('div');
-    miniRow.className = 'power-mini-row';
-    for (const def of POWER_UPS) {
-      const mini = document.createElement('button');
-      mini.type = 'button';
-      mini.className = 'power-mini-btn';
-      mini.dataset.power = def.id;
-      mini.title = `${def.name} (${def.chargeBones} bones): ${def.desc}`;
-      mini.setAttribute('aria-label', def.name);
-      mini.innerHTML = getPowerIconSvg(def.id, 'power-svg-mini');
-      mini.addEventListener('click', () => this.callbacks.onSelectPower(def.id));
-      this.powerMiniButtons.set(def.id, mini);
-      miniRow.appendChild(mini);
-    }
+    this.powerSwapBtn = document.createElement('button');
+    this.powerSwapBtn.type = 'button';
+    this.powerSwapBtn.id = 'btn-power-swap';
+    this.powerSwapBtn.className = 'power-swap-btn hidden';
+    this.powerSwapBtn.setAttribute('aria-label', 'Swap Superpower');
+    this.powerSwapBtn.innerHTML = `
+      <span class="power-swap-icon">${getPowerIconSvg('zoomies', 'power-svg-swap')}</span>
+      <span class="power-swap-badge" aria-hidden="true">⇄</span>
+    `;
+    this.powerSwapIcon = this.powerSwapBtn.querySelector('.power-swap-icon')!;
+    this.powerSwapBtn.addEventListener('click', () => this.callbacks.onSwapPowerSlot());
 
     const defaultPower = getPowerUpDef('magnet');
     this.powerActivateBtn = document.createElement('button');
@@ -667,7 +662,7 @@ export class HUD {
     this.powerKeyHint = this.powerActivateBtn.querySelector('.power-key-hint')!;
     this.powerActivateBtn.addEventListener('click', () => this.callbacks.onActivatePower());
 
-    this.powerDock.append(miniRow, this.powerActivateBtn);
+    this.powerDock.append(this.powerSwapBtn, this.powerActivateBtn);
 
     // Junction Corner Turn Trigger Buttons
     this.turnLeftBtn = document.createElement('button');
@@ -824,6 +819,10 @@ export class HUD {
 
   private openReadyModal(id: ReadyModalId): void {
     this.activeReadyModal = id;
+    if (id === 'power') {
+      this.editingPowerSlot = 0;
+      this.lastPowerModalKey = '';
+    }
   }
 
   public spawnPopup(text: string, color: string, worldPos: THREE.Vector3, scale = 1): void {
@@ -883,11 +882,12 @@ export class HUD {
         !snapshot.stageProfile.unlocked.includes('canyon') && snapshot.canAffordCanyonUnlock;
       this.stagesRailBadge.classList.toggle('hidden', !showCanyonUnlock);
 
-      if (this.renderedRailPowerId !== snapshot.selectedPower) {
-        this.renderedRailPowerId = snapshot.selectedPower;
-        this.powerRailIcon.innerHTML = getPowerIconSvg(snapshot.selectedPower, 'power-svg-rail');
+      const slot1Power = snapshot.powerProfile.equippedLoadout[0];
+      if (this.renderedRailPowerId !== slot1Power) {
+        this.renderedRailPowerId = slot1Power;
+        this.powerRailIcon.innerHTML = getPowerIconSvg(slot1Power, 'power-svg-rail');
       }
-      this.powerRailBtn.classList.toggle('is-zoomies', snapshot.selectedPower === 'zoomies');
+      this.powerRailBtn.classList.toggle('is-zoomies', slot1Power === 'zoomies');
 
       this.paceRailBadge.textContent =
         snapshot.pace === 'turbo' ? 'Turbo' : snapshot.pace === 'chill' ? 'Chill' : 'Classic';
@@ -932,13 +932,11 @@ export class HUD {
       this.renderStagesModal(snapshot);
     }
 
-    // Superpower Picker modal
+    // Superpower Loadout modal
     const showPower = isReady && this.activeReadyModal === 'power';
     this.powerModal.classList.toggle('hidden', !showPower);
     if (showPower) {
-      for (const [pId, btn] of this.powerModalButtons) {
-        btn.classList.toggle('is-active', pId === snapshot.selectedPower);
-      }
+      this.renderPowerModal(snapshot);
     }
 
     // Run Pace Picker modal
@@ -1021,18 +1019,27 @@ export class HUD {
       }
 
       this.powerDock.classList.toggle('hidden', snapshot.state !== 'PLAYING');
-      for (const [pId, btn] of this.powerMiniButtons) {
-        btn.classList.toggle('active', pId === snapshot.selectedPower);
+      const slot2Unlocked = snapshot.powerProfile.slot2Unlocked;
+      const activeSlotIdx: 0 | 1 = slot2Unlocked ? snapshot.activePowerIndex : 0;
+      const activeSlotPower = snapshot.powerProfile.equippedLoadout[activeSlotIdx];
+      const standbySlotPower = snapshot.powerProfile.equippedLoadout[activeSlotIdx === 0 ? 1 : 0];
+
+      this.powerSwapBtn.classList.toggle('hidden', !slot2Unlocked);
+      if (slot2Unlocked) {
+        if (this.renderedSwapPowerId !== standbySlotPower) {
+          this.renderedSwapPowerId = standbySlotPower;
+          this.powerSwapIcon.innerHTML = getPowerIconSvg(standbySlotPower, 'power-svg-swap');
+        }
+        const standbyDef = getPowerUpDef(standbySlotPower);
+        this.powerSwapBtn.classList.toggle('is-zoomies', standbySlotPower === 'zoomies');
+        this.powerSwapBtn.title = `Swap to ${standbyDef.name}`;
+        this.powerSwapBtn.setAttribute('aria-label', `Swap to ${standbyDef.name}`);
       }
+
       const isZoomActive = snapshot.zoomiesTimer > 0;
       const isAnySuperActive = isZoomActive || isSuperMagnetActive;
-      const dockDisplayPowerId: PowerUpId = isZoomActive
-        ? 'zoomies'
-        : isSuperMagnetActive
-          ? 'magnet'
-          : snapshot.selectedPower;
-      const activeDef = getPowerUpDef(dockDisplayPowerId);
-      const chargeState = getPowerChargeDisplay(snapshot.powerCharge, snapshot.selectedPower);
+      const activeDef = getPowerUpDef(activeSlotPower);
+      const chargeState = getPowerChargeDisplay(snapshot.powerCharge, activeSlotPower);
       const isPowerReady = !isAnySuperActive && chargeState.ready;
       const powerPct = isZoomActive
         ? clamp((snapshot.zoomiesTimer / Math.max(0.01, snapshot.zoomiesMax)) * 100, 0, 100)
@@ -1045,23 +1052,29 @@ export class HUD {
           : chargeState.pct;
 
       this.powerActivateBtn.title = `${activeDef.name} (${activeDef.chargeBones} bones) — ${activeDef.desc}`;
-      if (this.renderedDockPowerId !== dockDisplayPowerId) {
-        this.renderedDockPowerId = dockDisplayPowerId;
-        this.powerActivateIcon.innerHTML = getPowerIconSvg(dockDisplayPowerId, 'power-svg-dock');
+      if (this.renderedDockPowerId !== activeSlotPower) {
+        this.renderedDockPowerId = activeSlotPower;
+        this.powerActivateIcon.innerHTML = getPowerIconSvg(activeSlotPower, 'power-svg-dock');
       }
       this.powerActivateLabel.textContent = activeDef.shortName;
       this.powerActivateFill.style.width = `${powerPct}%`;
       this.powerActivateBtn.classList.toggle('is-ready', isPowerReady);
       this.powerActivateBtn.classList.toggle('is-active', isAnySuperActive);
-      this.powerActivateBtn.classList.toggle('is-zoomies', dockDisplayPowerId === 'zoomies');
+      this.powerActivateBtn.classList.toggle('is-zoomies', activeSlotPower === 'zoomies');
       this.powerActivateBtn.disabled = !isPowerReady;
-      this.powerActivateText.textContent = isZoomActive
-        ? `${snapshot.zoomiesTimer.toFixed(1)}s`
-        : isSuperMagnetActive
-          ? `${snapshot.superMagnetTimer.toFixed(1)}s`
-          : isPowerReady
-            ? `${chargeState.current}/${chargeState.max} TAP!`
-            : `🦴 ${chargeState.current}/${chargeState.max}`;
+
+      const activeTimerIcon = isZoomActive ? '⚡' : '🧲';
+      const activeTimerSec = isZoomActive ? snapshot.zoomiesTimer : snapshot.superMagnetTimer;
+      const sameAsRunning =
+        (isZoomActive && activeSlotPower === 'zoomies') ||
+        (isSuperMagnetActive && activeSlotPower === 'magnet');
+      this.powerActivateText.textContent = isAnySuperActive
+        ? sameAsRunning
+          ? `${activeTimerSec.toFixed(1)}s`
+          : `${activeTimerIcon} ${activeTimerSec.toFixed(1)}s`
+        : isPowerReady
+          ? `${chargeState.current}/${chargeState.max} TAP!`
+          : `🦴 ${chargeState.current}/${chargeState.max}`;
       this.powerKeyHint.classList.toggle('hidden', !isPowerReady);
 
       const jp = snapshot.junctionPrompt;
@@ -1459,6 +1472,181 @@ export class HUD {
 
       card.appendChild(actions);
       this.stagesGrid.appendChild(card);
+    }
+  }
+
+  private renderPowerModal(snapshot: HudSnapshot): void {
+    const bank = snapshot.bank;
+    const prof = snapshot.powerProfile;
+    if (!prof.slot2Unlocked && this.editingPowerSlot !== 0) {
+      this.editingPowerSlot = 0;
+    }
+
+    const key = `${bank.bones}:${prof.slot2Unlocked ? 1 : 0}:${prof.equippedLoadout.join(',')}:${prof.unlockedPowers.join(',')}:${this.editingPowerSlot}`;
+    if (key === this.lastPowerModalKey) return;
+    this.lastPowerModalKey = key;
+
+    this.powerWalletBones.innerHTML = `<span class="wallet-chip">🦴 <b>${bank.bones}</b></span>`;
+    this.powerLoadoutSlots.innerHTML = '';
+
+    const slot1Def = getPowerUpDef(prof.equippedLoadout[0]);
+    const slot1Btn = document.createElement('button');
+    slot1Btn.type = 'button';
+    slot1Btn.id = 'btn-loadout-slot-1';
+    slot1Btn.className = `loadout-slot-chip${this.editingPowerSlot === 0 ? ' is-editing' : ''}${slot1Def.id === 'zoomies' ? ' is-zoomies' : ''}`;
+    slot1Btn.innerHTML = `
+      <div class="slot-chip-top">
+        <span class="slot-chip-tag">SLOT 1</span>
+      </div>
+      <div class="slot-chip-main">
+        <span class="slot-chip-icon">${getPowerIconSvg(slot1Def.id, 'power-svg-slot')}</span>
+        <span class="slot-chip-name">${slot1Def.shortName}</span>
+      </div>
+    `;
+    slot1Btn.addEventListener('click', () => {
+      this.editingPowerSlot = 0;
+      this.renderPowerModal(snapshot);
+    });
+    this.powerLoadoutSlots.appendChild(slot1Btn);
+
+    if (prof.slot2Unlocked) {
+      const slot2Def = getPowerUpDef(prof.equippedLoadout[1]);
+      const slot2Btn = document.createElement('button');
+      slot2Btn.type = 'button';
+      slot2Btn.id = 'btn-loadout-slot-2';
+      slot2Btn.className = `loadout-slot-chip${this.editingPowerSlot === 1 ? ' is-editing' : ''}${slot2Def.id === 'zoomies' ? ' is-zoomies' : ''}`;
+      slot2Btn.innerHTML = `
+        <div class="slot-chip-top">
+          <span class="slot-chip-tag">SLOT 2</span>
+        </div>
+        <div class="slot-chip-main">
+          <span class="slot-chip-icon">${getPowerIconSvg(slot2Def.id, 'power-svg-slot')}</span>
+          <span class="slot-chip-name">${slot2Def.shortName}</span>
+        </div>
+      `;
+      slot2Btn.addEventListener('click', () => {
+        this.editingPowerSlot = 1;
+        this.renderPowerModal(snapshot);
+      });
+      this.powerLoadoutSlots.appendChild(slot2Btn);
+    } else {
+      const canAffordSlot2 = bank.bones >= SLOT_2_UNLOCK_COST;
+      const lockedBox = document.createElement('div');
+      lockedBox.id = 'loadout-slot-2-locked';
+      lockedBox.className = 'loadout-slot-locked';
+      lockedBox.innerHTML = `
+        <div class="slot-locked-head">🔒 SLOT 2</div>
+        <div class="slot-locked-sub">Swap powers mid-run!</div>
+      `;
+
+      const unlockBonesBtn = document.createElement('button');
+      unlockBonesBtn.type = 'button';
+      unlockBonesBtn.id = 'btn-unlock-slot2-bones';
+      unlockBonesBtn.className = `ci-btn slot-unlock-btn ${canAffordSlot2 ? 'buy' : 'locked'}`;
+      unlockBonesBtn.textContent = `${SLOT_2_UNLOCK_COST} 🦴 UNLOCK`;
+      unlockBonesBtn.disabled = !canAffordSlot2;
+      unlockBonesBtn.addEventListener('click', () => {
+        this.editingPowerSlot = 1;
+        this.lastPowerModalKey = '';
+        this.callbacks.onUnlockSlot2(false);
+      });
+
+      const testUnlockBtn = document.createElement('button');
+      testUnlockBtn.type = 'button';
+      testUnlockBtn.id = 'btn-unlock-slot2-test';
+      testUnlockBtn.className = 'stage-test-btn slot-test-btn';
+      testUnlockBtn.textContent = '⚡ UNLOCK NOW (TEST)';
+      testUnlockBtn.addEventListener('click', () => {
+        this.editingPowerSlot = 1;
+        this.lastPowerModalKey = '';
+        this.callbacks.onUnlockSlot2(true);
+      });
+
+      lockedBox.append(unlockBonesBtn, testUnlockBtn);
+      this.powerLoadoutSlots.appendChild(lockedBox);
+    }
+
+    this.powerList.innerHTML = '';
+    for (const def of POWER_UPS) {
+      const isPowerUnlocked = prof.unlockedPowers.includes(def.id);
+      const inSlot1 = prof.equippedLoadout[0] === def.id;
+      const inSlot2 = prof.slot2Unlocked && prof.equippedLoadout[1] === def.id;
+      const isEquippedEditingSlot = this.editingPowerSlot === 0 ? inSlot1 : inSlot2;
+      const isEquippedOtherSlot =
+        (inSlot1 && this.editingPowerSlot !== 0) || (inSlot2 && this.editingPowerSlot !== 1);
+      const slotBadge = inSlot1
+        ? '<span class="power-slot-badge slot-1">SLOT 1</span>'
+        : inSlot2
+          ? '<span class="power-slot-badge slot-2">SLOT 2</span>'
+          : '';
+
+      if (isPowerUnlocked) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `picker-option power-card${isEquippedEditingSlot ? ' is-active' : ''}${isEquippedOtherSlot ? ' is-equipped-other' : ''}`;
+        btn.dataset.power = def.id;
+        btn.innerHTML = `
+          <span class="po-icon po-icon-svg">${getPowerIconSvg(def.id, 'power-svg-modal')}</span>
+          <div class="po-body">
+            <div class="po-head">
+              <div class="power-name-group">
+                <span class="po-name">${def.name}</span>
+                ${slotBadge}
+              </div>
+              <span class="po-pill">🦴 ${def.chargeBones} • ${def.duration.toFixed(1)}s</span>
+            </div>
+            <div class="po-desc">${def.desc}</div>
+          </div>
+        `;
+        btn.addEventListener('click', () => {
+          this.callbacks.onEquipPowerSlot(this.editingPowerSlot, def.id);
+        });
+        this.powerList.appendChild(btn);
+      } else {
+        const cost = Math.max(0, def.unlockCost ?? 0);
+        const canAffordPower = bank.bones >= cost;
+        const card = document.createElement('div');
+        card.className = 'picker-option power-card is-locked';
+        card.dataset.power = def.id;
+        card.innerHTML = `
+          <span class="po-icon po-icon-svg">${getPowerIconSvg(def.id, 'power-svg-modal')}</span>
+          <div class="po-body">
+            <div class="po-head">
+              <div class="power-name-group">
+                <span class="po-name">${def.name}</span>
+                <span class="power-slot-badge locked">🔒 LOCKED</span>
+              </div>
+              <span class="po-pill">🦴 ${def.chargeBones} • ${def.duration.toFixed(1)}s</span>
+            </div>
+            <div class="po-desc">${def.desc}</div>
+          </div>
+        `;
+        const actions = document.createElement('div');
+        actions.className = 'power-unlock-actions';
+
+        const buyBtn = document.createElement('button');
+        buyBtn.type = 'button';
+        buyBtn.className = `ci-btn ${canAffordPower ? 'buy' : 'locked'}`;
+        buyBtn.textContent = `${cost} 🦴 UNLOCK`;
+        buyBtn.disabled = !canAffordPower;
+        buyBtn.addEventListener('click', () => {
+          this.lastPowerModalKey = '';
+          this.callbacks.onUnlockPower(def.id, false);
+        });
+
+        const testBtn = document.createElement('button');
+        testBtn.type = 'button';
+        testBtn.className = 'stage-test-btn slot-test-btn';
+        testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
+        testBtn.addEventListener('click', () => {
+          this.lastPowerModalKey = '';
+          this.callbacks.onUnlockPower(def.id, true);
+        });
+
+        actions.append(buyBtn, testBtn);
+        card.querySelector('.po-body')!.appendChild(actions);
+        this.powerList.appendChild(card);
+      }
     }
   }
 

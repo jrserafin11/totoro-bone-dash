@@ -46,17 +46,22 @@ import {
 } from './config';
 import {
   advanceMissions,
+  assignPowerToSlot,
   ensureStageMissions,
   formatMissionReward,
   loadMissionState,
+  loadPowerLoadoutProfile,
   loadStageProfile,
   loadStampProfile,
   recordStageMilestone,
   replaceCompletedMissions,
   rollFreshMissionSet,
   saveMissionState,
+  savePowerLoadoutProfile,
   saveStageProfile,
   saveStampProfile,
+  unlockPowerInProfile,
+  unlockSlot2InProfile,
 } from './Progression';
 import type {
   AccessoryDef,
@@ -69,6 +74,7 @@ import type {
   MissionKind,
   MissionProgressState,
   PaceMode,
+  PowerLoadoutProfile,
   PowerUpId,
   StageId,
   StageProfile,
@@ -250,7 +256,8 @@ export class GameEngine {
   private magnetTimer = 0;
   private superMagnetTimer = 0;
   private multiplierTimer = 0;
-  private selectedPower: PowerUpId;
+  private powerProfile: PowerLoadoutProfile;
+  private activePowerIndex: 0 | 1 = 0;
   private powerCharge = 0;
   private zoomiesTimer = 0;
   private zoomiesTrailAccum = 0;
@@ -306,7 +313,7 @@ export class GameEngine {
 
   constructor(canvas: HTMLCanvasElement, hudRoot: HTMLElement) {
     this.pace = this.loadSavedPace();
-    this.selectedPower = this.loadSavedPower();
+    this.powerProfile = loadPowerLoadoutProfile();
     this.stageProfile = loadStageProfile();
     this.bestScore = Number(localStorage.getItem(STORAGE_KEYS.bestScore) ?? '0') || 0;
     this.bank = this.loadSavedBank();
@@ -391,7 +398,10 @@ export class GameEngine {
 
     this.hud = new HUD(hudRoot, {
       onSelectPace: (mode) => this.selectPace(mode),
-      onSelectPower: (power) => this.selectPower(power),
+      onEquipPowerSlot: (slotIndex, power) => this.equipPowerToSlot(slotIndex, power),
+      onUnlockSlot2: (instantTest) => this.unlockSlot2(instantTest),
+      onUnlockPower: (power, instantTest) => this.unlockPower(power, instantTest),
+      onSwapPowerSlot: () => this.swapActivePowerSlot(),
       onActivatePower: () => this.activatePowerUp(),
       onSelectStage: (stage) => this.selectStage(stage),
       onUnlockStage: (stage, instantTest) => this.unlockStage(stage, instantTest),
@@ -419,7 +429,7 @@ export class GameEngine {
       onJump: () => this.requestJump(),
       onSlide: () => this.requestSlide(),
       onActivatePower: () => this.activatePowerUp(),
-      onSelectPower: (power) => this.selectPower(power),
+      onSelectPowerSlot: (slotIndex) => this.selectActivePowerSlot(slotIndex),
       onPauseToggle: () => this.togglePause(),
       onMuteToggle: () => {
         this.sound.unlock();
@@ -458,11 +468,6 @@ export class GameEngine {
       return saved;
     }
     return 'classic';
-  }
-
-  private loadSavedPower(): PowerUpId {
-    const saved = localStorage.getItem(STORAGE_KEYS.powerUp);
-    return saved === 'zoomies' ? 'zoomies' : 'magnet';
   }
 
   private loadSavedBank(): TreatBank {
@@ -644,16 +649,23 @@ export class GameEngine {
     return this.zoomiesTimer > 0 || this.superMagnetTimer > 0;
   }
 
-  private selectPower(power: PowerUpId): void {
+  private getSelectedPowerId(): PowerUpId {
+    const idx: 0 | 1 = this.powerProfile.slot2Unlocked ? this.activePowerIndex : 0;
+    return this.powerProfile.equippedLoadout[idx];
+  }
+
+  private selectActivePowerSlot(slotIndex: 0 | 1): void {
+    if (slotIndex === 1 && !this.powerProfile.slot2Unlocked) return;
+    if (this.activePowerIndex === slotIndex) return;
+
     const wasReady =
       !this.isAnySuperpowerActive() &&
-      this.powerCharge >= getPowerUpDef(this.selectedPower).chargeBones;
-    this.selectedPower = power;
-    localStorage.setItem(STORAGE_KEYS.powerUp, power);
+      this.powerCharge >= getPowerUpDef(this.getSelectedPowerId()).chargeBones;
+    this.activePowerIndex = slotIndex;
     this.sound.unlock();
     this.sound.playLaneSwitch();
 
-    const newDef = getPowerUpDef(power);
+    const newDef = getPowerUpDef(this.getSelectedPowerId());
     if (
       this.state === 'PLAYING' &&
       !this.isAnySuperpowerActive() &&
@@ -671,17 +683,59 @@ export class GameEngine {
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
+  private swapActivePowerSlot(): void {
+    if (!this.powerProfile.slot2Unlocked) return;
+    this.selectActivePowerSlot(this.activePowerIndex === 0 ? 1 : 0);
+  }
+
+  private equipPowerToSlot(slotIndex: 0 | 1, powerId: PowerUpId): void {
+    if (!assignPowerToSlot(this.powerProfile, slotIndex, powerId)) return;
+    savePowerLoadoutProfile(this.powerProfile);
+    this.sound.unlock();
+    this.sound.playLaneSwitch();
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private unlockSlot2(instantTest: boolean): void {
+    if (!unlockSlot2InProfile(this.powerProfile, this.bank, instantTest)) return;
+    if (!instantTest) {
+      this.saveBank();
+    }
+    savePowerLoadoutProfile(this.powerProfile);
+    this.sound.unlock();
+    this.sound.playStampEarned();
+    if (this.state === 'READY') {
+      this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
+    }
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private unlockPower(powerId: PowerUpId, instantTest: boolean): void {
+    if (!unlockPowerInProfile(this.powerProfile, this.bank, powerId, instantTest)) return;
+    if (!instantTest) {
+      this.saveBank();
+    }
+    savePowerLoadoutProfile(this.powerProfile);
+    this.sound.unlock();
+    this.sound.playStampEarned();
+    if (this.state === 'READY') {
+      this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
+    }
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
   private chargePower(amount: number): void {
+    const selectedId = this.getSelectedPowerId();
     const result = accumulatePowerCharge(
       this.powerCharge,
       amount,
-      this.selectedPower,
+      selectedId,
       this.isAnySuperpowerActive()
     );
     this.powerCharge = result.nextCharge;
     if (result.becameReady) {
       this.sound.playPowerReady();
-      const def = getPowerUpDef(this.selectedPower);
+      const def = getPowerUpDef(selectedId);
       this.hud.spawnPopup(
         `${def.icon} POWER READY!`,
         def.accentColor,
@@ -692,7 +746,8 @@ export class GameEngine {
   }
 
   private activatePowerUp(): void {
-    const def = getPowerUpDef(this.selectedPower);
+    const selectedId = this.getSelectedPowerId();
+    const def = getPowerUpDef(selectedId);
     if (
       this.state !== 'PLAYING' ||
       this.isAnySuperpowerActive() ||
@@ -702,9 +757,9 @@ export class GameEngine {
     }
     this.sound.unlock();
     this.powerCharge = 0;
-    this.sound.playPowerActivate(this.selectedPower);
+    this.sound.playPowerActivate(selectedId);
 
-    if (this.selectedPower === 'magnet') {
+    if (selectedId === 'magnet') {
       this.superMagnetTimer = def.duration;
       this.excitedTimer = Math.max(this.excitedTimer, 2.5);
       this.particles.spawnTreatBurst(this.totoroWorldPos, 0xff8a3d);
@@ -864,6 +919,7 @@ export class GameEngine {
     this.magnetTimer = 0;
     this.superMagnetTimer = 0;
     this.multiplierTimer = 0;
+    this.activePowerIndex = 0;
     this.powerCharge = 0;
     this.zoomiesTimer = 0;
     this.zoomiesTrailAccum = 0;
@@ -2193,9 +2249,15 @@ export class GameEngine {
       unlockedGrandSweepThisRun: this.unlockedGrandSweepThisRun,
       activeMultiplier: this.getScoreMultiplier(),
       muted: this.sound.isMuted(),
-      selectedPower: this.selectedPower,
+      powerProfile: {
+        slot2Unlocked: this.powerProfile.slot2Unlocked,
+        equippedLoadout: [...this.powerProfile.equippedLoadout] as [PowerUpId, PowerUpId],
+        unlockedPowers: [...this.powerProfile.unlockedPowers],
+      },
+      activePowerIndex: this.powerProfile.slot2Unlocked ? this.activePowerIndex : 0,
+      selectedPower: this.getSelectedPowerId(),
       powerCharge: this.powerCharge,
-      powerChargeMax: getPowerUpDef(this.selectedPower).chargeBones,
+      powerChargeMax: getPowerUpDef(this.getSelectedPowerId()).chargeBones,
       zoomiesTimer: this.zoomiesTimer,
       zoomiesMax: ZOOMIES_DURATION,
       score: this.score,

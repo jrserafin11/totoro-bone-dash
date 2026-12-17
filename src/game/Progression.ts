@@ -1,12 +1,15 @@
-import { PLAYABLE_BIOMES, STORAGE_KEYS } from './config';
+import { getPowerUpDef, PLAYABLE_BIOMES, POWER_UPS, SLOT_2_UNLOCK_COST, STORAGE_KEYS } from './config';
 import type {
   ActiveMission,
   BiomeId,
   MissionKind,
   MissionProgressState,
+  PowerLoadoutProfile,
+  PowerUpId,
   StageId,
   StageProfile,
   StampProfile,
+  TreatBank,
 } from './types';
 
 interface MissionTemplate {
@@ -432,3 +435,132 @@ export function recordStageMilestone(
 
   return { newlyStamped, masteryJustUnlocked };
 }
+
+export function getDefaultUnlockedPowers(): PowerUpId[] {
+  return POWER_UPS.filter((p) => (p.unlockCost ?? 0) <= 0).map((p) => p.id);
+}
+
+function normalizeDistinctLoadout(
+  first: PowerUpId | undefined,
+  second: PowerUpId | undefined,
+  unlockedSet: Set<PowerUpId>
+): [PowerUpId, PowerUpId] {
+  const firstFallback = POWER_UPS.find((p) => unlockedSet.has(p.id))?.id ?? POWER_UPS[0].id;
+  const s1: PowerUpId = first && unlockedSet.has(first) ? first : firstFallback;
+  const secondFallback =
+    POWER_UPS.find((p) => p.id !== s1 && unlockedSet.has(p.id))?.id ??
+    POWER_UPS.find((p) => p.id !== s1)?.id ??
+    s1;
+  const s2: PowerUpId = second && second !== s1 && unlockedSet.has(second) ? second : secondFallback;
+  return [s1, s2];
+}
+
+export function loadPowerLoadoutProfile(): PowerLoadoutProfile {
+  const defaultUnlocked = getDefaultUnlockedPowers();
+  const fallback: PowerLoadoutProfile = {
+    slot2Unlocked: false,
+    equippedLoadout: ['magnet', 'zoomies'],
+    unlockedPowers: [...defaultUnlocked],
+  };
+
+  if (!hasLocalStorage()) return fallback;
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.powerLoadout);
+    if (!raw) {
+      const legacy = localStorage.getItem(STORAGE_KEYS.powerUp);
+      if (legacy === 'zoomies') {
+        fallback.equippedLoadout = ['zoomies', 'magnet'];
+      }
+      return fallback;
+    }
+
+    const parsed = JSON.parse(raw) as Partial<PowerLoadoutProfile>;
+    const validIds = new Set<PowerUpId>(POWER_UPS.map((p) => p.id));
+    const unlockedSet = new Set<PowerUpId>(defaultUnlocked);
+    if (Array.isArray(parsed.unlockedPowers)) {
+      for (const id of parsed.unlockedPowers) {
+        if (validIds.has(id)) {
+          unlockedSet.add(id);
+        }
+      }
+    }
+    const unlockedPowers = Array.from(unlockedSet);
+    const equippedLoadout = normalizeDistinctLoadout(
+      Array.isArray(parsed.equippedLoadout) ? parsed.equippedLoadout[0] : undefined,
+      Array.isArray(parsed.equippedLoadout) ? parsed.equippedLoadout[1] : undefined,
+      unlockedSet
+    );
+    return {
+      slot2Unlocked: Boolean(parsed.slot2Unlocked),
+      equippedLoadout,
+      unlockedPowers,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function savePowerLoadoutProfile(profile: PowerLoadoutProfile): void {
+  if (!hasLocalStorage()) return;
+  localStorage.setItem(STORAGE_KEYS.powerLoadout, JSON.stringify(profile));
+  localStorage.setItem(STORAGE_KEYS.powerUp, profile.equippedLoadout[0]);
+}
+
+export function assignPowerToSlot(
+  profile: PowerLoadoutProfile,
+  slotIndex: 0 | 1,
+  powerId: PowerUpId
+): boolean {
+  if (slotIndex === 1 && !profile.slot2Unlocked) return false;
+  if (!profile.unlockedPowers.includes(powerId)) return false;
+
+  const current = profile.equippedLoadout[slotIndex];
+  if (current === powerId) return false;
+
+  const otherIndex: 0 | 1 = slotIndex === 0 ? 1 : 0;
+  if (profile.equippedLoadout[otherIndex] === powerId) {
+    profile.equippedLoadout[otherIndex] = current;
+    profile.equippedLoadout[slotIndex] = powerId;
+  } else {
+    profile.equippedLoadout[slotIndex] = powerId;
+  }
+  return true;
+}
+
+export function unlockSlot2InProfile(
+  profile: PowerLoadoutProfile,
+  bank: TreatBank,
+  instantTest: boolean
+): boolean {
+  if (profile.slot2Unlocked) return false;
+  if (!instantTest) {
+    if (bank.bones < SLOT_2_UNLOCK_COST) return false;
+    bank.bones -= SLOT_2_UNLOCK_COST;
+  }
+  profile.slot2Unlocked = true;
+  profile.equippedLoadout = normalizeDistinctLoadout(
+    profile.equippedLoadout[0],
+    profile.equippedLoadout[1],
+    new Set(profile.unlockedPowers)
+  );
+  return true;
+}
+
+export function unlockPowerInProfile(
+  profile: PowerLoadoutProfile,
+  bank: TreatBank,
+  powerId: PowerUpId,
+  instantTest: boolean
+): boolean {
+  const def = getPowerUpDef(powerId);
+  if (def.id !== powerId || profile.unlockedPowers.includes(powerId)) return false;
+  const cost = Math.max(0, def.unlockCost ?? 0);
+  if (!instantTest) {
+    if (bank.bones < cost) return false;
+    bank.bones -= cost;
+  }
+  profile.unlockedPowers.push(powerId);
+  return true;
+}
+

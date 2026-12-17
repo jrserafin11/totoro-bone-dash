@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { PowerUpId } from '../game/types';
 
 export interface InputCallbacks {
   onReadyBoneTap: () => void;
@@ -10,7 +9,7 @@ export interface InputCallbacks {
   onJump: () => void;
   onSlide: () => void;
   onActivatePower: () => void;
-  onSelectPower: (power: PowerUpId) => void;
+  onSelectPowerSlot: (slotIndex: 0 | 1) => void;
   onPauseToggle: () => void;
   onMuteToggle: () => void;
   onQuickRestart: () => void;
@@ -101,12 +100,12 @@ export class InputManager {
     }
 
     if (code === 'Digit1') {
-      this.callbacks.onSelectPower('magnet');
+      this.callbacks.onSelectPowerSlot(0);
       return;
     }
 
     if (code === 'Digit2') {
-      this.callbacks.onSelectPower('zoomies');
+      this.callbacks.onSelectPowerSlot(1);
       return;
     }
 

@@ -64,7 +64,14 @@ export interface PowerUpDef {
   desc: string;
   chargeBones: number;
   duration: number;
+  unlockCost?: number;
   accentColor: string;
+}
+
+export interface PowerLoadoutProfile {
+  slot2Unlocked: boolean;
+  equippedLoadout: [PowerUpId, PowerUpId];
+  unlockedPowers: PowerUpId[];
 }
 
 export type ObstacleKind =
@@ -299,6 +306,8 @@ export interface HudSnapshot {
   superMagnetMax: number;
   multiplierTimer: number;
   multiplierMax: number;
+  powerProfile: PowerLoadoutProfile;
+  activePowerIndex: 0 | 1;
   selectedPower: PowerUpId;
   powerCharge: number;
   powerChargeMax: number;

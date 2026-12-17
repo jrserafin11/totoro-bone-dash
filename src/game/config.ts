@@ -35,6 +35,7 @@ export const CHICKEN_SPAWN_CHANCE_ROW = 0.05;
 
 // Bone-Charged Superpowers tuning
 export const DEFAULT_POWER_CHARGE_BONES = 24;
+export const SLOT_2_UNLOCK_COST = 60;
 export const SUPER_MAGNET_DURATION = 9.0;
 export const SUPER_MAGNET_PULL_DIST_SQ = 180;
 export const ZOOMIES_DURATION = 6.0;
@@ -49,6 +50,7 @@ export const POWER_UPS: PowerUpDef[] = [
     desc: 'Wide vacuum pulls nearby bones, chickens & salmon!',
     chargeBones: DEFAULT_POWER_CHARGE_BONES,
     duration: SUPER_MAGNET_DURATION,
+    unlockCost: 0,
     accentColor: '#ff8a3d',
   },
   {
@@ -59,6 +61,7 @@ export const POWER_UPS: PowerUpDef[] = [
     desc: 'Turbo speed + smash obstacles & auto-turn!',
     chargeBones: DEFAULT_POWER_CHARGE_BONES,
     duration: ZOOMIES_DURATION,
+    unlockCost: 0,
     accentColor: '#38bdf8',
   },
 ];
@@ -376,6 +379,7 @@ export const STORAGE_KEYS = {
   missions: 'totoro_bone_dash_missions_v1',
   stamps: 'totoro_bone_dash_stamps_v1',
   powerUp: 'totoro_bone_dash_powerup_v1',
+  powerLoadout: 'totoro_bone_dash_power_loadout_v1',
 } as const;
 
 export function dirForward(d: DirIndex, out = new THREE.Vector3()): THREE.Vector3 {

@@ -588,8 +588,187 @@ body {
 }
 
 .power-svg-modal {
-  width: 44px;
-  height: 44px;
+  width: 52px;
+  height: 52px;
+}
+
+.power-modal-card {
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.power-wallet-row {
+  display: flex;
+  justify-content: center;
+}
+
+.loadout-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.loadout-kicker {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #5c5174;
+  text-align: left;
+}
+
+.loadout-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.loadout-slot-chip {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 8px 10px;
+  border: 3px solid var(--ink);
+  border-radius: 15px;
+  background: #ffd6a5;
+  color: var(--ink);
+  font-family: var(--font-display);
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--ink);
+  text-align: left;
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.loadout-slot-chip.is-zoomies {
+  background: #bae6fd;
+}
+
+.loadout-slot-chip.is-editing {
+  background: var(--gold);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.slot-chip-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.slot-chip-tag {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: #fff;
+}
+
+.slot-chip-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.slot-chip-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.power-svg-slot {
+  width: 34px;
+  height: 34px;
+}
+
+.slot-chip-name {
+  font-size: 13.5px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.loadout-slot-locked {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 8px;
+  border: 3px dashed var(--ink);
+  border-radius: 15px;
+  background: #f3eff7;
+  text-align: left;
+}
+
+.slot-locked-head {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.slot-locked-sub {
+  font-size: 10px;
+  font-weight: 700;
+  color: #5c5174;
+  line-height: 1.15;
+}
+
+.slot-unlock-btn {
+  font-size: 10.5px;
+  padding: 4px 6px;
+}
+
+.slot-test-btn {
+  font-size: 9.5px;
+  padding: 4px 6px;
+  border-radius: 9px;
+}
+
+.power-name-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.power-slot-badge {
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: var(--gold);
+  white-space: nowrap;
+}
+
+.power-slot-badge.slot-2 {
+  background: #a5f3fc;
+}
+
+.power-slot-badge.locked {
+  background: #ddd6e8;
+  color: #5c5174;
+}
+
+.power-card.is-equipped-other {
+  background: #e9f9ff;
+}
+
+.power-card.is-locked {
+  background: #f3eff7;
+  cursor: default;
+}
+
+.power-card.is-locked:hover {
+  background: #f3eff7;
+  transform: none;
+}
+
+.power-unlock-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
 }
 
 .po-body {
@@ -1150,41 +1329,71 @@ body {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   pointer-events: auto;
   z-index: 24;
 }
 
-.power-mini-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.power-mini-btn {
-  width: 34px;
-  height: 28px;
+.power-swap-btn {
+  position: relative;
+  width: 54px;
+  height: 54px;
   padding: 0;
-  border: 2.5px solid var(--ink);
-  border-radius: 10px;
-  background: rgba(255, 249, 232, 0.94);
-  font-size: 15px;
-  line-height: 1;
+  border: 3.5px solid var(--ink);
+  border-radius: 16px;
+  background: #ffd6a5;
   display: grid;
   place-items: center;
   cursor: pointer;
-  box-shadow: 0 2px 0 var(--ink);
+  flex-shrink: 0;
+  overflow: visible;
+  box-shadow: 0 5px 0 var(--ink);
   transition: transform 0.1s ease, background 0.12s ease;
 }
 
-.power-svg-mini {
-  width: 20px;
-  height: 20px;
+.power-swap-btn.is-zoomies {
+  background: #bae6fd;
 }
 
-.power-mini-btn.active {
-  background: var(--gold);
-  transform: scale(1.06);
+.power-swap-btn:hover {
+  transform: translateY(-1px);
+}
+
+.power-swap-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.power-swap-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.power-svg-swap {
+  width: 34px;
+  height: 34px;
+}
+
+.power-swap-badge {
+  position: absolute;
+  bottom: -5px;
+  right: -5px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 2px 0 var(--ink);
+  pointer-events: none;
 }
 
 .power-activate-btn {
@@ -1241,8 +1450,8 @@ body {
 }
 
 .power-svg-dock {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
 }
 
 .power-act-label {
@@ -1972,8 +2181,13 @@ body {
   }
 
   .power-svg-modal {
-    width: 40px;
-    height: 40px;
+    width: 48px;
+    height: 48px;
+  }
+
+  .power-svg-slot {
+    width: 32px;
+    height: 32px;
   }
 
   .rail-badge {
@@ -2075,47 +2289,51 @@ body {
 
   .power-dock {
     bottom: max(10px, env(safe-area-inset-bottom));
-    gap: 5px;
+    gap: 9px;
     max-width: calc(100vw - 20px);
   }
 
-  .power-mini-row {
-    gap: 2px;
-  }
-
-  .power-mini-btn {
-    width: 28px;
-    height: 21px;
-    font-size: 12px;
-    border-width: 2px;
-    border-radius: 8px;
-  }
-
-  .power-svg-mini {
-    width: 15px;
-    height: 15px;
-  }
-
-  .power-activate-btn {
-    min-width: 164px;
-    height: 44px;
-    padding: 0 9px;
+  .power-swap-btn {
+    width: 48px;
+    height: 48px;
     border-width: 3px;
     border-radius: 14px;
     box-shadow: 0 4px 0 var(--ink);
   }
 
+  .power-svg-swap {
+    width: 30px;
+    height: 30px;
+  }
+
+  .power-swap-badge {
+    bottom: -4px;
+    right: -4px;
+    min-width: 17px;
+    height: 17px;
+    font-size: 10px;
+  }
+
+  .power-activate-btn {
+    min-width: 174px;
+    height: 48px;
+    padding: 0 11px;
+    border-width: 3px;
+    border-radius: 15px;
+    box-shadow: 0 4px 0 var(--ink);
+  }
+
   .power-activate-content {
-    gap: 6px;
+    gap: 7px;
   }
 
   .power-act-icon {
-    font-size: 16px;
+    font-size: 18px;
   }
 
   .power-svg-dock {
-    width: 22px;
-    height: 22px;
+    width: 28px;
+    height: 28px;
   }
 
   .power-act-label {
