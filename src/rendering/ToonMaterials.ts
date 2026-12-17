@@ -947,71 +947,101 @@ export function createSidewalkTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-let meadowPathTex: THREE.CanvasTexture | null = null;
-export function createMeadowPathTexture(): THREE.CanvasTexture {
-  if (meadowPathTex) return meadowPathTex;
+let grassLawnDeckTex: THREE.CanvasTexture | null = null;
+export function createGrassLawnDeckTexture(): THREE.CanvasTexture {
+  if (grassLawnDeckTex) return grassLawnDeckTex;
   const [canvas, ctx] = makeCanvas(1024, 1024);
 
-  // Lush sunlit mowed grass base
-  ctx.fillStyle = '#5bc644';
-  ctx.fillRect(0, 0, 1024, 1024);
-  ctx.fillStyle = '#4fb83a';
-  ctx.fillRect(0, 0, 1024, 256);
-  ctx.fillRect(0, 512, 1024, 256);
+  // Playable 3-lane mowed grass lawn: TRACK_WIDTH = 7.2 maps x in [-3.6, 3.6] -> [0, 1024]
+  // Left lane [-3.15, -1.05] -> [64, 363], Center [-1.05, 1.05] -> [363, 661], Right [1.05, 3.15] -> [661, 960]
+  ctx.fillStyle = '#67d44b';
+  ctx.fillRect(64, 0, 299, 1024);
+  ctx.fillRect(661, 0, 299, 1024);
 
-  // Warm beaten dirt park trail down the center corridor
-  ctx.fillStyle = '#d8b878';
-  ctx.fillRect(78, 0, 868, 1024);
+  ctx.fillStyle = '#48b838';
+  ctx.fillRect(363, 0, 298, 1024);
 
-  // Darker worn trail ruts & warm ochre shading
-  ctx.fillStyle = '#cca764';
-  ctx.fillRect(156, 0, 148, 1024);
-  ctx.fillRect(438, 0, 148, 1024);
-  ctx.fillRect(720, 0, 148, 1024);
+  // Alternating horizontal mow-sheen bands for crisp forward speed perception
+  for (const bandY of [0, 512]) {
+    ctx.fillStyle = '#5fca44';
+    ctx.fillRect(64, bandY, 299, 256);
+    ctx.fillRect(661, bandY, 299, 256);
 
-  // Scalloped soft grass borders creeping onto path edges
-  const drawBorderTuft = (x: number, y: number, r: number, color: string) => {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  for (let y = 32; y < 1024; y += 96) {
-    drawBorderTuft(72 + ((y * 7) % 18), y, 36, '#1d1424');
-    drawBorderTuft(72 + ((y * 7) % 18), y, 30, '#53c743');
-    drawBorderTuft(952 - ((y * 5) % 18), y + 32, 36, '#1d1424');
-    drawBorderTuft(952 - ((y * 5) % 18), y + 32, 30, '#53c743');
+    ctx.fillStyle = '#41ad32';
+    ctx.fillRect(363, bandY, 298, 256);
   }
 
-  // Scattered path pebbles
-  for (let i = 0; i < 48; i++) {
-    const px = 110 + ((i * 173) % 804);
-    const py = (i * 127) % 1024;
-    ctx.fillStyle = i % 2 === 0 ? '#a97c46' : '#e6cc93';
-    ctx.beginPath();
-    ctx.ellipse(px, py, 8 + (i % 4) * 3, 5 + (i % 3) * 2, 0.25, 0, Math.PI * 2);
-    ctx.fill();
+  // Subtle mowed-seam dividers + pale clover guide dashes aligned cleanly with lane borders
+  for (const seamX of [363, 661]) {
+    ctx.fillStyle = '#2f8d24';
+    ctx.fillRect(seamX - 2, 0, 4, 1024);
+
+    ctx.fillStyle = 'rgba(218, 255, 178, 0.52)';
+    for (let y = 26; y < 1024; y += 128) {
+      ctx.fillRect(seamX - 3, y, 6, 46);
+    }
   }
 
-  // Tiny wildflower daisies along the green outer edge
-  const flowerColors = ['#fff9db', '#ff85a1', '#ffd43b', '#a5f3fc'];
+  // Crisp comic grass V-tufts & tiny wildflowers strictly along the outer garden edges
   for (let i = 0; i < 16; i++) {
-    const sideX = i % 2 === 0 ? 34 + (i % 3) * 8 : 984 - (i % 3) * 8;
-    const fy = 40 + i * 62;
+    const isLeft = i % 2 === 0;
+    const baseX = isLeft ? 78 + (i % 4) * 9 : 946 - (i % 4) * 9;
+    const ty = 28 + i * 64;
+
+    ctx.strokeStyle = i % 4 === 0 ? '#2f8d24' : '#8ce96a';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(baseX - 7, ty + 6);
+    ctx.lineTo(baseX - 2, ty - 7);
+    ctx.moveTo(baseX + 1, ty + 7);
+    ctx.lineTo(baseX + 6, ty - 6);
+    ctx.stroke();
+  }
+
+  const flowerColors = ['#fff9db', '#ff85a1', '#ffd43b', '#a5f3fc'];
+  for (let i = 0; i < 12; i++) {
+    const sideX = i % 2 === 0 ? 92 + (i % 3) * 8 : 932 - (i % 3) * 8;
+    const fy = 44 + i * 84;
+    ctx.fillStyle = '#1d1424';
+    ctx.beginPath();
+    ctx.arc(sideX, fy, 10, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = flowerColors[i % flowerColors.length];
     ctx.beginPath();
-    ctx.arc(sideX, fy, 9, 0, Math.PI * 2);
+    ctx.arc(sideX, fy, 7.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#ff922b';
     ctx.beginPath();
-    ctx.arc(sideX, fy, 4, 0, Math.PI * 2);
+    ctx.arc(sideX, fy, 3.4, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // Warm stone garden border edging on left [0, 64] & right [960, 1024] + dark ink lines
+  ctx.fillStyle = '#d8c29d';
+  ctx.fillRect(0, 0, 64, 1024);
+  ctx.fillRect(960, 0, 64, 1024);
+
+  ctx.fillStyle = '#cbb085';
+  for (let y = 0; y < 1024; y += 256) {
+    ctx.fillRect(0, y, 64, 128);
+    ctx.fillRect(960, y + 128, 64, 128);
+  }
+
+  ctx.fillStyle = '#bfa378';
+  for (let y = 0; y < 1024; y += 128) {
+    ctx.fillRect(0, y, 64, 5);
+    ctx.fillRect(960, y, 64, 5);
+  }
+
+  ctx.fillStyle = '#1d1424';
+  ctx.fillRect(58, 0, 7, 1024);
+  ctx.fillRect(959, 0, 7, 1024);
 
   const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  meadowPathTex = tex;
+  grassLawnDeckTex = tex;
   return tex;
 }
 
@@ -1071,38 +1101,56 @@ export function createSprinklerTargetTexture(): THREE.CanvasTexture {
 
   ctx.clearRect(0, 0, 256, 256);
 
-  // Dark comic outer ring
+  // Soft translucent cyan puddle tint inside reticle so spray zone reads over green grass
   ctx.beginPath();
-  ctx.arc(128, 128, 114, 0, Math.PI * 2);
+  ctx.arc(128, 128, 70, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 229, 255, 0.16)';
+  ctx.fill();
+
+  // Dark comic outer outline
+  ctx.beginPath();
+  ctx.arc(128, 128, 110, 0, Math.PI * 2);
   ctx.strokeStyle = '#161221';
-  ctx.lineWidth = 22;
+  ctx.lineWidth = 26;
   ctx.stroke();
 
-  // Bright cyan spray hazard circle
+  // Bright electric-cyan spray hazard circle + white highlight rim
   ctx.beginPath();
-  ctx.arc(128, 128, 114, 0, Math.PI * 2);
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 14;
+  ctx.arc(128, 128, 110, 0, Math.PI * 2);
+  ctx.strokeStyle = '#00e5ff';
+  ctx.lineWidth = 16;
   ctx.stroke();
 
-  // Inner dashed warning yellow ring
+  ctx.beginPath();
+  ctx.arc(128, 128, 101, 0, Math.PI * 2);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+
+  // Bold dashed yellow warning ring with dark comic backing
   ctx.save();
   ctx.beginPath();
-  ctx.arc(128, 128, 76, 0, Math.PI * 2);
-  ctx.setLineDash([18, 12]);
+  ctx.arc(128, 128, 74, 0, Math.PI * 2);
+  ctx.setLineDash([20, 12]);
+  ctx.strokeStyle = '#161221';
+  ctx.lineWidth = 17;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(128, 128, 74, 0, Math.PI * 2);
   ctx.strokeStyle = '#ffd43b';
-  ctx.lineWidth = 10;
+  ctx.lineWidth = 11;
   ctx.stroke();
   ctx.restore();
 
   // Water droplet ticks around circumference
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    const dx = 128 + Math.cos(a) * 95;
-    const dy = 128 + Math.sin(a) * 95;
+    const dx = 128 + Math.cos(a) * 92;
+    const dy = 128 + Math.sin(a) * 92;
     ctx.beginPath();
     ctx.arc(dx, dy, 8, 0, Math.PI * 2);
-    ctx.fillStyle = '#e0f2fe';
+    ctx.fillStyle = '#e0fbff';
     ctx.fill();
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#161221';

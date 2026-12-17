@@ -43,8 +43,8 @@ import {
   createDesertRoadTexture,
   createDesertSandTexture,
   createFitnessTrackTexture,
+  createGrassLawnDeckTexture,
   createGrassTexture,
-  createMeadowPathTexture,
   createMesaRockTexture,
   createPaintedTunnelTexture,
   createSidewalkTexture,
@@ -281,7 +281,10 @@ export class TrackManager {
     number,
     { textures: THREE.Texture[]; materials: THREE.Material[] }
   >();
-  private nextParkSetPiece: 'sprinkler' | 'icecream' = 'sprinkler';
+
+  public static isGrassLawnSegment(segment: TrackSegment): boolean {
+    return segment.biome === 'park' && segment.parkZone === 'meadow';
+  }
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -292,7 +295,6 @@ export class TrackManager {
     this.pace = pace;
     this.stage = stage;
     this.currentSpeed = PACE_PRESETS[pace].startSpeed;
-    this.nextParkSetPiece = 'sprinkler';
 
     const preset = PACE_PRESETS[pace];
     const firstLength = preset.firstTurnDist;
@@ -598,7 +600,10 @@ export class TrackManager {
             }
             if (obs.sprinklerWarningRing) {
               const p = 0.88 + Math.sin(time * 6 + obs.id) * 0.08;
-              obs.sprinklerWarningRing.scale.setScalar(p);
+              for (const child of obs.sprinklerWarningRing.children) {
+                child.scale.setScalar(p);
+                child.rotation.z += dt * 1.4;
+              }
             }
             if (
               (seg === activeSegment || seg === activeSegment.straightBranch) &&
@@ -620,30 +625,46 @@ export class TrackManager {
               obs.sprinklerHead.rotation.y += dt * 6.5;
             }
             if (obs.sprinklerWarningRing) {
-              const p = 1.0 + Math.sin(obs.sprinklerTimer * 26) * 0.14;
-              obs.sprinklerWarningRing.scale.setScalar(p);
-              obs.sprinklerWarningRing.rotation.z += dt * 2.8;
+              const p = 1.0 + Math.sin(obs.sprinklerTimer * 26) * 0.12;
+              for (const child of obs.sprinklerWarningRing.children) {
+                child.scale.setScalar(p);
+                child.rotation.z += dt * 3.2;
+              }
             }
             if (obs.sprinklerTimer >= 0.48 || distAhead <= Math.max(11, currentSpeed * 0.85)) {
               obs.sprinklerState = 'spraying';
               obs.sprinklerTimer = 0;
               obs.halfWidth = obs.sprinklerMaxHalfWidth ?? 0.92;
-              obs.halfDepth = 0.88;
-              obs.maxY = 0.95;
+              obs.halfDepth = 0.72;
+              obs.maxY = 0.82;
+              obs.sprinklerSprayAccum = 0;
+              if (obs.sprinklerJets) {
+                for (const jet of obs.sprinklerJets) {
+                  jet.visible = true;
+                }
+              }
               events.push({
                 type: 'sprinkler_spray',
-                worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.4),
+                worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.45),
                 playAudio: true,
               });
             }
           } else if (obs.sprinklerState === 'spraying') {
             obs.sprinklerTimer = (obs.sprinklerTimer ?? 0) + dt;
             if (obs.sprinklerHead) {
-              obs.sprinklerHead.rotation.y += dt * 14.0;
+              obs.sprinklerHead.rotation.y += dt * 13.5;
+            }
+            if (obs.sprinklerJets) {
+              for (let j = 0; j < obs.sprinklerJets.length; j++) {
+                obs.sprinklerJets[j].scale.y = 0.94 + Math.sin(time * 24 + obs.id + j * Math.PI) * 0.08;
+              }
             }
             if (obs.sprinklerWarningRing) {
               const p = 0.98 + Math.sin(time * 16) * 0.06;
-              obs.sprinklerWarningRing.scale.setScalar(p);
+              for (const child of obs.sprinklerWarningRing.children) {
+                child.scale.setScalar(p);
+                child.rotation.z += dt * 4.2;
+              }
             }
             if (obs.sprinklerRings) {
               const maxR = obs.sprinklerMaxHalfWidth ?? 0.92;
@@ -651,11 +672,23 @@ export class TrackManager {
                 const ring = obs.sprinklerRings[i];
                 const phase = (obs.sprinklerTimer / 0.65 + i * 0.5) % 1;
                 ring.visible = true;
-                const sc = 0.26 + phase * (maxR / 0.95);
-                ring.scale.set(sc, sc, 0.9 + Math.sin(phase * Math.PI) * 0.45);
-                ring.position.y = 0.28 + Math.sin(phase * Math.PI) * 0.42;
+                const scaleX = 0.26 + phase * (maxR / 0.95);
+                const scaleZ = 0.26 + phase * (Math.min(0.80, maxR) / 0.95);
+                ring.scale.set(scaleX, scaleZ, 0.95 + Math.sin(phase * Math.PI) * 0.4);
+                ring.position.y = 0.24 + Math.sin(phase * Math.PI) * 0.40;
                 const mat = ring.material as THREE.MeshBasicMaterial;
-                mat.opacity = Math.max(0.08, (1 - phase) * 0.82);
+                mat.opacity = Math.max(0.18, (1 - phase) * 0.92);
+              }
+            }
+            obs.sprinklerSprayAccum = (obs.sprinklerSprayAccum ?? 0) + dt;
+            if (obs.sprinklerSprayAccum >= 0.26) {
+              obs.sprinklerSprayAccum = 0;
+              if (distAhead > -2 && distAhead < 38) {
+                events.push({
+                  type: 'sprinkler_spray',
+                  worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.48),
+                  playAudio: false,
+                });
               }
             }
           }
@@ -814,7 +847,7 @@ export class TrackManager {
     if (biome !== 'park') return createDesertRoadTexture();
     switch (parkZone) {
       case 'meadow':
-        return createMeadowPathTexture();
+        return createGrassLawnDeckTexture();
       case 'fitness':
         return createFitnessTrackTexture();
       case 'sidewalk':
@@ -1289,7 +1322,7 @@ export class TrackManager {
       } else if (parkZone === 'fitness') {
         this.addFitnessCurbRun(group, x, centerZ, runLen);
       } else {
-        this.addGrassBorderRun(group, x + Math.sign(x) * 0.24, centerZ, runLen);
+        this.addGrassBorderRun(group, x, centerZ, runLen);
       }
     };
 
@@ -1526,6 +1559,15 @@ export class TrackManager {
     centerZ: number,
     runLen: number
   ): void {
+    const stoneEdgingMat = getToonMaterial(0xd8c29d);
+    const edging = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, runLen), stoneEdgingMat);
+    edging.position.set(x, 0.065, centerZ);
+    edging.receiveShadow = true;
+    addCartoonOutline(edging, 1.03);
+    group.add(edging);
+
+    const sideSign = Math.sign(x) || 1;
+    const turfX = x + sideSign * 0.28;
     const turfMat = getToonMaterial(0x47b438);
     const flowerColors = [0xffd43b, 0xff85a1, 0xfff9db, 0xa5f3fc];
     const tuftCount = Math.max(5, Math.floor(runLen / 2.6));
@@ -1533,7 +1575,7 @@ export class TrackManager {
       const offset = -runLen / 2 + 0.8 + (i * (runLen - 1.6)) / Math.max(1, tuftCount - 1);
       const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.42 + (i % 3) * 0.08, 8, 6), turfMat);
       tuft.scale.set(1.1, 0.55, 1.25);
-      tuft.position.set(x + (i % 2 === 0 ? 0.12 : -0.05), 0.12, centerZ + offset);
+      tuft.position.set(turfX + (i % 2 === 0 ? 0.10 : -0.04) * sideSign, 0.12, centerZ + offset);
       addCartoonOutline(tuft, 1.07);
       group.add(tuft);
 
@@ -1542,7 +1584,7 @@ export class TrackManager {
           new THREE.SphereGeometry(0.11, 6, 5),
           getToonMaterial(flowerColors[i % flowerColors.length])
         );
-        fl.position.set(x + 0.05, 0.34, centerZ + offset + 0.3);
+        fl.position.set(turfX + 0.06 * sideSign, 0.34, centerZ + offset + 0.3);
         group.add(fl);
       }
     }
@@ -2535,21 +2577,31 @@ export class TrackManager {
       let rowIdx = 0;
 
       const allowIncoming = segment.length >= INCOMING_HAZARD_MIN_SEG_LEN;
+      const isGrassLawn = TrackManager.isGrassLawnSegment(segment);
+      const isSidewalk = !isDesert && (segment.parkZone ?? 'sidewalk') === 'sidewalk';
+      const sprinklerEndLimit =
+        segment.junctionKind === 'straight' ? segment.length - 10 : segment.length - 20;
 
-      // 400m+ periodic Park set-piece events (alternating Sprinkler Gauntlet & Ice Cream Cart Rush)
-      const hasParkSetPiece = !isDesert && pathDist >= 385 && allowIncoming;
+      // 400m+ surface-matched Park set-piece events: Sprinklers on grass lawn, Ice Cream Rush on sidewalk
+      const hasSprinklerGauntlet =
+        isGrassLawn &&
+        !segment.isQuickTurn &&
+        pathDist >= 385 &&
+        allowIncoming &&
+        sprinklerEndLimit >= 26;
+      const hasIceCreamRush = isSidewalk && !segment.isQuickTurn && pathDist >= 385 && allowIncoming;
+      const hasParkSetPiece = hasSprinklerGauntlet || hasIceCreamRush;
+
       if (hasParkSetPiece) {
-        const eventType = this.nextParkSetPiece;
-        this.nextParkSetPiece = eventType === 'sprinkler' ? 'icecream' : 'sprinkler';
-        const eventStart = eventType === 'sprinkler' ? 24 : 36;
+        const eventStart = hasSprinklerGauntlet ? 24 : 36;
 
         while (cursor < eventStart - 12) {
-          cursor = this.spawnObstaclePatternRow(segment, cursor, pathDist, false, false);
+          cursor = this.spawnObstaclePatternRow(segment, cursor, pathDist, false, false, false);
           rowIdx++;
         }
 
-        const safeEventS = Math.min(segment.length - 16, Math.max(eventStart, cursor));
-        if (eventType === 'sprinkler') {
+        if (hasSprinklerGauntlet) {
+          const safeEventS = Math.min(sprinklerEndLimit, Math.max(eventStart, cursor));
           const pair = Math.random() < 0.5 ? -0.5 : 0.5;
           const openLane = pair < 0 ? 1 : -1;
           this.addObstacle(
@@ -2558,7 +2610,7 @@ export class TrackManager {
           );
           this.spawnBoneLine(segment, openLane, safeEventS - 2.4, 3, 2.4, 0.55);
 
-          const s2 = Math.min(endSafeS - 8, safeEventS + 15);
+          const s2 = Math.min(sprinklerEndLimit, safeEventS + 15);
           if (s2 > safeEventS + 10) {
             this.addObstacle(
               segment,
@@ -2570,6 +2622,7 @@ export class TrackManager {
             cursor = safeEventS + 13;
           }
         } else {
+          const safeEventS = Math.min(segment.length - 16, Math.max(eventStart, cursor));
           const lanes = [-1, 0, 1];
           const lane1 = lanes[Math.floor(Math.random() * 3)];
           const otherLanes = lanes.filter((l) => l !== lane1);
@@ -2608,15 +2661,29 @@ export class TrackManager {
 
       while (cursor < endSafeS - 4) {
         const forceAnvil = isDesert && !segment.isQuickTurn && rowIdx === 0;
+        const forceSprinkler =
+          isGrassLawn &&
+          !segment.isQuickTurn &&
+          !hasParkSetPiece &&
+          rowIdx === 0 &&
+          cursor <= sprinklerEndLimit;
         const forceRc =
           !isDesert &&
           allowIncoming &&
           !hasParkSetPiece &&
+          !forceSprinkler &&
           rowIdx === 0 &&
           cursor >= 34 &&
           cursor <= segment.length - 14 &&
           Math.random() < 0.72;
-        cursor = this.spawnObstaclePatternRow(segment, cursor, pathDist, forceAnvil, forceRc);
+        cursor = this.spawnObstaclePatternRow(
+          segment,
+          cursor,
+          pathDist,
+          forceAnvil,
+          forceRc,
+          forceSprinkler
+        );
         rowIdx++;
       }
     }
@@ -2641,7 +2708,8 @@ export class TrackManager {
     s: number,
     pathDist: number,
     forceAnvil = false,
-    forceRc = false
+    forceRc = false,
+    forceSprinkler = false
   ): number {
     const preset = PACE_PRESETS[this.pace];
     const absDist = pathDist + s;
@@ -2650,6 +2718,10 @@ export class TrackManager {
       segment.length >= INCOMING_HAZARD_MIN_SEG_LEN && s >= 34 && s <= segment.length - 14;
     const isDesert = segment.biome !== 'park';
     const parkZone = segment.parkZone ?? 'sidewalk';
+    const isGrassLawn = TrackManager.isGrassLawnSegment(segment);
+    const sprinklerEndLimit =
+      segment.junctionKind === 'straight' ? segment.length - 10 : segment.length - 20;
+    const safeSprinkler = isGrassLawn && !segment.isQuickTurn && s <= sprinklerEndLimit;
     const spacing =
       preset.obstacleSpacingMin +
       Math.random() * (preset.obstacleSpacingMax - preset.obstacleSpacingMin);
@@ -2679,7 +2751,7 @@ export class TrackManager {
       return s + spacing + 2;
     }
 
-    if (!isDesert && safeIncoming && (forceRc || roll < 0.17)) {
+    if (!isDesert && !forceSprinkler && safeIncoming && (forceRc || roll < 0.17)) {
       const lane = Math.floor(Math.random() * 3) - 1;
       this.spawnRcCarWithKid(segment, s, lane);
 
@@ -2692,7 +2764,7 @@ export class TrackManager {
       return s + spacing + 5.5;
     }
 
-    if (allowBall && safeIncoming && roll < 0.31) {
+    if (!forceSprinkler && allowBall && safeIncoming && roll < 0.31) {
       const lane = Math.floor(Math.random() * 3) - 1;
       const centerX = LANE_OFFSETS[lane + 1];
       this.addObstacle(segment, createTennisBallObstacle(s, lane, centerX));
@@ -2703,8 +2775,8 @@ export class TrackManager {
       return s + spacing + 3;
     }
 
-    if (!isDesert && absDist >= 400 && roll < 0.44) {
-      const twoLane = Math.random() < 0.42;
+    if (safeSprinkler && (forceSprinkler || roll < (absDist >= 400 ? 0.44 : 0.34))) {
+      const twoLane = !(forceSprinkler && absDist < 385) && Math.random() < (absDist >= 400 ? 0.42 : 0.24);
       if (twoLane) {
         const pair = Math.random() < 0.5 ? -0.5 : 0.5;
         const centerX = pair * LANE_WIDTH;
@@ -2876,6 +2948,17 @@ export class TrackManager {
     obs.mesh.position.set(obs.centerX, 0, -obs.s);
     segment.group.add(obs.mesh);
     segment.obstacles.push(obs);
+
+    if (obs.sprinklerRings && obs.sprinklerRings.length > 0) {
+      const owned = this.segmentDisposables.get(segment.id);
+      if (owned) {
+        for (const ring of obs.sprinklerRings) {
+          if (ring.material instanceof THREE.Material) {
+            owned.materials.push(ring.material);
+          }
+        }
+      }
+    }
   }
 
   private addCollectible(

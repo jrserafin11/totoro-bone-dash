@@ -1008,6 +1008,59 @@ export function createRcKidControllerProp(side: -1 | 1): {
   };
 }
 
+let sprinklerTargetMat: THREE.MeshBasicMaterial | null = null;
+let sprinklerJetOuterMat: THREE.MeshBasicMaterial | null = null;
+let sprinklerJetCoreMat: THREE.MeshBasicMaterial | null = null;
+let sprinklerDropletMat: THREE.MeshBasicMaterial | null = null;
+
+function getSprinklerTargetMaterial(): THREE.MeshBasicMaterial {
+  if (!sprinklerTargetMat) {
+    sprinklerTargetMat = new THREE.MeshBasicMaterial({
+      map: createSprinklerTargetTexture(),
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+    });
+  }
+  return sprinklerTargetMat;
+}
+
+function getSprinklerJetMaterials(): {
+  outer: THREE.MeshBasicMaterial;
+  core: THREE.MeshBasicMaterial;
+  droplet: THREE.MeshBasicMaterial;
+} {
+  if (!sprinklerJetOuterMat) {
+    sprinklerJetOuterMat = new THREE.MeshBasicMaterial({
+      color: 0x00d4ff,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+    });
+  }
+  if (!sprinklerJetCoreMat) {
+    sprinklerJetCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+    });
+  }
+  if (!sprinklerDropletMat) {
+    sprinklerDropletMat = new THREE.MeshBasicMaterial({
+      color: 0xe0fbff,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+    });
+  }
+  return {
+    outer: sprinklerJetOuterMat,
+    core: sprinklerJetCoreMat,
+    droplet: sprinklerDropletMat,
+  };
+}
+
 export function createSprinklerObstacle(
   s: number,
   lane: number,
@@ -1015,66 +1068,118 @@ export function createSprinklerObstacle(
   spanLanes: 1 | 2 = 1
 ): ObstacleInstance {
   const group = new THREE.Group();
-  const baseMat = getToonMaterial(0x2b8a3e);
+  const soilMat = getToonMaterial(0x4a3222);
+  const redBodyMat = getToonMaterial(0xe63946);
   const brassMat = getToonMaterial(0xf59f00);
+  const nozzleMat = getToonMaterial(0x00d4ff);
 
-  const ringWidth = spanLanes === 2 ? LANE_WIDTH + 1.55 : 2.25;
-  const maxHalfWidth = spanLanes === 2 ? LANE_WIDTH * 0.96 : 0.92;
+  const maxHalfWidth = spanLanes === 2 ? LANE_WIDTH * 0.92 : 0.92;
 
-  // Cyan/yellow ground warning reticle
-  const warningRing = new THREE.Mesh(
-    new THREE.PlaneGeometry(ringWidth, 2.3),
-    new THREE.MeshBasicMaterial({
-      map: createSprinklerTargetTexture(),
-      transparent: true,
-      depthWrite: false,
-    })
-  );
-  warningRing.rotation.x = -Math.PI / 2;
-  warningRing.position.y = 0.044;
-  warningRing.renderOrder = 3;
+  // High-contrast circular warning reticle(s): 1 circle for 1-lane, 2 aligned circles for 2-lane
+  const warningRing = new THREE.Group();
+  warningRing.position.y = 0.048;
+  const targetMat = getSprinklerTargetMaterial();
+  const reticleOffsets = spanLanes === 2 ? [-LANE_WIDTH / 2, LANE_WIDTH / 2] : [0];
+  const reticleSize = spanLanes === 2 ? 1.98 : 2.05;
+  for (const rx of reticleOffsets) {
+    const reticle = new THREE.Mesh(new THREE.PlaneGeometry(reticleSize, reticleSize), targetMat);
+    reticle.rotation.x = -Math.PI / 2;
+    reticle.position.x = rx;
+    reticle.renderOrder = 3;
+    warningRing.add(reticle);
+  }
   group.add(warningRing);
 
-  // Lawn sprinkler pad + rotating brass 2-arm spray head
-  const basePad = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.40, 0.14, 12), baseMat);
-  basePad.position.y = 0.07;
-  basePad.castShadow = true;
-  addCartoonOutline(basePad, 1.09);
-  group.add(basePad);
+  // Embedded soil/mulch collar (bottom at y = -0.02 so sprinkler sits solidly in the lawn)
+  const soilCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 0.08, 12), soilMat);
+  soilCollar.position.y = 0.02;
+  soilCollar.receiveShadow = true;
+  addCartoonOutline(soilCollar, 1.06);
+  group.add(soilCollar);
 
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.22, 8), brassMat);
-  stem.position.y = 0.22;
+  // Classic Looney Tunes red cast-iron sprinkler base overlapping soil collar
+  const baseBody = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 0.14, 12), redBodyMat);
+  baseBody.position.y = 0.11;
+  baseBody.castShadow = true;
+  addCartoonOutline(baseBody, 1.09);
+  group.add(baseBody);
+
+  // Brass riser stem
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.09, 0.20, 8), brassMat);
+  stem.position.y = 0.25;
   addCartoonOutline(stem, 1.1);
   group.add(stem);
 
+  // Rotating brass 2-arm rotor head + parabolic cyan/white water-jet arcs
   const sprinklerHead = new THREE.Group();
-  sprinklerHead.position.y = 0.34;
-  const crossBar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.56, 8), brassMat);
+  sprinklerHead.position.y = 0.35;
+
+  const capNut = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), brassMat);
+  capNut.position.y = 0.02;
+  addCartoonOutline(capNut, 1.1);
+  sprinklerHead.add(capNut);
+
+  const crossBar = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.60, 8), brassMat);
   crossBar.rotation.z = Math.PI / 2;
   addCartoonOutline(crossBar, 1.12);
   sprinklerHead.add(crossBar);
 
+  const jetMats = getSprinklerJetMaterials();
+  const sprinklerJets: THREE.Object3D[] = [];
+  const jetReach = spanLanes === 2 ? Math.min(1.65, maxHalfWidth * 0.85) : 0.92;
+
   for (const side of [-1, 1]) {
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.12, 6), brassMat);
-    tip.position.set(side * 0.28, 0.05, 0);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.06, 8), nozzleMat);
+    collar.position.set(side * 0.27, 0.02, 0);
+    collar.rotation.z = side * -0.45;
+    addCartoonOutline(collar, 1.1);
+    sprinklerHead.add(collar);
+
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.062, 0.13, 6), brassMat);
+    tip.position.set(side * 0.30, 0.06, 0);
     tip.rotation.z = side * -0.45;
     addCartoonOutline(tip, 1.12);
     sprinklerHead.add(tip);
+
+    // Parabolic spray arc peaking near y ≈ 0.80 world height to match spraying maxY = 0.82
+    const curve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(side * 0.26, 0.06, 0),
+      new THREE.Vector3(side * (jetReach * 0.58), 0.96, 0),
+      new THREE.Vector3(side * jetReach, -0.24, 0)
+    );
+
+    const jetGroup = new THREE.Group();
+    const outerJet = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.068, 7, false), jetMats.outer);
+    outerJet.renderOrder = 5;
+    const coreJet = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.034, 6, false), jetMats.core);
+    coreJet.renderOrder = 6;
+    jetGroup.add(outerJet, coreJet);
+
+    for (const t of [0.35, 0.65, 0.92]) {
+      const droplet = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), jetMats.droplet);
+      droplet.position.copy(curve.getPoint(t));
+      droplet.renderOrder = 6;
+      jetGroup.add(droplet);
+    }
+
+    jetGroup.visible = false;
+    sprinklerHead.add(jetGroup);
+    sprinklerJets.push(jetGroup);
   }
   group.add(sprinklerHead);
 
-  // Two staggered expanding translucent water-splash rings
+  // Two staggered expanding bright cyan/white water-splash rings (per-ring mats disposed on segment cleanup)
   const sprinklerRings: THREE.Mesh[] = [];
   for (let i = 0; i < 2; i++) {
     const ringMat = new THREE.MeshBasicMaterial({
-      color: i === 0 ? 0x38bdf8 : 0xe0f2fe,
+      color: i === 0 ? 0x00d4ff : 0xffffff,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.90,
       depthWrite: false,
     });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 8, 24), ringMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.09, 8, 28), ringMat);
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.38;
+    ring.position.y = 0.28;
     ring.visible = false;
     ring.renderOrder = 4;
     group.add(ring);
@@ -1088,10 +1193,10 @@ export function createSprinklerObstacle(
     s,
     lane,
     centerX,
-    halfWidth: 0.36,
-    halfDepth: 0.56,
+    halfWidth: 0.42,
+    halfDepth: 0.46,
     minY: 0,
-    maxY: 0.45,
+    maxY: 0.42,
     severity: 'stumble',
     action: 'jump',
     speed: 0,
@@ -1103,6 +1208,8 @@ export function createSprinklerObstacle(
     sprinklerWarningRing: warningRing,
     sprinklerRings,
     sprinklerMaxHalfWidth: maxHalfWidth,
+    sprinklerJets,
+    sprinklerSprayAccum: 0,
   };
 }
 

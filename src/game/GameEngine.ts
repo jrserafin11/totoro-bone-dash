@@ -1467,7 +1467,7 @@ export class GameEngine {
     if (this.currentBiome === 'park' && nextSeg.parkZone && nextSeg.parkZone !== prevParkZone) {
       const zoneLabel =
         nextSeg.parkZone === 'meadow'
-          ? '🌿 LUSH MEADOW!'
+          ? '🌿 GRASS LAWN!'
           : nextSeg.parkZone === 'fitness'
             ? '🏋️ FITNESS PARK!'
             : '🚶 PARK SIDEWALK!';
@@ -1519,7 +1519,7 @@ export class GameEngine {
       ? '⚡ AUTO-TURN!'
       : this.currentBiome === 'park' && nextSeg.parkZone
         ? nextSeg.parkZone === 'meadow'
-          ? '🌿 LUSH MEADOW!'
+          ? '🌿 GRASS LAWN!'
           : nextSeg.parkZone === 'fitness'
             ? '🏋️ FITNESS PARK!'
             : '🚶 PARK SIDEWALK!'
@@ -1574,10 +1574,10 @@ export class GameEngine {
         } else if (
           obs.kind === 'sprinkler' &&
           obs.sprinklerState === 'spraying' &&
-          this.totoroS >= obs.s - 0.4 &&
+          this.totoroS >= obs.s - 0.5 &&
           this.totoroS <= obs.s + 1.6 &&
           Math.abs(this.lateralX - obs.centerX) <= obs.halfWidth + 0.65 &&
-          this.posY > 0.45
+          this.posY >= obs.maxY
         ) {
           obs.cleared = true;
           this.score += 30 * this.getScoreMultiplier();

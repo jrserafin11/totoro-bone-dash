@@ -200,6 +200,8 @@ export interface ObstacleInstance {
   sprinklerWarningRing?: THREE.Object3D;
   sprinklerRings?: THREE.Mesh[];
   sprinklerMaxHalfWidth?: number;
+  sprinklerJets?: THREE.Object3D[];
+  sprinklerSprayAccum?: number;
   iceCreamVisual?: THREE.Group;
   iceCreamCone?: THREE.Object3D;
   iceCreamWheels?: THREE.Object3D[];
