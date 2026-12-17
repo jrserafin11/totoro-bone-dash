@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import {
+  CHICKEN_SPAWN_CHANCE_BALL,
+  CHICKEN_SPAWN_CHANCE_ONCOMING,
+  CHICKEN_SPAWN_CHANCE_ROW,
   dirForward,
   dirRight,
   dirYaw,
@@ -2768,7 +2771,7 @@ export class TrackManager {
             this.spawnRcCarWithKid(segment, farS, lane, hazardSpeed, minMeetS);
             const safeLane = lane === 0 ? 1 : 0;
             const treatS = Math.max(11, Math.min(farS - 6, expectedMeetS - 3));
-            if (Math.random() < 0.35) {
+            if (Math.random() < CHICKEN_SPAWN_CHANCE_ONCOMING) {
               this.addCollectible(
                 segment,
                 'chicken',
@@ -2785,9 +2788,29 @@ export class TrackManager {
             ballObs.oncomingMinMeetS = minMeetS;
             this.addObstacle(segment, ballObs);
             const safeLane = lane === 0 ? 1 : 0;
-            const kind: CollectibleKind = Math.random() < 0.3 ? 'salmon' : 'chicken';
             const treatS = Math.max(11, Math.min(farS - 6, expectedMeetS - 1.5));
-            this.addCollectible(segment, kind, safeLane, LANE_OFFSETS[safeLane + 1], treatS, 0.72);
+            const treatRoll = Math.random();
+            if (treatRoll < 0.3) {
+              this.addCollectible(
+                segment,
+                'salmon',
+                safeLane,
+                LANE_OFFSETS[safeLane + 1],
+                treatS,
+                0.72
+              );
+            } else if (treatRoll < 0.3 + CHICKEN_SPAWN_CHANCE_BALL) {
+              this.addCollectible(
+                segment,
+                'chicken',
+                safeLane,
+                LANE_OFFSETS[safeLane + 1],
+                treatS,
+                0.72
+              );
+            } else {
+              this.spawnBoneLine(segment, safeLane, Math.max(8, treatS - 2.6), 3, 2.5, 0.55);
+            }
           }
         }
       }
@@ -2864,7 +2887,7 @@ export class TrackManager {
         this.addObstacle(segment, obs);
       }
 
-      if (Math.random() < 0.25) {
+      if (Math.random() < CHICKEN_SPAWN_CHANCE_ROW) {
         this.addCollectible(segment, 'chicken', openLane, LANE_OFFSETS[openLane + 1], s, 0.72);
       } else {
         this.spawnBoneLine(segment, openLane, s - 2.6, 3, 2.6, 0.55);
@@ -2999,7 +3022,7 @@ export class TrackManager {
         placed++;
       }
 
-      if (Math.random() < 0.25) {
+      if (Math.random() < CHICKEN_SPAWN_CHANCE_ROW) {
         this.addCollectible(segment, 'chicken', openLane, LANE_OFFSETS[openLane + 1], s, 0.72);
       } else {
         this.spawnBoneLine(segment, openLane, s - 2.6, 3, 2.6, 0.55);

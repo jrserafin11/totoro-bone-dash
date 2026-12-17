@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import type {
   AccessoryDef,
   BiomeId,
+  CollectibleKind,
   DirIndex,
   ObstacleKind,
   OncomingObstacleKind,
   PaceMode,
   PowerUpDef,
+  PowerUpId,
   StageDef,
   StampSlotDef,
 } from './types';
@@ -22,9 +24,20 @@ export const SLIDE_DURATION = 0.68;
 
 export const STUMBLE_DANGER_DURATION = 6.5;
 export const DANGER_DECAY_DURATION = 8.0;
-export const MAGNET_DURATION = 6.0;
+
+// Floor Chicken Mini-Magnet tuning
+export const CHICKEN_MAGNET_DURATION = 3.5;
+export const CHICKEN_MAGNET_PULL_DIST_SQ = 85;
+export const CHICKEN_SPAWN_CHANCE_ONCOMING = 0.22;
+export const CHICKEN_SPAWN_CHANCE_BALL = 0.3;
+export const CHICKEN_SPAWN_CHANCE_ROW = 0.14;
+
+// Bone-Charged Superpowers tuning
+export const SUPER_MAGNET_DURATION = 7.5;
+export const SUPER_MAGNET_PULL_DIST_SQ = 180;
+export const SUPER_MAGNET_SCORE_MULT = 2;
+export const SUPER_MAGNET_BANK_MULT = 2;
 export const ZOOMIES_DURATION = 6.0;
-export const POWER_CHARGE_BONES = 12;
 export const SALMON_MULT_DURATION = 7.0;
 
 export const POWER_UPS: PowerUpDef[] = [
@@ -33,8 +46,9 @@ export const POWER_UPS: PowerUpDef[] = [
     name: 'Super Magnet',
     shortName: 'Magnet',
     icon: '🧲',
-    desc: 'Pulls all nearby treats straight to Totoro',
-    duration: 7.5,
+    desc: 'Wide vacuum + 2× treat score & banked bones!',
+    chargeBones: 12,
+    duration: SUPER_MAGNET_DURATION,
     accentColor: '#ff8a3d',
   },
   {
@@ -42,7 +56,8 @@ export const POWER_UPS: PowerUpDef[] = [
     name: 'Invincible Zoomies',
     shortName: 'Zoomies',
     icon: '⚡',
-    desc: 'Turbo speed + smash right through obstacles!',
+    desc: 'Turbo speed + smash obstacles & auto-turn!',
+    chargeBones: 24,
     duration: ZOOMIES_DURATION,
     accentColor: '#38bdf8',
   },
@@ -449,3 +464,65 @@ export function testSweptRelativeS(
   const overlapsS = crossedInterval || minAbsS <= hitRadiusS;
   return { overlapsS, crossedInterval, tClosest, minAbsS };
 }
+
+export function getPowerUpDef(id: PowerUpId): PowerUpDef {
+  return POWER_UPS.find((p) => p.id === id) ?? POWER_UPS[0];
+}
+
+export interface PowerChargeDisplay {
+  current: number;
+  max: number;
+  ready: boolean;
+  pct: number;
+}
+
+export function getPowerChargeDisplay(charge: number, powerId: PowerUpId): PowerChargeDisplay {
+  const max = Math.max(1, getPowerUpDef(powerId).chargeBones);
+  const current = Math.max(0, Math.min(max, Math.floor(charge)));
+  const ready = charge >= max;
+  return {
+    current,
+    max,
+    ready,
+    pct: clamp((current / max) * 100, 0, 100),
+  };
+}
+
+export function accumulatePowerCharge(
+  currentCharge: number,
+  amount: number,
+  powerId: PowerUpId,
+  anySuperpowerActive: boolean
+): { nextCharge: number; becameReady: boolean; max: number } {
+  const max = Math.max(1, getPowerUpDef(powerId).chargeBones);
+  if (anySuperpowerActive || amount <= 0 || currentCharge >= max) {
+    return { nextCharge: currentCharge, becameReady: false, max };
+  }
+  const nextCharge = Math.min(max, currentCharge + amount);
+  return {
+    nextCharge,
+    becameReady: currentCharge < max && nextCharge >= max,
+    max,
+  };
+}
+
+export interface TreatRewardResult {
+  scoreGain: number;
+  bankBoneGain: number;
+}
+
+export function computeTreatRewards(
+  kind: CollectibleKind,
+  scoreMultiplier: number,
+  bankMultiplier: number,
+  superMagnetActive: boolean
+): TreatRewardResult {
+  const baseScore = kind === 'bone' ? 10 : kind === 'chicken' ? 50 : 100;
+  const superScoreMult = superMagnetActive ? SUPER_MAGNET_SCORE_MULT : 1;
+  const superBankMult = superMagnetActive ? SUPER_MAGNET_BANK_MULT : 1;
+  return {
+    scoreGain: baseScore * scoreMultiplier * superScoreMult,
+    bankBoneGain: kind === 'bone' ? bankMultiplier * superBankMult : 0,
+  };
+}
+

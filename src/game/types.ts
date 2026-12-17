@@ -62,6 +62,7 @@ export interface PowerUpDef {
   shortName: string;
   icon: string;
   desc: string;
+  chargeBones: number;
   duration: number;
   accentColor: string;
 }
@@ -294,6 +295,8 @@ export interface HudSnapshot {
   dangerMax: number;
   magnetTimer: number;
   magnetMax: number;
+  superMagnetTimer: number;
+  superMagnetMax: number;
   multiplierTimer: number;
   multiplierMax: number;
   selectedPower: PowerUpId;

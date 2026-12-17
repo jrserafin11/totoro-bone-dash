@@ -7,6 +7,8 @@ import {
   STAGES,
   STAMP_CARD_SLOTS,
   clamp,
+  getPowerChargeDisplay,
+  getPowerUpDef,
 } from '../game/config';
 import { formatMissionReward } from '../game/Progression';
 import type {
@@ -114,6 +116,7 @@ export class HUD {
   private readonly zoomiesBar: HTMLDivElement;
   private readonly zoomiesText: HTMLSpanElement;
   private readonly magnetPill: HTMLDivElement;
+  private readonly magnetLabelPrefix: HTMLSpanElement;
   private readonly magnetBar: HTMLDivElement;
   private readonly magnetText: HTMLSpanElement;
   private readonly salmonPill: HTMLDivElement;
@@ -439,7 +442,7 @@ export class HUD {
     this.powerModal.setAttribute('data-ui-control', 'true');
     this.powerModal.innerHTML = `
       <div class="comic-modal picker-card">
-        <div class="that-all-tag">BONE-CHARGED (12 🦴)</div>
+        <div class="that-all-tag">BONE-CHARGED SUPERPOWERS</div>
         <h2 class="modal-title">PICK SUPERPOWER</h2>
         <div class="picker-list" id="power-picker-list"></div>
         <button type="button" class="comic-btn primary" id="btn-power-done">DONE</button>
@@ -456,7 +459,7 @@ export class HUD {
         <div class="po-body">
           <div class="po-head">
             <span class="po-name">${def.name}</span>
-            <span class="po-pill">${def.duration.toFixed(1)}s • Key [${idx + 1}]</span>
+            <span class="po-pill">🦴 ${def.chargeBones} • ${def.duration.toFixed(1)}s • [${idx + 1}]</span>
           </div>
           <div class="po-desc">${def.desc}</div>
         </div>
@@ -581,9 +584,10 @@ export class HUD {
     this.magnetPill = document.createElement('div');
     this.magnetPill.className = 'perk-pill magnet-pill hidden';
     this.magnetPill.innerHTML = `
-      <span class="perk-label">🧲 MAGNET <b class="perk-sec">0.0s</b></span>
+      <span class="perk-label"><span class="perk-title">🧲 MAGNET</span> <b class="perk-sec">0.0s</b></span>
       <div class="perk-track"><div class="perk-fill"></div></div>
     `;
+    this.magnetLabelPrefix = this.magnetPill.querySelector('.perk-title')!;
     this.magnetBar = this.magnetPill.querySelector('.perk-fill')!;
     this.magnetText = this.magnetPill.querySelector('.perk-sec')!;
 
@@ -629,13 +633,14 @@ export class HUD {
       mini.type = 'button';
       mini.className = 'power-mini-btn';
       mini.dataset.power = def.id;
-      mini.title = `${def.name}: ${def.desc}`;
+      mini.title = `${def.name} (${def.chargeBones} bones): ${def.desc}`;
       mini.textContent = def.icon;
       mini.addEventListener('click', () => this.callbacks.onSelectPower(def.id));
       this.powerMiniButtons.set(def.id, mini);
       miniRow.appendChild(mini);
     }
 
+    const defaultPower = getPowerUpDef('magnet');
     this.powerActivateBtn = document.createElement('button');
     this.powerActivateBtn.type = 'button';
     this.powerActivateBtn.id = 'btn-power-activate';
@@ -643,10 +648,10 @@ export class HUD {
     this.powerActivateBtn.innerHTML = `
       <div class="power-activate-fill"></div>
       <div class="power-activate-content">
-        <span class="power-act-icon">🧲</span>
-        <span class="power-act-label">Magnet</span>
+        <span class="power-act-icon">${defaultPower.icon}</span>
+        <span class="power-act-label">${defaultPower.shortName}</span>
         <span class="power-act-state">
-          <span class="power-act-text">🦴 0/12</span><span class="power-key-hint hidden"> / [F]</span>
+          <span class="power-act-text">🦴 0/${defaultPower.chargeBones}</span><span class="power-key-hint hidden"> / [F]</span>
         </span>
       </div>
     `;
@@ -714,7 +719,7 @@ export class HUD {
           </div>
           <div class="treat-counters">
             <span class="treat-chip bone-chip" title="Bones (+10)">🦴 <b id="pause-bones">0</b></span>
-            <span class="treat-chip chicken-chip" title="Chickens (+50 + Magnet)">🍗 <b id="pause-chickens">0</b></span>
+            <span class="treat-chip chicken-chip" title="Chickens (+50 + Mini-Magnet)">🍗 <b id="pause-chickens">0</b></span>
             <span class="treat-chip salmon-chip" title="Salmon (+100 + Mult)">🐟 <b id="pause-salmon">0</b></span>
           </div>
           <div class="zone-progress-wrap">
@@ -981,10 +986,14 @@ export class HUD {
         this.zoomiesPill.classList.add('hidden');
       }
 
-      if (snapshot.magnetTimer > 0) {
+      const isSuperMagnetActive = snapshot.superMagnetTimer > 0;
+      if (isSuperMagnetActive || snapshot.magnetTimer > 0) {
         this.magnetPill.classList.remove('hidden');
-        this.magnetText.textContent = `${snapshot.magnetTimer.toFixed(1)}s`;
-        this.magnetBar.style.width = `${clamp((snapshot.magnetTimer / snapshot.magnetMax) * 100, 0, 100)}%`;
+        this.magnetLabelPrefix.textContent = isSuperMagnetActive ? '🧲 SUPER 2×' : '🍗 MINI-MAG';
+        const showTimer = isSuperMagnetActive ? snapshot.superMagnetTimer : snapshot.magnetTimer;
+        const showMax = isSuperMagnetActive ? snapshot.superMagnetMax : snapshot.magnetMax;
+        this.magnetText.textContent = `${showTimer.toFixed(1)}s`;
+        this.magnetBar.style.width = `${clamp((showTimer / Math.max(0.01, showMax)) * 100, 0, 100)}%`;
       } else {
         this.magnetPill.classList.add('hidden');
       }
@@ -999,29 +1008,39 @@ export class HUD {
       }
 
       this.powerDock.classList.toggle('hidden', snapshot.state !== 'PLAYING');
-      const activeDef = POWER_UPS.find((p) => p.id === snapshot.selectedPower) ?? POWER_UPS[0];
+      const activeDef = getPowerUpDef(snapshot.selectedPower);
       for (const [pId, btn] of this.powerMiniButtons) {
         btn.classList.toggle('active', pId === snapshot.selectedPower);
       }
       const isZoomActive = snapshot.zoomiesTimer > 0;
-      const isPowerReady = !isZoomActive && snapshot.powerCharge >= snapshot.powerChargeMax;
+      const isAnySuperActive = isZoomActive || isSuperMagnetActive;
+      const chargeState = getPowerChargeDisplay(snapshot.powerCharge, snapshot.selectedPower);
+      const isPowerReady = !isAnySuperActive && chargeState.ready;
       const powerPct = isZoomActive
         ? clamp((snapshot.zoomiesTimer / Math.max(0.01, snapshot.zoomiesMax)) * 100, 0, 100)
-        : clamp((snapshot.powerCharge / Math.max(1, snapshot.powerChargeMax)) * 100, 0, 100);
+        : isSuperMagnetActive
+          ? clamp(
+              (snapshot.superMagnetTimer / Math.max(0.01, snapshot.superMagnetMax)) * 100,
+              0,
+              100
+            )
+          : chargeState.pct;
 
-      this.powerActivateBtn.title = `${activeDef.name} — ${activeDef.desc}`;
+      this.powerActivateBtn.title = `${activeDef.name} (${activeDef.chargeBones} bones) — ${activeDef.desc}`;
       this.powerActivateIcon.textContent = activeDef.icon;
       this.powerActivateLabel.textContent = activeDef.shortName;
       this.powerActivateFill.style.width = `${powerPct}%`;
       this.powerActivateBtn.classList.toggle('is-ready', isPowerReady);
-      this.powerActivateBtn.classList.toggle('is-active', isZoomActive);
+      this.powerActivateBtn.classList.toggle('is-active', isAnySuperActive);
       this.powerActivateBtn.classList.toggle('is-zoomies', snapshot.selectedPower === 'zoomies');
       this.powerActivateBtn.disabled = !isPowerReady;
       this.powerActivateText.textContent = isZoomActive
         ? `⚡ ${snapshot.zoomiesTimer.toFixed(1)}s`
-        : isPowerReady
-          ? 'READY! TAP'
-          : `🦴 ${snapshot.powerCharge}/${snapshot.powerChargeMax}`;
+        : isSuperMagnetActive
+          ? `🧲 2× ${snapshot.superMagnetTimer.toFixed(1)}s`
+          : isPowerReady
+            ? `${chargeState.current}/${chargeState.max} TAP!`
+            : `🦴 ${chargeState.current}/${chargeState.max}`;
       this.powerKeyHint.classList.toggle('hidden', !isPowerReady);
 
       const jp = snapshot.junctionPrompt;

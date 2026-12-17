@@ -10,23 +10,25 @@ import { ParticleSystem } from '../vfx/ParticleSystem';
 import { TrackManager } from '../world/TrackManager';
 import {
   ACCESSORIES,
+  accumulatePowerCharge,
   BIOME_LABELS,
   CAMERA_FAR,
+  CHICKEN_MAGNET_DURATION,
+  CHICKEN_MAGNET_PULL_DIST_SQ,
   clamp,
+  computeTreatRewards,
   DANGER_DECAY_DURATION,
   dirForward,
   dirRight,
   FAST_DROP_VELOCITY,
+  getPowerUpDef,
   GRAVITY,
   JUMP_BUFFER_WINDOW,
   JUMP_VELOCITY,
   LANE_SWITCH_SPEED,
   LANE_WIDTH,
   lerp,
-  MAGNET_DURATION,
   PACE_PRESETS,
-  POWER_CHARGE_BONES,
-  POWER_UPS,
   READY_BONE_S,
   SALMON_MULT_DURATION,
   SCENE_FOG_FAR,
@@ -35,6 +37,8 @@ import {
   SLIDE_DURATION,
   STAGES,
   STORAGE_KEYS,
+  SUPER_MAGNET_DURATION,
+  SUPER_MAGNET_PULL_DIST_SQ,
   testSweptRelativeS,
   TRACK_WIDTH,
   ZONE_LENGTH,
@@ -244,6 +248,7 @@ export class GameEngine {
   private tripShockTimer = 0;
   private excitedTimer = 0;
   private magnetTimer = 0;
+  private superMagnetTimer = 0;
   private multiplierTimer = 0;
   private selectedPower: PowerUpId;
   private powerCharge = 0;
@@ -635,21 +640,48 @@ export class GameEngine {
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
+  private isAnySuperpowerActive(): boolean {
+    return this.zoomiesTimer > 0 || this.superMagnetTimer > 0;
+  }
+
   private selectPower(power: PowerUpId): void {
+    const wasReady =
+      !this.isAnySuperpowerActive() &&
+      this.powerCharge >= getPowerUpDef(this.selectedPower).chargeBones;
     this.selectedPower = power;
     localStorage.setItem(STORAGE_KEYS.powerUp, power);
     this.sound.unlock();
     this.sound.playLaneSwitch();
+
+    const newDef = getPowerUpDef(power);
+    if (
+      this.state === 'PLAYING' &&
+      !this.isAnySuperpowerActive() &&
+      !wasReady &&
+      this.powerCharge >= newDef.chargeBones
+    ) {
+      this.sound.playPowerReady();
+      this.hud.spawnPopup(
+        `${newDef.icon} ${newDef.shortName.toUpperCase()} READY!`,
+        newDef.accentColor,
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
+        1.18
+      );
+    }
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
   private chargePower(amount: number): void {
-    if (this.zoomiesTimer > 0) return;
-    const prev = this.powerCharge;
-    this.powerCharge = Math.min(POWER_CHARGE_BONES, this.powerCharge + amount);
-    if (prev < POWER_CHARGE_BONES && this.powerCharge >= POWER_CHARGE_BONES) {
+    const result = accumulatePowerCharge(
+      this.powerCharge,
+      amount,
+      this.selectedPower,
+      this.isAnySuperpowerActive()
+    );
+    this.powerCharge = result.nextCharge;
+    if (result.becameReady) {
       this.sound.playPowerReady();
-      const def = POWER_UPS.find((p) => p.id === this.selectedPower) ?? POWER_UPS[0];
+      const def = getPowerUpDef(this.selectedPower);
       this.hud.spawnPopup(
         `${def.icon} POWER READY!`,
         def.accentColor,
@@ -660,23 +692,27 @@ export class GameEngine {
   }
 
   private activatePowerUp(): void {
-    if (this.state !== 'PLAYING' || this.powerCharge < POWER_CHARGE_BONES || this.zoomiesTimer > 0) {
+    const def = getPowerUpDef(this.selectedPower);
+    if (
+      this.state !== 'PLAYING' ||
+      this.isAnySuperpowerActive() ||
+      this.powerCharge < def.chargeBones
+    ) {
       return;
     }
     this.sound.unlock();
     this.powerCharge = 0;
-    const def = POWER_UPS.find((p) => p.id === this.selectedPower) ?? POWER_UPS[0];
     this.sound.playPowerActivate(this.selectedPower);
 
     if (this.selectedPower === 'magnet') {
-      this.magnetTimer = Math.max(this.magnetTimer, def.duration);
+      this.superMagnetTimer = def.duration;
       this.excitedTimer = Math.max(this.excitedTimer, 2.5);
       this.particles.spawnTreatBurst(this.totoroWorldPos, 0xff8a3d);
       this.hud.spawnPopup(
-        '🧲 SUPER MAGNET!',
+        '🧲 SUPER MAGNET 2×!',
         '#ff8a3d',
         this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.0, 0)),
-        1.2
+        1.22
       );
     } else {
       this.zoomiesTimer = def.duration;
@@ -826,6 +862,7 @@ export class GameEngine {
     this.tripShockTimer = 0;
     this.excitedTimer = 0;
     this.magnetTimer = 0;
+    this.superMagnetTimer = 0;
     this.multiplierTimer = 0;
     this.powerCharge = 0;
     this.zoomiesTimer = 0;
@@ -1219,6 +1256,7 @@ export class GameEngine {
     if (this.tripShockTimer > 0) this.tripShockTimer = Math.max(0, this.tripShockTimer - dt);
     if (this.excitedTimer > 0) this.excitedTimer = Math.max(0, this.excitedTimer - dt);
     if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - dt);
+    if (this.superMagnetTimer > 0) this.superMagnetTimer = Math.max(0, this.superMagnetTimer - dt);
     if (this.multiplierTimer > 0) this.multiplierTimer = Math.max(0, this.multiplierTimer - dt);
     if (this.cameraShake > 0) this.cameraShake = Math.max(0, this.cameraShake - dt * 2.4);
 
@@ -1325,6 +1363,7 @@ export class GameEngine {
           : this.excitedTimer > 0 ||
               this.multiplierTimer > 0 ||
               this.magnetTimer > 0 ||
+              this.superMagnetTimer > 0 ||
               this.zoomiesTimer > 0
             ? 'excited'
             : 'happy';
@@ -1336,7 +1375,7 @@ export class GameEngine {
       isSliding,
       this.lastLaneVelocity,
       mood,
-      this.magnetTimer > 0,
+      this.magnetTimer > 0 || this.superMagnetTimer > 0,
       this.multiplierTimer > 0,
       this.stampProfile.grandSweepUnlocked,
       this.zoomiesTimer > 0
@@ -1726,18 +1765,24 @@ export class GameEngine {
   private checkCollectibles(dt: number): void {
     const mult = this.getScoreMultiplier();
     const bankMult = this.getTreatBankMultiplier();
+    const superMagnetActive = this.superMagnetTimer > 0;
+    const pullDistSq = superMagnetActive
+      ? SUPER_MAGNET_PULL_DIST_SQ
+      : this.magnetTimer > 0
+        ? CHICKEN_MAGNET_PULL_DIST_SQ
+        : 0;
     let bankDirty = false;
 
     for (const col of this.activeSegment.collectibles) {
       if (col.collected) continue;
 
-      if (this.magnetTimer > 0) {
+      if (pullDistSq > 0) {
         const ds = col.s - this.totoroS;
         const dx = col.x - this.lateralX;
         const distSq = ds * ds + dx * dx;
-        if (distSq < 110) {
+        if (distSq < pullDistSq) {
           col.magnetized = true;
-          const pullRate = Math.min(1, dt * 14);
+          const pullRate = Math.min(1, dt * (superMagnetActive ? 16 : 14));
           col.s = lerp(col.s, this.totoroS, pullRate);
           col.x = lerp(col.x, this.lateralX, pullRate);
           col.y = lerp(col.y, this.posY + 0.55, pullRate);
@@ -1753,35 +1798,46 @@ export class GameEngine {
         col.collected = true;
         col.mesh.visible = false;
         const worldPos = this.segmentPointToWorld(this.activeSegment, col.s, col.x, col.y);
+        const rewards = computeTreatRewards(col.kind, mult, bankMult, superMagnetActive);
 
         if (col.kind === 'bone') {
           this.bones += 1;
-          this.bank.bones += bankMult;
+          this.bank.bones += rewards.bankBoneGain;
           bankDirty = true;
           this.boneStreak += 1;
-          this.score += 10 * mult;
+          this.score += rewards.scoreGain;
           this.excitedTimer = Math.max(this.excitedTimer, 1.1);
           this.sound.playCollectBone(this.boneStreak);
           this.particles.spawnTreatBurst(worldPos, 0xffd43b);
-          this.hud.spawnPopup(mult > 1 ? `+${10 * mult}!` : 'YUM!', '#ffd43b', worldPos);
+          const bonePopup = superMagnetActive
+            ? `+${rewards.scoreGain} • +${rewards.bankBoneGain}🦴`
+            : mult > 1
+              ? `+${rewards.scoreGain}!`
+              : 'YUM!';
+          this.hud.spawnPopup(bonePopup, superMagnetActive ? '#ff9f43' : '#ffd43b', worldPos);
           this.recordMissionProgress('grab_bones', 1);
           this.chargePower(1);
         } else if (col.kind === 'chicken') {
           this.chickens += 1;
           this.bank.chickens += 1;
           bankDirty = true;
-          this.score += 50 * mult;
-          this.magnetTimer = MAGNET_DURATION;
+          this.score += rewards.scoreGain;
+          this.magnetTimer = CHICKEN_MAGNET_DURATION;
           this.excitedTimer = Math.max(this.excitedTimer, 2.5);
           this.sound.playCollectChicken();
           this.particles.spawnTreatBurst(worldPos, 0xff8a3d);
-          this.hud.spawnPopup('MAGNET!', '#ff8a3d', worldPos, 1.1);
+          this.hud.spawnPopup(
+            superMagnetActive ? `MINI-MAG +${rewards.scoreGain}!` : 'MINI-MAG!',
+            '#ff8a3d',
+            worldPos,
+            1.1
+          );
           this.recordMissionProgress('grab_chickens', 1);
         } else {
           this.salmon += 1;
           this.bank.salmon += 1;
           bankDirty = true;
-          this.score += 100 * mult;
+          this.score += rewards.scoreGain;
           this.multiplierTimer = SALMON_MULT_DURATION;
           this.excitedTimer = Math.max(this.excitedTimer, 2.8);
           this.dangerLevel = 0;
@@ -1790,7 +1846,14 @@ export class GameEngine {
           this.sound.playCollectSalmon();
           this.particles.spawnTreatBurst(worldPos, 0xff6b5b);
           const activeMult = this.getScoreMultiplier();
-          this.hud.spawnPopup(`${activeMult}× SALMON!`, '#ff6b5b', worldPos, 1.18);
+          this.hud.spawnPopup(
+            superMagnetActive
+              ? `${activeMult}× SALMON +${rewards.scoreGain}!`
+              : `${activeMult}× SALMON!`,
+            '#ff6b5b',
+            worldPos,
+            1.18
+          );
           this.recordMissionProgress('grab_salmon', 1);
         }
 
@@ -1809,6 +1872,7 @@ export class GameEngine {
   private enterCapturedState(): void {
     this.state = 'CAPTURED';
     this.capturedTimer = 0;
+    this.superMagnetTimer = 0;
     this.zoomiesTimer = 0;
     this.zoomiesTurnGrace = false;
     this.zoomiesAutoBuffered = false;
@@ -2144,7 +2208,7 @@ export class GameEngine {
       muted: this.sound.isMuted(),
       selectedPower: this.selectedPower,
       powerCharge: this.powerCharge,
-      powerChargeMax: POWER_CHARGE_BONES,
+      powerChargeMax: getPowerUpDef(this.selectedPower).chargeBones,
       zoomiesTimer: this.zoomiesTimer,
       zoomiesMax: ZOOMIES_DURATION,
       score: this.score,
@@ -2157,7 +2221,9 @@ export class GameEngine {
       dangerTimer: this.dangerTimer,
       dangerMax: DANGER_DECAY_DURATION,
       magnetTimer: this.magnetTimer,
-      magnetMax: MAGNET_DURATION,
+      magnetMax: CHICKEN_MAGNET_DURATION,
+      superMagnetTimer: this.superMagnetTimer,
+      superMagnetMax: SUPER_MAGNET_DURATION,
       multiplierTimer: this.multiplierTimer,
       multiplierMax: SALMON_MULT_DURATION,
       junctionPrompt: {
