@@ -314,6 +314,20 @@ body {
 .rail-icon {
   font-size: 25px;
   line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.power-svg-icon {
+  display: block;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.power-svg-rail {
+  width: 34px;
+  height: 34px;
 }
 
 .rail-badge {
@@ -565,6 +579,17 @@ body {
   font-size: 28px;
   line-height: 1;
   flex-shrink: 0;
+}
+
+.po-icon-svg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.power-svg-modal {
+  width: 44px;
+  height: 44px;
 }
 
 .po-body {
@@ -1071,11 +1096,24 @@ body {
 
 .perk-label {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 6px;
   font-size: 11px;
   font-weight: 900;
   margin-bottom: 4px;
   font-variant-numeric: tabular-nums;
+}
+
+.perk-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.power-svg-pill {
+  width: 18px;
+  height: 18px;
 }
 
 .perk-track {
@@ -1126,6 +1164,7 @@ body {
 .power-mini-btn {
   width: 34px;
   height: 28px;
+  padding: 0;
   border: 2.5px solid var(--ink);
   border-radius: 10px;
   background: rgba(255, 249, 232, 0.94);
@@ -1136,6 +1175,11 @@ body {
   cursor: pointer;
   box-shadow: 0 2px 0 var(--ink);
   transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.power-svg-mini {
+  width: 20px;
+  height: 20px;
 }
 
 .power-mini-btn.active {
@@ -1190,6 +1234,15 @@ body {
 .power-act-icon {
   font-size: 20px;
   line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.power-svg-dock {
+  width: 28px;
+  height: 28px;
 }
 
 .power-act-label {
@@ -1913,6 +1966,16 @@ body {
     font-size: 21px;
   }
 
+  .power-svg-rail {
+    width: 28px;
+    height: 28px;
+  }
+
+  .power-svg-modal {
+    width: 40px;
+    height: 40px;
+  }
+
   .rail-badge {
     top: -6px;
     right: -5px;
@@ -2005,6 +2068,11 @@ body {
     border-width: 2.5px;
   }
 
+  .power-svg-pill {
+    width: 16px;
+    height: 16px;
+  }
+
   .power-dock {
     bottom: max(10px, env(safe-area-inset-bottom));
     gap: 5px;
@@ -2023,6 +2091,11 @@ body {
     border-radius: 8px;
   }
 
+  .power-svg-mini {
+    width: 15px;
+    height: 15px;
+  }
+
   .power-activate-btn {
     min-width: 164px;
     height: 44px;
@@ -2038,6 +2111,11 @@ body {
 
   .power-act-icon {
     font-size: 16px;
+  }
+
+  .power-svg-dock {
+    width: 22px;
+    height: 22px;
   }
 
   .power-act-label {
