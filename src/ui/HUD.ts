@@ -24,7 +24,7 @@ import type {
   StageDef,
   StageId,
 } from '../game/types';
-import { getPowerIconSvg } from './PowerIcons';
+import { renderPowerIcon } from './PowerIcons';
 
 export interface HudCallbacks {
   onSelectPace: (pace: PaceMode) => void;
@@ -317,7 +317,7 @@ export class HUD {
     this.powerRailBtn.setAttribute('data-ui-control', 'true');
     this.powerRailBtn.innerHTML = `
       <div class="rail-tile rail-power">
-        <span class="rail-icon" id="rail-power-icon">${getPowerIconSvg('magnet', 'power-svg-rail')}</span>
+        <span class="rail-icon" id="rail-power-icon">${renderPowerIcon('magnet', 'power-badge-rail')}</span>
       </div>
       <span class="rail-label">Power</span>
     `;
@@ -586,7 +586,7 @@ export class HUD {
     this.magnetPill = document.createElement('div');
     this.magnetPill.className = 'perk-pill magnet-pill hidden';
     this.magnetPill.innerHTML = `
-      <span class="perk-label"><span class="perk-title">${getPowerIconSvg('magnet', 'power-svg-pill')}<span>SUPER MAG</span></span> <b class="perk-sec">0.0s</b></span>
+      <span class="perk-label"><span class="perk-title">${renderPowerIcon('magnet', 'power-badge-pill')}<span>SUPER MAG</span></span> <b class="perk-sec">0.0s</b></span>
       <div class="perk-track"><div class="perk-fill"></div></div>
     `;
     this.magnetLabelPrefix = this.magnetPill.querySelector('.perk-title')!;
@@ -606,7 +606,7 @@ export class HUD {
     this.zoomiesPill = document.createElement('div');
     this.zoomiesPill.className = 'perk-pill zoomies-pill hidden';
     this.zoomiesPill.innerHTML = `
-      <span class="perk-label"><span class="perk-title">${getPowerIconSvg('zoomies', 'power-svg-pill')}<span>ZOOMIES!</span></span> <b class="perk-sec">0.0s</b></span>
+      <span class="perk-label"><span class="perk-title">${renderPowerIcon('zoomies', 'power-badge-pill')}<span>ZOOMIES!</span></span> <b class="perk-sec">0.0s</b></span>
       <div class="perk-track"><div class="perk-fill"></div></div>
     `;
     this.zoomiesBar = this.zoomiesPill.querySelector('.perk-fill')!;
@@ -634,7 +634,7 @@ export class HUD {
     this.powerSwapBtn.className = 'power-swap-btn hidden';
     this.powerSwapBtn.setAttribute('aria-label', 'Swap Superpower');
     this.powerSwapBtn.innerHTML = `
-      <span class="power-swap-icon">${getPowerIconSvg('zoomies', 'power-svg-swap')}</span>
+      <span class="power-swap-icon">${renderPowerIcon('zoomies', 'power-badge-swap')}</span>
       <span class="power-swap-badge" aria-hidden="true">⇄</span>
     `;
     this.powerSwapIcon = this.powerSwapBtn.querySelector('.power-swap-icon')!;
@@ -648,7 +648,7 @@ export class HUD {
     this.powerActivateBtn.innerHTML = `
       <div class="power-activate-fill"></div>
       <div class="power-activate-content">
-        <span class="power-act-icon">${getPowerIconSvg(defaultPower.id, 'power-svg-dock')}</span>
+        <span class="power-act-icon">${renderPowerIcon(defaultPower.id, 'power-badge-dock')}</span>
         <span class="power-act-label">${defaultPower.shortName}</span>
         <span class="power-act-state">
           <span class="power-act-text">🦴 0/${defaultPower.chargeBones}</span><span class="power-key-hint hidden"> / [F]</span>
@@ -885,7 +885,7 @@ export class HUD {
       const slot1Power = snapshot.powerProfile.equippedLoadout[0];
       if (this.renderedRailPowerId !== slot1Power) {
         this.renderedRailPowerId = slot1Power;
-        this.powerRailIcon.innerHTML = getPowerIconSvg(slot1Power, 'power-svg-rail');
+        this.powerRailIcon.innerHTML = renderPowerIcon(slot1Power, 'power-badge-rail');
       }
       this.powerRailBtn.classList.toggle('is-zoomies', slot1Power === 'zoomies');
 
@@ -998,7 +998,7 @@ export class HUD {
         if (this.renderedMagnetPillMode !== nextMode) {
           this.renderedMagnetPillMode = nextMode;
           this.magnetLabelPrefix.innerHTML = isSuperMagnetActive
-            ? `${getPowerIconSvg('magnet', 'power-svg-pill')}<span>SUPER MAG</span>`
+            ? `${renderPowerIcon('magnet', 'power-badge-pill')}<span>SUPER MAG</span>`
             : '<span>🍗 MINI-MAG</span>';
         }
         const showTimer = isSuperMagnetActive ? snapshot.superMagnetTimer : snapshot.magnetTimer;
@@ -1028,7 +1028,7 @@ export class HUD {
       if (slot2Unlocked) {
         if (this.renderedSwapPowerId !== standbySlotPower) {
           this.renderedSwapPowerId = standbySlotPower;
-          this.powerSwapIcon.innerHTML = getPowerIconSvg(standbySlotPower, 'power-svg-swap');
+          this.powerSwapIcon.innerHTML = renderPowerIcon(standbySlotPower, 'power-badge-swap');
         }
         const standbyDef = getPowerUpDef(standbySlotPower);
         this.powerSwapBtn.classList.toggle('is-zoomies', standbySlotPower === 'zoomies');
@@ -1054,7 +1054,7 @@ export class HUD {
       this.powerActivateBtn.title = `${activeDef.name} (${activeDef.chargeBones} bones) — ${activeDef.desc}`;
       if (this.renderedDockPowerId !== activeSlotPower) {
         this.renderedDockPowerId = activeSlotPower;
-        this.powerActivateIcon.innerHTML = getPowerIconSvg(activeSlotPower, 'power-svg-dock');
+        this.powerActivateIcon.innerHTML = renderPowerIcon(activeSlotPower, 'power-badge-dock');
       }
       this.powerActivateLabel.textContent = activeDef.shortName;
       this.powerActivateFill.style.width = `${powerPct}%`;
@@ -1499,7 +1499,7 @@ export class HUD {
         <span class="slot-chip-tag">SLOT 1</span>
       </div>
       <div class="slot-chip-main">
-        <span class="slot-chip-icon">${getPowerIconSvg(slot1Def.id, 'power-svg-slot')}</span>
+        <span class="slot-chip-icon">${renderPowerIcon(slot1Def.id, 'power-badge-slot')}</span>
         <span class="slot-chip-name">${slot1Def.shortName}</span>
       </div>
     `;
@@ -1520,7 +1520,7 @@ export class HUD {
           <span class="slot-chip-tag">SLOT 2</span>
         </div>
         <div class="slot-chip-main">
-          <span class="slot-chip-icon">${getPowerIconSvg(slot2Def.id, 'power-svg-slot')}</span>
+          <span class="slot-chip-icon">${renderPowerIcon(slot2Def.id, 'power-badge-slot')}</span>
           <span class="slot-chip-name">${slot2Def.shortName}</span>
         </div>
       `;
@@ -1586,7 +1586,7 @@ export class HUD {
         btn.className = `picker-option power-card${isEquippedEditingSlot ? ' is-active' : ''}${isEquippedOtherSlot ? ' is-equipped-other' : ''}`;
         btn.dataset.power = def.id;
         btn.innerHTML = `
-          <span class="po-icon po-icon-svg">${getPowerIconSvg(def.id, 'power-svg-modal')}</span>
+          <span class="po-icon po-icon-badge">${renderPowerIcon(def.id, 'power-badge-modal')}</span>
           <div class="po-body">
             <div class="po-head">
               <div class="power-name-group">
@@ -1609,7 +1609,7 @@ export class HUD {
         card.className = 'picker-option power-card is-locked';
         card.dataset.power = def.id;
         card.innerHTML = `
-          <span class="po-icon po-icon-svg">${getPowerIconSvg(def.id, 'power-svg-modal')}</span>
+          <span class="po-icon po-icon-badge">${renderPowerIcon(def.id, 'power-badge-modal')}</span>
           <div class="po-body">
             <div class="po-head">
               <div class="power-name-group">
