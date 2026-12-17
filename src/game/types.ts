@@ -83,6 +83,8 @@ export type ObstacleKind =
   | 'sprinkler'
   | 'icecream_rush';
 
+export type OncomingObstacleKind = 'rccar' | 'tennisball' | 'icecream_rush';
+
 export type CollectibleKind = 'bone' | 'chicken' | 'salmon';
 
 export type CaptureReason = 'net' | 'crash' | 'wall' | 'missed-turn' | 'anvil';
@@ -180,6 +182,9 @@ export interface ObstacleInstance {
   activated: boolean;
   hit: boolean;
   cleared?: boolean;
+  prevS?: number;
+  warned?: boolean;
+  oncomingMinMeetS?: number;
   laundryItems?: THREE.Object3D[];
   ballVisual?: THREE.Object3D;
   anvilState?: 'idle' | 'warning' | 'falling' | 'landed';

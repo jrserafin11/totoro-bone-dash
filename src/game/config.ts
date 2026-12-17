@@ -3,6 +3,8 @@ import type {
   AccessoryDef,
   BiomeId,
   DirIndex,
+  ObstacleKind,
+  OncomingObstacleKind,
   PaceMode,
   PowerUpDef,
   StageDef,
@@ -54,6 +56,34 @@ export const ZONE_LENGTH = 200;
 export const PLAYABLE_BIOMES: BiomeId[] = ['park', 'canyon'];
 
 export const INCOMING_HAZARD_MIN_SEG_LEN = 54;
+export const STRAIGHT_LOOKAHEAD_DEPTH = 3; // Keeps ~170-210m straight road ahead into horizon fog
+export const SCENE_FOG_NEAR = 82;
+export const SCENE_FOG_FAR = 172;
+export const CAMERA_FAR = 250;
+export const SKYDOME_RADIUS = 205;
+
+export const ONCOMING_ENGAGE_DIST = 115; // Start charging from far down the straightaway
+export const ONCOMING_WARN_DIST = 66; // Play audio telegraph & popup at readable range
+export const ONCOMING_LOOKAHEAD_MIN_MEET_S = 16; // Safe local-s meeting margin inside straight lookahead chunk
+export const ONCOMING_CLEARANCE_PAD = 14; // Static-obstacle-free half-corridor around expected meeting zone
+
+export const ONCOMING_BASE_SPEEDS: Record<OncomingObstacleKind, number> = {
+  rccar: 8.4,
+  tennisball: 9.2,
+  icecream_rush: 7.6,
+};
+
+export const ONCOMING_SPEED_CURVE = {
+  rampStartDist: 140,
+  rampEndDist: 1600,
+  maxMultiplier: 1.9,
+  paceScale: {
+    chill: 0.9,
+    classic: 1.0,
+    turbo: 1.12,
+  } as Record<PaceMode, number>,
+};
+
 export const STRAIGHT_CHUNK_MIN = 58;
 export const STRAIGHT_CHUNK_MAX = 72;
 export const PARK_SETPIECE_CHUNK_MIN = 64;
@@ -377,4 +407,45 @@ export function clamp(val: number, min: number, max: number): number {
 
 export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
+}
+
+export function isOncomingObstacleKind(kind: ObstacleKind): kind is OncomingObstacleKind {
+  return kind === 'rccar' || kind === 'tennisball' || kind === 'icecream_rush';
+}
+
+export function getOncomingHazardSpeed(
+  kind: OncomingObstacleKind,
+  runDistance: number,
+  pace: PaceMode
+): number {
+  const { rampStartDist, rampEndDist, maxMultiplier, paceScale } = ONCOMING_SPEED_CURVE;
+  const t = clamp((runDistance - rampStartDist) / Math.max(1, rampEndDist - rampStartDist), 0, 1);
+  const eased = t * (2 - t);
+  const distMult = 1 + (maxMultiplier - 1) * eased;
+  return ONCOMING_BASE_SPEEDS[kind] * distMult * paceScale[pace];
+}
+
+export interface SweptRelativeHit {
+  overlapsS: boolean;
+  crossedInterval: boolean;
+  tClosest: number;
+  minAbsS: number;
+}
+
+export function testSweptRelativeS(
+  prevTotoroS: number,
+  currTotoroS: number,
+  prevObsS: number,
+  currObsS: number,
+  hitRadiusS: number
+): SweptRelativeHit {
+  const d0 = prevTotoroS - prevObsS;
+  const d1 = currTotoroS - currObsS;
+  const delta = d1 - d0;
+  const tClosest = Math.abs(delta) > 1e-6 ? clamp(-d0 / delta, 0, 1) : 1;
+  const closestD = d0 + delta * tClosest;
+  const minAbsS = Math.abs(closestD);
+  const crossedInterval = d0 * d1 <= 0;
+  const overlapsS = crossedInterval || minAbsS <= hitRadiusS;
+  return { overlapsS, crossedInterval, tClosest, minAbsS };
 }

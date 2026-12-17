@@ -11,6 +11,7 @@ import { TrackManager } from '../world/TrackManager';
 import {
   ACCESSORIES,
   BIOME_LABELS,
+  CAMERA_FAR,
   clamp,
   DANGER_DECAY_DURATION,
   dirForward,
@@ -28,9 +29,13 @@ import {
   POWER_UPS,
   READY_BONE_S,
   SALMON_MULT_DURATION,
+  SCENE_FOG_FAR,
+  SCENE_FOG_NEAR,
+  SKYDOME_RADIUS,
   SLIDE_DURATION,
   STAGES,
   STORAGE_KEYS,
+  testSweptRelativeS,
   TRACK_WIDTH,
   ZONE_LENGTH,
   ZOOMIES_DURATION,
@@ -319,13 +324,13 @@ export class GameEngine {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x6ecbff);
-    this.scene.fog = new THREE.Fog(0x9ee2ff, 58, 145);
+    this.scene.fog = new THREE.Fog(0x9ee2ff, SCENE_FOG_NEAR, SCENE_FOG_FAR);
 
     this.camera = new THREE.PerspectiveCamera(
       58,
       window.innerWidth / Math.max(1, window.innerHeight),
       0.2,
-      220
+      CAMERA_FAR
     );
 
     // Painterly Chuck Jones sky dome surrounding the world
@@ -335,7 +340,7 @@ export class GameEngine {
       depthWrite: false,
       fog: false,
     });
-    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(165, 24, 16), skyMat);
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(SKYDOME_RADIUS, 24, 16), skyMat);
     this.scene.add(this.skyDome);
 
     // Crisp 3-point cartoon daylight lighting
@@ -1137,7 +1142,9 @@ export class GameEngine {
       this.elapsed,
       this.activeSegment,
       this.totoroS,
-      PACE_PRESETS[this.pace].startSpeed
+      PACE_PRESETS[this.pace].startSpeed,
+      PACE_PRESETS[this.pace].startSpeed,
+      false
     );
     this.updateLightsAround(this.totoroWorldPos);
 
@@ -1162,6 +1169,8 @@ export class GameEngine {
 
     const effectiveSpeed = isZoomiesActive ? this.speed * 1.32 : this.speed;
     const ds = effectiveSpeed * dt;
+    const prevLateralX = this.lateralX;
+    const prevPosY = this.posY;
     this.totoroS += ds;
     this.distance += ds;
 
@@ -1256,6 +1265,7 @@ export class GameEngine {
     }
 
     // Seamless straight-segment advance vs junction turn / Zoomies auto-turn / missed-turn check
+    let didTurn = false;
     if (this.activeSegment.junctionKind === 'straight') {
       while (
         this.activeSegment.junctionKind === 'straight' &&
@@ -1285,6 +1295,7 @@ export class GameEngine {
       }
 
       if (turnDecision.shouldCommit && turnDecision.nextBufferedTurn !== 0) {
+        didTurn = true;
         this.executeTurn(turnDecision.nextBufferedTurn);
       } else if (turnDecision.missedTurn) {
         this.captureReason = 'missed-turn';
@@ -1396,7 +1407,9 @@ export class GameEngine {
       this.elapsed,
       this.activeSegment,
       this.totoroS,
-      effectiveSpeed
+      effectiveSpeed,
+      this.speed,
+      true
     );
     for (const ev of hazardEvents) {
       if (ev.type === 'anvil_warn') {
@@ -1447,7 +1460,8 @@ export class GameEngine {
 
     this.particles.update(dt);
 
-    if (this.checkObstacleCollisions()) return;
+    const prevTotoroSInSeg = didTurn ? Math.max(0, this.totoroS - ds) : this.totoroS - ds;
+    if (this.checkObstacleCollisions(prevTotoroSInSeg, prevLateralX, prevPosY)) return;
     this.checkCollectibles(dt);
 
     this.updateLightsAround(this.totoroWorldPos);
@@ -1531,18 +1545,26 @@ export class GameEngine {
     );
   }
 
-  private checkObstacleCollisions(): boolean {
-    const tMinY = this.posY;
-    const tMaxY = this.posY + (this.slideTimer > 0 && this.posY <= 0.05 ? 0.48 : 1.00);
-
+  private checkObstacleCollisions(
+    prevTotoroS: number,
+    prevLateralX: number,
+    prevPosY: number
+  ): boolean {
     for (const obs of this.activeSegment.obstacles) {
       if (obs.hit) continue;
-      if (
-        (obs.kind === 'rccar' || obs.kind === 'tennisball' || obs.kind === 'icecream_rush') &&
-        !obs.activated
-      ) {
-        continue;
-      }
+
+      const prevObsS = obs.prevS ?? obs.s;
+      const swept = testSweptRelativeS(
+        prevTotoroS,
+        this.totoroS,
+        prevObsS,
+        obs.s,
+        obs.halfDepth + 0.48
+      );
+      const latAtHit = lerp(prevLateralX, this.lateralX, swept.tClosest);
+      const yAtHit = lerp(prevPosY, this.posY, swept.tClosest);
+      const tMinYAtHit = yAtHit;
+      const tMaxYAtHit = yAtHit + (this.slideTimer > 0 && yAtHit <= 0.05 ? 0.48 : 1.00);
 
       if (!obs.cleared) {
         if (
@@ -1554,23 +1576,25 @@ export class GameEngine {
         ) {
           obs.cleared = true;
           this.recordMissionProgress('jump_hydrants', 1);
-        } else if (
-          obs.kind === 'rccar' &&
-          obs.activated &&
-          this.totoroS >= obs.s - 0.5 &&
-          this.totoroS <= obs.s + 1.8 &&
-          Math.abs(this.lateralX - obs.centerX) <= obs.halfWidth + 0.85 &&
-          this.posY > 0.30
-        ) {
-          obs.cleared = true;
-          this.recordMissionProgress('jump_rccars', 1);
-          this.score += 25 * this.getScoreMultiplier();
-          this.hud.spawnPopup(
-            'NICE HOP!',
-            '#70e000',
-            this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.8, 0)),
-            1.05
-          );
+        } else if (obs.kind === 'rccar') {
+          const d0 = prevTotoroS - prevObsS;
+          const d1 = this.totoroS - obs.s;
+          if (
+            d1 >= -0.5 &&
+            d0 <= 1.8 &&
+            Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.85 &&
+            Math.max(yAtHit, this.posY) >= obs.maxY
+          ) {
+            obs.cleared = true;
+            this.recordMissionProgress('jump_rccars', 1);
+            this.score += 25 * this.getScoreMultiplier();
+            this.hud.spawnPopup(
+              'NICE HOP!',
+              '#70e000',
+              this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.8, 0)),
+              1.05
+            );
+          }
         } else if (
           obs.kind === 'sprinkler' &&
           obs.sprinklerState === 'spraying' &&
@@ -1607,9 +1631,9 @@ export class GameEngine {
         }
       }
 
-      if (Math.abs(this.totoroS - obs.s) > obs.halfDepth + 0.48) continue;
-      if (Math.abs(this.lateralX - obs.centerX) > obs.halfWidth + 0.36) continue;
-      if (tMaxY <= obs.minY || tMinY >= obs.maxY) continue;
+      if (!swept.overlapsS) continue;
+      if (Math.abs(latAtHit - obs.centerX) > obs.halfWidth + 0.36) continue;
+      if (tMaxYAtHit <= obs.minY || tMinYAtHit >= obs.maxY) continue;
 
       if (this.zoomiesTimer > 0) {
         obs.hit = true;
@@ -1630,12 +1654,12 @@ export class GameEngine {
       }
 
       if (obs.severity === 'hard') {
-        const isSwitchingLanes = Math.abs(this.lateralX - this.targetLane * LANE_WIDTH) > 0.25;
-        const isEdgeGraze = Math.abs(this.lateralX - obs.centerX) > obs.halfWidth - 0.14;
+        const isSwitchingLanes = Math.abs(latAtHit - this.targetLane * LANE_WIDTH) > 0.25;
+        const isEdgeGraze = Math.abs(latAtHit - obs.centerX) > obs.halfWidth - 0.14;
 
         if (obs.kind !== 'tennisball' && obs.kind !== 'anvil' && (isSwitchingLanes || isEdgeGraze)) {
           obs.hit = true;
-          const pushDir = this.lateralX >= obs.centerX ? 1 : -1;
+          const pushDir = latAtHit >= obs.centerX ? 1 : -1;
           this.targetLane = clamp(
             Math.round((obs.centerX + pushDir * LANE_WIDTH) / LANE_WIDTH),
             -1,

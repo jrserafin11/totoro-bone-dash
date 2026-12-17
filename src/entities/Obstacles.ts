@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LANE_WIDTH } from '../game/config';
+import { LANE_WIDTH, ONCOMING_BASE_SPEEDS } from '../game/config';
 import type { ObstacleInstance } from '../game/types';
 import {
   addCartoonOutline,
@@ -325,7 +325,12 @@ export function createAcmeCratesObstacle(s: number, lane: number, centerX: numbe
   };
 }
 
-export function createTennisBallObstacle(s: number, lane: number, centerX: number): ObstacleInstance {
+export function createTennisBallObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  speed: number = ONCOMING_BASE_SPEEDS.tennisball
+): ObstacleInstance {
   const group = new THREE.Group();
   const ballMat = getToonMaterial(0xffffff, { map: createTennisBallTexture() });
 
@@ -349,6 +354,7 @@ export function createTennisBallObstacle(s: number, lane: number, centerX: numbe
     kind: 'tennisball',
     mesh: group,
     s,
+    prevS: s,
     lane,
     centerX,
     halfWidth: 0.76,
@@ -357,8 +363,9 @@ export function createTennisBallObstacle(s: number, lane: number, centerX: numbe
     maxY: 1.65,
     severity: 'hard',
     action: 'dodge',
-    speed: 9.2,
+    speed,
     activated: false,
+    warned: false,
     hit: false,
     ballVisual: ball,
   };
@@ -755,7 +762,8 @@ export function createParkCartObstacle(
 export function createRcCarObstacle(
   s: number,
   lane: number,
-  centerX: number
+  centerX: number,
+  speed: number = ONCOMING_BASE_SPEEDS.rccar
 ): ObstacleInstance {
   const group = new THREE.Group();
 
@@ -896,6 +904,7 @@ export function createRcCarObstacle(
     kind: 'rccar',
     mesh: group,
     s,
+    prevS: s,
     lane,
     centerX,
     halfWidth: 0.56,
@@ -904,8 +913,9 @@ export function createRcCarObstacle(
     maxY: 0.82,
     severity: 'stumble',
     action: 'jump',
-    speed: 8.4,
+    speed,
     activated: false,
+    warned: false,
     hit: false,
     rcCarVisual,
     rcWheels,
@@ -1216,7 +1226,8 @@ export function createSprinklerObstacle(
 export function createIceCreamRushObstacle(
   s: number,
   lane: number,
-  centerX: number
+  centerX: number,
+  speed: number = ONCOMING_BASE_SPEEDS.icecream_rush
 ): ObstacleInstance {
   const group = new THREE.Group();
 
@@ -1357,6 +1368,7 @@ export function createIceCreamRushObstacle(
     kind: 'icecream_rush',
     mesh: group,
     s,
+    prevS: s,
     lane,
     centerX,
     halfWidth: 0.72,
@@ -1365,8 +1377,9 @@ export function createIceCreamRushObstacle(
     maxY: 2.25,
     severity: 'hard',
     action: 'dodge',
-    speed: 7.6,
+    speed,
     activated: false,
+    warned: false,
     hit: false,
     iceCreamVisual,
     iceCreamCone,
