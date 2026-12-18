@@ -29,8 +29,11 @@ import {
   clamp,
   collectForwardBlastTargets,
   computeBarkBlastReward,
+  computeEffectiveRunSpeed,
+  computeRunSpeed,
   computeScoreMultiplier,
   computeTreatRewards,
+  computeTurnWindows,
   DANGER_DECAY_DURATION,
   dirForward,
   dirRight,
@@ -265,7 +268,8 @@ export class GameEngine {
 
   private currentYaw = 0;
   private targetYaw = 0;
-  private speed = 12.0;
+  private speed = 15.0;
+  private runTime = 0;
 
   // Escalating danger, expressions, zone progression, missions & perks
   private dangerLevel: 0 | 1 | 2 = 0;
@@ -1095,6 +1099,7 @@ export class GameEngine {
     this.targetYaw = 0;
     this.camYaw = 0;
     this.speed = preset.startSpeed;
+    this.runTime = 0;
 
     this.dangerLevel = 0;
     this.dangerTimer = 0;
@@ -1189,22 +1194,26 @@ export class GameEngine {
     }
   }
 
+  private getEffectiveSpeed(): number {
+    return computeEffectiveRunSpeed(this.speed, this.zoomiesTimer > 0);
+  }
+
   private getTurnZoneApproach(): number {
-    const preset = PACE_PRESETS[this.pace];
-    if (!this.activeSegment?.isQuickTurn) return preset.turnZoneApproach;
-    return Math.min(
-      Math.max(preset.turnZoneApproach, this.speed * 0.45),
-      Math.max(4, this.activeSegment.length - 8)
-    );
+    return computeTurnWindows(
+      this.pace,
+      this.getEffectiveSpeed(),
+      this.activeSegment?.length ?? 80,
+      Boolean(this.activeSegment?.isQuickTurn)
+    ).turnZoneApproach;
   }
 
   private getEarlyBufferDist(): number {
-    const preset = PACE_PRESETS[this.pace];
-    if (!this.activeSegment?.isQuickTurn) return preset.earlyBufferDist;
-    return Math.min(
-      Math.max(preset.earlyBufferDist, this.speed * 0.9),
-      Math.max(8, this.activeSegment.length - 4)
-    );
+    return computeTurnWindows(
+      this.pace,
+      this.getEffectiveSpeed(),
+      this.activeSegment?.length ?? 80,
+      Boolean(this.activeSegment?.isQuickTurn)
+    ).earlyBufferDist;
   }
 
   private handleHorizontalAction(dir: -1 | 1): void {
@@ -1511,14 +1520,15 @@ export class GameEngine {
     if (t >= duration) {
       this.state = 'PLAYING';
       this.speed = PACE_PRESETS[this.pace].startSpeed;
+      this.runTime = 0;
       this.dogGap = offscreenGap;
       this.excitedTimer = 1.2;
     }
   }
 
   private updatePlaying(dt: number): void {
-    const preset = PACE_PRESETS[this.pace];
-    this.speed = Math.min(preset.maxSpeed, this.speed + preset.accelPerSec * dt);
+    this.runTime += dt;
+    this.speed = computeRunSpeed(this.pace, this.runTime, this.distance);
     const wasZoomiesActive = this.zoomiesTimer > 0;
     if (this.zoomiesTimer > 0) {
       this.zoomiesTimer = Math.max(0, this.zoomiesTimer - dt);
@@ -1551,7 +1561,7 @@ export class GameEngine {
       }
     }
 
-    const effectiveSpeed = isZoomiesActive ? this.speed * 1.32 : this.speed;
+    const effectiveSpeed = computeEffectiveRunSpeed(this.speed, isZoomiesActive);
     const ds = effectiveSpeed * dt;
     const prevLateralX = this.lateralX;
     const prevPosY = this.posY;
@@ -1983,9 +1993,9 @@ export class GameEngine {
         if (
           obs.kind === 'hydrant' &&
           this.totoroS >= obs.s - 0.3 &&
-          this.totoroS <= obs.s + 1.5 &&
-          Math.abs(this.lateralX - obs.centerX) <= obs.halfWidth + 0.75 &&
-          this.posY > 0.35
+          prevTotoroS <= obs.s + 1.5 &&
+          Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.75 &&
+          Math.max(yAtHit, this.posY) > 0.35
         ) {
           obs.cleared = true;
           this.recordMissionProgress('jump_hydrants', 1);
@@ -2012,9 +2022,9 @@ export class GameEngine {
           obs.kind === 'sprinkler' &&
           obs.sprinklerState === 'spraying' &&
           this.totoroS >= obs.s - 0.5 &&
-          this.totoroS <= obs.s + 1.6 &&
-          Math.abs(this.lateralX - obs.centerX) <= obs.halfWidth + 0.65 &&
-          this.posY >= obs.maxY
+          prevTotoroS <= obs.s + 1.6 &&
+          Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.65 &&
+          Math.max(yAtHit, this.posY) >= obs.maxY
         ) {
           obs.cleared = true;
           this.score += 30 * this.getScoreMultiplier();
@@ -2027,10 +2037,10 @@ export class GameEngine {
         } else if (
           (obs.kind === 'clothesline' || obs.kind === 'gate' || obs.kind === 'branch') &&
           this.totoroS >= obs.s - 0.3 &&
-          this.totoroS <= obs.s + 1.5 &&
-          Math.abs(this.lateralX - obs.centerX) <= obs.halfWidth + 0.65 &&
+          prevTotoroS <= obs.s + 1.5 &&
+          Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.65 &&
           this.slideTimer > 0 &&
-          this.posY <= 0.12
+          Math.min(yAtHit, this.posY) <= 0.12
         ) {
           obs.cleared = true;
           this.recordMissionProgress('slide_obstacles', 1);

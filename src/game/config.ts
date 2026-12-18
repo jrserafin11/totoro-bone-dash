@@ -8,6 +8,7 @@ import type {
   ObstacleKind,
   OncomingObstacleKind,
   PaceMode,
+  PacePresetId,
   PowerUpDef,
   PowerUpId,
   StageDef,
@@ -39,8 +40,8 @@ export const SALMON_FIRST_MAX_M = 320;
 export const SALMON_MIN_SPACING_M = 280;
 export const SALMON_MAX_SPACING_M = 440;
 
-export const OPENING_SAFE_RUNWAY_MIN_M = 23;
-export const OPENING_SAFE_RUNWAY_TURBO_MIN_M = 27;
+export const OPENING_SAFE_RUNWAY_MIN_M = 28;
+export const OPENING_SAFE_RUNWAY_TURBO_MIN_M = 33;
 export const OPENING_SAFE_RUNWAY_JITTER_M = 6;
 
 export interface TreatScheduleState {
@@ -127,6 +128,8 @@ export const SLOT_2_UNLOCK_COST = 60;
 export const SUPER_MAGNET_DURATION = 9.0;
 export const SUPER_MAGNET_PULL_DIST_SQ = 180;
 export const ZOOMIES_DURATION = 6.0;
+export const ZOOMIES_SPEED_MULT = 1.32;
+export const ZOOMIES_MAX_EFFECTIVE_SPEED = 46.0;
 export const ZOOMIES_SMASH_SCORE_BONUS = 15;
 export const BARK_UNLOCK_COST = 40;
 export const BARK_DURATION = 6.5;
@@ -236,12 +239,12 @@ export const STRAIGHT_SINGLE_MAX = 108; // Rem <= 108 stays 1 chunk; > 108 split
 
 export const QUICK_TURN_MIN_ALT_LEN = 30;
 export const QUICK_TURN_MIN_UTURN_LEN = 36; // 36 + 7.2 = 43.2m centerline clearance prevents U-turn prop/cliff overlap
-export const QUICK_TURN_MAX_LEN = 50; // Always < INCOMING_HAZARD_MIN_SEG_LEN (54)
+export const QUICK_TURN_MAX_LEN = 56; // Scaled for 35-40+ u/s endgame fairness; isQuickTurn explicitly skips incoming moving hazards
 
 export const QUICK_TURN_REACTION_SEC: Record<PaceMode, number> = {
   chill: 1.7,
   classic: 1.5,
-  turbo: 1.32,
+  turbo: 1.34,
 };
 
 export interface StraightStretchBand {
@@ -284,9 +287,12 @@ export interface PacePreset {
   label: string;
   tagline: string;
   startSpeed: number;
+  midSpeed: number;
+  endgameMaxSpeed: number;
   maxSpeed: number;
-  accelPerSec: number;
-  warmupDist: number;
+  phase1Dist: number;
+  phase1TimeSec: number;
+  phase2ScaleDist: number;
   firstTurnDist: number;
   ballStartDist: number;
   turnZoneApproach: number;
@@ -298,11 +304,14 @@ export interface PacePreset {
 export const PACE_PRESETS: Record<PaceMode, PacePreset> = {
   chill: {
     label: 'Chill',
-    tagline: 'Super gentle slow stroll',
-    startSpeed: 9.2,
-    maxSpeed: 18.5,
-    accelPerSec: 0.13,
-    warmupDist: 140,
+    tagline: 'Relaxed start with a steady marathon climb',
+    startSpeed: 12.0,
+    midSpeed: 23.0,
+    endgameMaxSpeed: 27.0,
+    maxSpeed: 27.0,
+    phase1Dist: 1100,
+    phase1TimeSec: 60,
+    phase2ScaleDist: 1850,
     firstTurnDist: 165,
     ballStartDist: 420,
     turnZoneApproach: 9.5,
@@ -312,11 +321,14 @@ export const PACE_PRESETS: Record<PaceMode, PacePreset> = {
   },
   classic: {
     label: 'Classic',
-    tagline: 'Slow breezy start, steady chase',
-    startSpeed: 12.0,
-    maxSpeed: 24.0,
-    accelPerSec: 0.18,
-    warmupDist: 125,
+    tagline: 'Snappy start that climbs past old Turbo on deep runs',
+    startSpeed: 15.0,
+    midSpeed: 27.5,
+    endgameMaxSpeed: 35.0,
+    maxSpeed: 35.0,
+    phase1Dist: 1100,
+    phase1TimeSec: 55,
+    phase2ScaleDist: 1850,
     firstTurnDist: 155,
     ballStartDist: 340,
     turnZoneApproach: 9.5,
@@ -325,12 +337,15 @@ export const PACE_PRESETS: Record<PaceMode, PacePreset> = {
     obstacleSpacingMax: 24,
   },
   turbo: {
-    label: 'Turbo Zoomies',
-    tagline: 'Fast & frantic Looney dash',
-    startSpeed: 17.5,
-    maxSpeed: 33.0,
-    accelPerSec: 0.34,
-    warmupDist: 65,
+    label: 'Turbo',
+    tagline: 'High-energy start building to white-knuckle endgame speed',
+    startSpeed: 19.0,
+    midSpeed: 34.0,
+    endgameMaxSpeed: 40.0,
+    maxSpeed: 40.0,
+    phase1Dist: 1100,
+    phase1TimeSec: 48,
+    phase2ScaleDist: 1850,
     firstTurnDist: 125,
     ballStartDist: 165,
     turnZoneApproach: 9.5,
@@ -552,6 +567,65 @@ export function clamp(val: number, min: number, max: number): number {
 
 export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
+}
+
+export function computeRunSpeed(
+  paceId: PacePresetId,
+  runTimeSec: number,
+  distanceM: number
+): number {
+  const preset = PACE_PRESETS[paceId];
+  const t = Math.max(0, Number.isFinite(runTimeSec) ? runTimeSec : 0);
+  const d = Math.max(0, Number.isFinite(distanceM) ? distanceM : 0);
+
+  // Phase 1 (0 -> ~1,100m / ~48-60s): brisk hybrid time+distance ramp from startSpeed to midSpeed
+  const p1 = clamp(0.6 * (d / preset.phase1Dist) + 0.4 * (t / preset.phase1TimeSec), 0, 1);
+  const phase1Gain = (preset.midSpeed - preset.startSpeed) * (p1 * (1.35 - 0.35 * p1));
+
+  // Phase 2 (1,100m -> 5,000m+): smooth diminishing asymptotic climb toward endgameMaxSpeed
+  const excessDist = Math.max(0, d - preset.phase1Dist);
+  const phase2Gain =
+    (preset.endgameMaxSpeed - preset.midSpeed) * (1 - Math.exp(-excessDist / preset.phase2ScaleDist));
+
+  return clamp(
+    preset.startSpeed + phase1Gain + phase2Gain,
+    preset.startSpeed,
+    preset.endgameMaxSpeed
+  );
+}
+
+export function computeEffectiveRunSpeed(baseSpeed: number, isZoomiesActive: boolean): number {
+  if (!isZoomiesActive) return baseSpeed;
+  const boosted = baseSpeed * ZOOMIES_SPEED_MULT;
+  return Math.min(Math.max(ZOOMIES_MAX_EFFECTIVE_SPEED, baseSpeed + 1), boosted);
+}
+
+export interface TurnWindowDistances {
+  turnZoneApproach: number;
+  earlyBufferDist: number;
+}
+
+export function computeTurnWindows(
+  paceId: PacePresetId,
+  effectiveSpeed: number,
+  segmentLength: number,
+  isQuickTurn: boolean
+): TurnWindowDistances {
+  const preset = PACE_PRESETS[paceId];
+  const safeSpeed = Math.max(0, Number.isFinite(effectiveSpeed) ? effectiveSpeed : 0);
+  const maxApproach = isQuickTurn
+    ? Math.max(4, segmentLength - 8)
+    : Math.min(16.0, Math.max(4, segmentLength - 8));
+  const approachFactor = isQuickTurn ? 0.45 : 0.4;
+  const turnZoneApproach = Math.min(
+    Math.max(preset.turnZoneApproach, safeSpeed * approachFactor),
+    maxApproach
+  );
+  const earlyBufferDist = Math.min(
+    Math.max(preset.earlyBufferDist, safeSpeed * 0.95),
+    Math.max(8, segmentLength - 4)
+  );
+  return { turnZoneApproach, earlyBufferDist };
 }
 
 export function isOncomingObstacleKind(kind: ObstacleKind): kind is OncomingObstacleKind {

@@ -218,7 +218,7 @@ function computeQuickTurnLength(
 ): number {
   const minGeom = isUTurn ? QUICK_TURN_MIN_UTURN_LEN : QUICK_TURN_MIN_ALT_LEN;
   const tighten = Math.min(0.14, Math.max(0, (pathDist - 250) / 2500));
-  const reactionSec = Math.max(1.15, QUICK_TURN_REACTION_SEC[pace] - tighten);
+  const reactionSec = Math.max(1.20, QUICK_TURN_REACTION_SEC[pace] - tighten);
   const speedLen = Math.round(currentSpeed * reactionSec);
   const baseLen = Math.max(minGeom, Math.min(QUICK_TURN_MAX_LEN - 4, speedLen));
   return Math.min(QUICK_TURN_MAX_LEN, baseLen + Math.floor(rng() * 5));
@@ -2934,7 +2934,7 @@ export class TrackManager {
     }
 
     let rowIdx = 0;
-    const allowIncoming = segment.length >= INCOMING_HAZARD_MIN_SEG_LEN;
+    const allowIncoming = !segment.isQuickTurn && segment.length >= INCOMING_HAZARD_MIN_SEG_LEN;
 
     // 400m+ surface-matched Park set-piece events: Sprinklers on grass lawn, Ice Cream Rush on sidewalk
     const hasSprinklerGauntlet =

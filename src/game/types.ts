@@ -3,6 +3,7 @@ import type * as THREE from 'three';
 export type GameState = 'READY' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'CAPTURED' | 'GAMEOVER';
 
 export type PaceMode = 'chill' | 'classic' | 'turbo';
+export type PacePresetId = PaceMode;
 
 export type BiomeId = 'park' | 'canyon';
 
