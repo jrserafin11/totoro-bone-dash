@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import {
-  CHICKEN_SPAWN_CHANCE_BALL,
-  CHICKEN_SPAWN_CHANCE_FIRST,
-  CHICKEN_SPAWN_CHANCE_ONCOMING,
-  CHICKEN_SPAWN_CHANCE_ROW,
+  claimScheduledSpecialTreat,
+  cloneTreatSchedule,
+  createInitialTreatSchedule,
   dirForward,
   dirRight,
   dirYaw,
@@ -16,6 +15,9 @@ import {
   ONCOMING_ENGAGE_DIST,
   ONCOMING_LOOKAHEAD_MIN_MEET_S,
   ONCOMING_WARN_DIST,
+  OPENING_SAFE_RUNWAY_JITTER_M,
+  OPENING_SAFE_RUNWAY_MIN_M,
+  OPENING_SAFE_RUNWAY_TURBO_MIN_M,
   PACE_PRESETS,
   PARK_SETPIECE_CHUNK_MAX,
   PARK_SETPIECE_CHUNK_MIN,
@@ -31,6 +33,7 @@ import {
   STRAIGHT_SINGLE_MAX,
   STRAIGHT_STRETCH_BANDS,
   TRACK_WIDTH,
+  type TreatScheduleState,
   turnLeft,
   turnRight,
 } from '../game/config';
@@ -292,6 +295,7 @@ export class TrackManager {
   private segmentPathDist = new Map<number, number>();
   private segmentOrder = new Map<number, number>();
   private segmentPlans = new Map<number, SegmentPlan>();
+  private segmentTreatSchedules = new Map<number, TreatScheduleState>();
 
   public static isGrassLawnSegment(segment: TrackSegment): boolean {
     return segment.biome === 'park' && segment.parkZone === 'meadow';
@@ -323,6 +327,7 @@ export class TrackManager {
     const preset = PACE_PRESETS[pace];
     const firstLength = preset.firstTurnDist;
     const firstJunction: JunctionKind = Math.random() < 0.5 ? 'left' : 'right';
+    const initialSchedule = createInitialTreatSchedule();
 
     const root = this.createSegment(
       new THREE.Vector3(0, 0, 0),
@@ -331,7 +336,10 @@ export class TrackManager {
       firstJunction,
       true,
       0,
-      0
+      0,
+      false,
+      false,
+      initialSchedule
     );
 
     this.segmentPlans.set(root.id, {
@@ -927,6 +935,7 @@ export class TrackManager {
     this.segmentPathDist.clear();
     this.segmentOrder.clear();
     this.segmentPlans.clear();
+    this.segmentTreatSchedules.clear();
     this.simTime = 0;
   }
 
@@ -986,6 +995,8 @@ export class TrackManager {
         incomingTurnDir: null,
         sectionsCompleted: 0,
       };
+    const parentSchedule =
+      this.segmentTreatSchedules.get(segment.id) ?? createInitialTreatSchedule();
 
     if (segment.junctionKind === 'straight') {
       if (!segment.straightBranch) {
@@ -1009,7 +1020,8 @@ export class TrackManager {
           childDist,
           childOrder,
           spec.isQuickTurn,
-          true
+          true,
+          cloneTreatSchedule(parentSchedule)
         );
         this.segmentPlans.set(segment.straightBranch.id, spec.nextPlan);
       }
@@ -1051,7 +1063,8 @@ export class TrackManager {
           childDist,
           childOrder,
           spec.isQuickTurn,
-          false
+          false,
+          cloneTreatSchedule(parentSchedule)
         );
         this.segmentPlans.set(segment.leftBranch.id, spec.nextPlan);
         if (segment.leftBranch.junctionKind === 'straight') {
@@ -1084,7 +1097,8 @@ export class TrackManager {
           childDist,
           childOrder,
           spec.isQuickTurn,
-          false
+          false,
+          cloneTreatSchedule(parentSchedule)
         );
         this.segmentPlans.set(segment.rightBranch.id, spec.nextPlan);
         if (segment.rightBranch.junctionKind === 'straight') {
@@ -1174,6 +1188,7 @@ export class TrackManager {
     this.segmentPathDist.delete(seg.id);
     this.segmentOrder.delete(seg.id);
     this.segmentPlans.delete(seg.id);
+    this.segmentTreatSchedules.delete(seg.id);
     this.stubbedSegIds.delete(seg.id);
     const idx = this.segments.indexOf(seg);
     if (idx !== -1) {
@@ -1190,7 +1205,8 @@ export class TrackManager {
     pathDist: number,
     segOrder = 0,
     isQuickTurn = false,
-    isStraightContinuation = false
+    isStraightContinuation = false,
+    treatSchedule: TreatScheduleState = createInitialTreatSchedule()
   ): TrackSegment {
     const biome = this.computeBiomeAt();
     const parkZone: ParkZoneId | undefined =
@@ -1337,7 +1353,14 @@ export class TrackManager {
 
     this.segmentPathDist.set(segment.id, pathDist);
     this.segmentOrder.set(segment.id, segOrder);
-    this.populateGameplayItems(segment, isFirst, pathDist, isStraightContinuation);
+    const outSchedule = this.populateGameplayItems(
+      segment,
+      isFirst,
+      pathDist,
+      isStraightContinuation,
+      cloneTreatSchedule(treatSchedule)
+    );
+    this.segmentTreatSchedules.set(segment.id, outSchedule);
 
     this.scene.add(group);
     this.segments.push(segment);
@@ -2788,305 +2811,430 @@ export class TrackManager {
     return rcObs;
   }
 
+  private shuffledLanes(): number[] {
+    const arr = [-1, 0, 1];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
+  private spawnScheduledOrBones(
+    segment: TrackSegment,
+    treatSchedule: TreatScheduleState,
+    pathDist: number,
+    treatS: number,
+    treatLane: number,
+    treatY: number,
+    boneLane: number,
+    boneStartS: number,
+    boneCount: number,
+    boneStepS: number,
+    boneY: number,
+    useBoneArcPeakS?: number
+  ): CollectibleKind | null {
+    const absDist = pathDist + treatS;
+    const scheduled = claimScheduledSpecialTreat(treatSchedule, absDist);
+    if (scheduled) {
+      this.addCollectible(
+        segment,
+        scheduled,
+        treatLane,
+        LANE_OFFSETS[treatLane + 1],
+        treatS,
+        treatY
+      );
+      return scheduled;
+    }
+    if (useBoneArcPeakS !== undefined) {
+      this.spawnBoneArc(segment, boneLane, useBoneArcPeakS);
+    } else if (boneCount > 0) {
+      this.spawnBoneLine(segment, boneLane, boneStartS, boneCount, boneStepS, boneY);
+    }
+    return null;
+  }
+
+  private spawnRandomizedOpeningBones(
+    segment: TrackSegment,
+    firstObstacleStartS: number
+  ): void {
+    const startS = READY_BONE_S + 5.5;
+    const maxBoneS = Math.max(startS + 3.0, firstObstacleStartS - 3.5);
+    const span = Math.max(3.0, maxBoneS - startS);
+    const [laneA, laneB, laneC] = this.shuffledLanes();
+    const pattern = Math.floor(Math.random() * 4);
+
+    if (pattern === 0) {
+      const count = span >= 10 ? 4 : 3;
+      const step = Math.min(2.9, span / Math.max(1, count));
+      const lead = Math.min(span - step * (count - 1), Math.random() * 2.2);
+      this.spawnBoneLine(segment, laneA, startS + lead, count, step, 0.55);
+    } else if (pattern === 1) {
+      const midS = startS + span * 0.52;
+      const step1 = Math.min(2.6, Math.max(1.8, (midS - startS) * 0.45));
+      const step2 = Math.min(2.6, Math.max(1.8, (maxBoneS - midS) * 0.45));
+      this.spawnBoneLine(segment, laneA, startS, 2, step1, 0.55);
+      this.spawnBoneLine(segment, laneB, midS, 2, step2, 0.55);
+    } else if (pattern === 2) {
+      const seq = [laneA, laneB, laneC, laneB];
+      const step = Math.min(3.0, span / seq.length);
+      for (let i = 0; i < seq.length; i++) {
+        const l = seq[i];
+        this.addCollectible(segment, 'bone', l, LANE_OFFSETS[l + 1], startS + i * step, 0.55);
+      }
+    } else {
+      const hopPeakS = Math.min(maxBoneS - 2.3, Math.max(startS + 3.0, startS + span * 0.55));
+      this.addCollectible(segment, 'bone', laneA, LANE_OFFSETS[laneA + 1], startS, 0.55);
+      const points: [number, number][] = [
+        [hopPeakS - 2.2, 0.95],
+        [hopPeakS, 1.85],
+        [hopPeakS + 2.2, 0.95],
+      ];
+      for (const [s, y] of points) {
+        if (s >= startS && s <= maxBoneS + 0.1) {
+          this.addCollectible(segment, 'bone', laneB, LANE_OFFSETS[laneB + 1], s, y);
+        }
+      }
+    }
+  }
+
   private populateGameplayItems(
     segment: TrackSegment,
     isFirst: boolean,
     pathDist: number,
-    isStraightContinuation = false
-  ): void {
+    isStraightContinuation: boolean,
+    treatSchedule: TreatScheduleState
+  ): TreatScheduleState {
     const startSafeS = isFirst ? 22 : 11;
     const endSafeS = segment.length - 12.5;
     const isDesert = segment.biome !== 'park';
-    let firstSpawnedRc = false;
+    const isGrassLawn = TrackManager.isGrassLawnSegment(segment);
+    const isSidewalk = !isDesert && (segment.parkZone ?? 'sidewalk') === 'sidewalk';
+    const sprinklerEndLimit =
+      segment.junctionKind === 'straight' ? segment.length - 10 : segment.length - 20;
+
+    let cursor: number;
+    let openingAnvilRowIdx = 0;
 
     if (isFirst) {
-      this.spawnBoneLine(segment, 0, READY_BONE_S + 5.5, 3, 2.8, 0.55);
-
-      if (this.pace === 'turbo') {
-        const h = createHydrantObstacle(28, 0, LANE_OFFSETS[1]);
-        this.addObstacle(segment, h);
-        this.spawnBoneArc(segment, 0, 28);
-
-        if (isDesert && endSafeS > 60) {
-          this.addObstacle(segment, createFallingAnvilObstacle(54, 1, LANE_OFFSETS[2], true));
-          this.spawnBoneLine(segment, 0, 51, 3, 2.6, 0.55);
-        } else if (!isDesert && endSafeS > 72) {
-          const rcS = segment.length - 11;
-          const rcSpeed = getOncomingHazardSpeed('rccar', rcS, this.pace);
-          this.spawnRcCarWithKid(segment, rcS, 1, rcSpeed, 72);
-          this.spawnBoneLine(segment, 1, 64, 3, 2.8, 0.55);
-          if (Math.random() < CHICKEN_SPAWN_CHANCE_FIRST) {
-            this.addCollectible(segment, 'chicken', 0, LANE_OFFSETS[1], 68, 0.72);
-          } else {
-            this.spawnBoneLine(segment, 0, 65.5, 3, 2.6, 0.55);
-          }
-          firstSpawnedRc = true;
-        }
-      } else {
-        this.spawnBoneLine(segment, -1, 24, 4, 3.0, 0.55);
-        if (endSafeS > 48) {
-          const hydrantS = isDesert ? 40 : 44;
-          this.addObstacle(segment, createHydrantObstacle(hydrantS, -1, LANE_OFFSETS[0]));
-          this.spawnBoneArc(segment, -1, hydrantS);
-
-          if (endSafeS > 76) {
-            const slideS = isDesert ? 64 : 70;
-            const slideObs = isDesert
-              ? createClotheslineObstacle(slideS, 0, LANE_OFFSETS[1], 1)
-              : createParkBranchObstacle(slideS, 0, LANE_OFFSETS[1], 1);
-            this.addObstacle(segment, slideObs);
-            this.spawnBoneLine(segment, 0, slideS - 3, 3, 3.0, 0.42);
-          }
-
-          if (isDesert && endSafeS > 94) {
-            this.addObstacle(segment, createFallingAnvilObstacle(88, 1, LANE_OFFSETS[2], true));
-            this.spawnBoneLine(segment, 0, 85, 3, 2.6, 0.55);
-          }
-
-          const crateS = isDesert ? 112 : 92;
-          if (endSafeS > crateS + 6) {
-            const crateLane = 1;
-            const blocker = isDesert
-              ? createAcmeCratesObstacle(crateS, crateLane, LANE_OFFSETS[2])
-              : createParkCartObstacle(crateS, crateLane, LANE_OFFSETS[2]);
-            this.addObstacle(segment, blocker);
-            if (Math.random() < CHICKEN_SPAWN_CHANCE_FIRST) {
-              this.addCollectible(segment, 'chicken', 0, LANE_OFFSETS[1], crateS, 0.72);
-            } else {
-              this.spawnBoneLine(segment, 0, crateS - 2.6, 3, 2.6, 0.55);
-            }
-          }
-
-          if (!isDesert && endSafeS > 128) {
-            const rcS = segment.length - 11;
-            const rcSpeed = getOncomingHazardSpeed('rccar', rcS, this.pace);
-            this.spawnRcCarWithKid(segment, rcS, -1, rcSpeed, 108);
-            this.spawnBoneLine(segment, 0, 104, 3, 2.8, 0.55);
-            firstSpawnedRc = true;
-          }
-        }
-      }
-
-      let cursor =
-        this.pace !== 'turbo'
-          ? isDesert
-            ? 132
-            : firstSpawnedRc
-              ? endSafeS
-              : 116
-          : isDesert
-            ? 74
-            : firstSpawnedRc
-              ? endSafeS
-              : 44;
-      while (cursor < endSafeS - 4) {
-        cursor = this.spawnObstaclePatternRow(segment, cursor, pathDist, false, false);
-      }
+      const baseOpeningMin =
+        this.pace === 'turbo' ? OPENING_SAFE_RUNWAY_TURBO_MIN_M : OPENING_SAFE_RUNWAY_MIN_M;
+      const firstObstacleStartS = baseOpeningMin + Math.random() * OPENING_SAFE_RUNWAY_JITTER_M;
+      this.spawnRandomizedOpeningBones(segment, firstObstacleStartS);
+      cursor = firstObstacleStartS;
+      openingAnvilRowIdx = Math.random() < 0.5 ? 1 : 2;
     } else {
       const enterLane = Math.floor(Math.random() * 3) - 1;
       const startBoneS = segment.isQuickTurn ? 5.0 : 4.5;
       this.spawnBoneLine(segment, enterLane, startBoneS, 2, 2.8, 0.55);
+      cursor = startSafeS + 2;
+    }
 
-      let cursor = startSafeS + 2;
-      let rowIdx = 0;
+    let rowIdx = 0;
+    const allowIncoming = segment.length >= INCOMING_HAZARD_MIN_SEG_LEN;
 
-      const allowIncoming = segment.length >= INCOMING_HAZARD_MIN_SEG_LEN;
-      const isGrassLawn = TrackManager.isGrassLawnSegment(segment);
-      const isSidewalk = !isDesert && (segment.parkZone ?? 'sidewalk') === 'sidewalk';
-      const sprinklerEndLimit =
-        segment.junctionKind === 'straight' ? segment.length - 10 : segment.length - 20;
+    // 400m+ surface-matched Park set-piece events: Sprinklers on grass lawn, Ice Cream Rush on sidewalk
+    const hasSprinklerGauntlet =
+      !isFirst &&
+      isGrassLawn &&
+      !segment.isQuickTurn &&
+      pathDist >= 385 &&
+      allowIncoming &&
+      sprinklerEndLimit >= 26;
+    const hasIceCreamRush =
+      !isFirst && isSidewalk && !segment.isQuickTurn && pathDist >= 385 && segment.length >= 60;
+    const hasParkSetPiece = hasSprinklerGauntlet || hasIceCreamRush;
 
-      // 400m+ surface-matched Park set-piece events: Sprinklers on grass lawn, Ice Cream Rush on sidewalk
-      const hasSprinklerGauntlet =
-        isGrassLawn &&
-        !segment.isQuickTurn &&
-        pathDist >= 385 &&
-        allowIncoming &&
-        sprinklerEndLimit >= 26;
-      const hasIceCreamRush =
-        isSidewalk && !segment.isQuickTurn && pathDist >= 385 && segment.length >= 60;
-      const hasParkSetPiece = hasSprinklerGauntlet || hasIceCreamRush;
-
-      if (hasSprinklerGauntlet) {
-        const eventStart = 24;
-        while (cursor < eventStart - 12) {
-          cursor = this.spawnObstaclePatternRow(segment, cursor, pathDist, false, false);
-          rowIdx++;
-        }
-
-        const safeEventS = Math.min(sprinklerEndLimit, Math.max(eventStart, cursor));
-        const pair = Math.random() < 0.5 ? -0.5 : 0.5;
-        const openLane = pair < 0 ? 1 : -1;
-        this.addObstacle(
-          segment,
-          createSprinklerObstacle(safeEventS, pair, pair * LANE_WIDTH, 2)
-        );
-        this.spawnBoneLine(segment, openLane, safeEventS - 2.4, 3, 2.4, 0.55);
-
-        const s2 = Math.min(sprinklerEndLimit, safeEventS + 15);
-        if (s2 > safeEventS + 10) {
-          this.addObstacle(
-            segment,
-            createSprinklerObstacle(s2, openLane, LANE_OFFSETS[openLane + 1], 1)
-          );
-          this.spawnBoneArc(segment, openLane, s2);
-          cursor = s2 + 13;
-        } else {
-          cursor = safeEventS + 13;
-        }
-      } else if (hasIceCreamRush) {
-        const isStraightSeg = segment.junctionKind === 'straight';
-        const rushS2 = segment.length - (isStraightSeg ? 4 : 8);
-        const rushS1 = rushS2 - 12;
-        const lanes = [-1, 0, 1];
-        const lane1 = lanes[Math.floor(Math.random() * 3)];
-        const otherLanes = lanes.filter((l) => l !== lane1);
-        const lane2 = otherLanes[Math.floor(Math.random() * otherLanes.length)];
-
-        if (rushS1 >= 34) {
-          const speed1 = getOncomingHazardSpeed('icecream_rush', pathDist + rushS1, this.pace);
-          const rush1 = createIceCreamRushObstacle(rushS1, lane1, LANE_OFFSETS[lane1 + 1], speed1);
-          rush1.oncomingMinMeetS = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S : 6;
-          this.addObstacle(segment, rush1);
-          const expectedMeet1 = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 2 : 16;
-          this.spawnBoneLine(segment, otherLanes[0], Math.max(10, expectedMeet1 - 4), 3, 2.6, 0.55);
-        }
-
-        if (rushS2 > rushS1 + 6 && rushS2 <= segment.length - 4) {
-          const speed2 = getOncomingHazardSpeed('icecream_rush', pathDist + rushS2, this.pace);
-          const rush2 = createIceCreamRushObstacle(rushS2, lane2, LANE_OFFSETS[lane2 + 1], speed2);
-          rush2.oncomingMinMeetS = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 12 : 14;
-          this.addObstacle(segment, rush2);
-          const safeFinal = lanes.find((l) => l !== lane2) ?? 0;
-          const expectedMeet2 = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 14 : 26;
-          this.addCollectible(
-            segment,
-            'salmon',
-            safeFinal,
-            LANE_OFFSETS[safeFinal + 1],
-            Math.max(14, expectedMeet2 - 2),
-            0.72
-          );
-        }
-        cursor = endSafeS;
-      }
-
-      // Far-end oncoming hazard placement + static-obstacle clearance corridor
-      let clearMinS = -1;
-      let clearMaxS = -1;
-      const preset = PACE_PRESETS[this.pace];
-      if (!hasParkSetPiece && allowIncoming && !segment.isQuickTurn) {
-        const farS = segment.junctionKind === 'straight' ? segment.length - 6 : segment.length - 10;
-        const absDist = pathDist + farS;
-        const allowBallHere = absDist >= preset.ballStartDist;
-
-        let chosenKind: OncomingObstacleKind | null = null;
-        if (!isDesert) {
-          if (isGrassLawn) {
-            if (!isStraightContinuation && farS >= 50) {
-              const previewSpeed = getOncomingHazardSpeed('rccar', absDist, this.pace);
-              const previewMeetS =
-                farS * (this.currentSpeed / Math.max(1, this.currentSpeed + previewSpeed));
-              if (previewMeetS - ONCOMING_CLEARANCE_PAD > 22 && Math.random() < 0.28) {
-                chosenKind = allowBallHere && Math.random() < 0.38 ? 'tennisball' : 'rccar';
-              }
-            }
-          } else if (Math.random() < 0.48) {
-            chosenKind = allowBallHere && Math.random() < 0.42 ? 'tennisball' : 'rccar';
-          }
-        } else if (allowBallHere && Math.random() < 0.28) {
-          chosenKind = 'tennisball';
-        }
-
-        if (chosenKind) {
-          const hazardSpeed = getOncomingHazardSpeed(chosenKind, absDist, this.pace);
-          const expectedMeetS = isStraightContinuation
-            ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 4
-            : farS * (this.currentSpeed / Math.max(1, this.currentSpeed + hazardSpeed));
-          const minMeetS = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S : 6;
-
-          clearMinS = isStraightContinuation
-            ? 0
-            : Math.max(0, expectedMeetS - ONCOMING_CLEARANCE_PAD);
-          clearMaxS = Math.min(segment.length - 8, expectedMeetS + ONCOMING_CLEARANCE_PAD);
-
-          const lane = Math.floor(Math.random() * 3) - 1;
-          const centerX = LANE_OFFSETS[lane + 1];
-          if (chosenKind === 'rccar') {
-            this.spawnRcCarWithKid(segment, farS, lane, hazardSpeed, minMeetS);
-            const safeLane = lane === 0 ? 1 : 0;
-            const treatS = Math.max(11, Math.min(farS - 6, expectedMeetS - 3));
-            if (Math.random() < CHICKEN_SPAWN_CHANCE_ONCOMING) {
-              this.addCollectible(
-                segment,
-                'chicken',
-                safeLane,
-                LANE_OFFSETS[safeLane + 1],
-                treatS,
-                0.72
-              );
-            } else {
-              this.spawnBoneLine(segment, lane, Math.max(8, treatS - 3), 3, 2.5, 0.55);
-            }
-          } else {
-            const ballObs = createTennisBallObstacle(farS, lane, centerX, hazardSpeed);
-            ballObs.oncomingMinMeetS = minMeetS;
-            this.addObstacle(segment, ballObs);
-            const safeLane = lane === 0 ? 1 : 0;
-            const treatS = Math.max(11, Math.min(farS - 6, expectedMeetS - 1.5));
-            const treatRoll = Math.random();
-            if (treatRoll < 0.3) {
-              this.addCollectible(
-                segment,
-                'salmon',
-                safeLane,
-                LANE_OFFSETS[safeLane + 1],
-                treatS,
-                0.72
-              );
-            } else if (treatRoll < 0.3 + CHICKEN_SPAWN_CHANCE_BALL) {
-              this.addCollectible(
-                segment,
-                'chicken',
-                safeLane,
-                LANE_OFFSETS[safeLane + 1],
-                treatS,
-                0.72
-              );
-            } else {
-              this.spawnBoneLine(segment, safeLane, Math.max(8, treatS - 2.6), 3, 2.5, 0.55);
-            }
-          }
-        }
-      }
-
-      let deferredAnvil = false;
-      while (cursor < endSafeS - 4) {
-        if (clearMaxS >= 0 && cursor >= clearMinS - 6 && cursor <= clearMaxS + 4) {
-          if (isDesert && !segment.isQuickTurn && rowIdx === 0) {
-            deferredAnvil = true;
-          }
-          cursor = Math.max(cursor + 8, clearMaxS + 6);
-          rowIdx++;
-          continue;
-        }
-        const forceAnvil = isDesert && !segment.isQuickTurn && (rowIdx === 0 || deferredAnvil);
-        deferredAnvil = false;
-        const forceSprinkler =
-          isGrassLawn &&
-          !segment.isQuickTurn &&
-          !hasParkSetPiece &&
-          rowIdx === 0 &&
-          cursor <= sprinklerEndLimit;
+    if (hasSprinklerGauntlet) {
+      const eventStart = 24;
+      while (cursor < eventStart - 12) {
         cursor = this.spawnObstaclePatternRow(
           segment,
           cursor,
           pathDist,
-          forceAnvil,
-          forceSprinkler
+          treatSchedule,
+          false,
+          false,
+          false
         );
         rowIdx++;
       }
+
+      const safeEventS = Math.min(sprinklerEndLimit, Math.max(eventStart, cursor));
+      const pair = Math.random() < 0.5 ? -0.5 : 0.5;
+      const openLane = pair < 0 ? 1 : -1;
+      this.addObstacle(
+        segment,
+        createSprinklerObstacle(safeEventS, pair, pair * LANE_WIDTH, 2)
+      );
+      this.spawnScheduledOrBones(
+        segment,
+        treatSchedule,
+        pathDist,
+        safeEventS,
+        openLane,
+        0.72,
+        openLane,
+        safeEventS - 2.4,
+        3,
+        2.4,
+        0.55
+      );
+
+      const s2 = Math.min(sprinklerEndLimit, safeEventS + 15);
+      if (s2 > safeEventS + 10) {
+        this.addObstacle(
+          segment,
+          createSprinklerObstacle(s2, openLane, LANE_OFFSETS[openLane + 1], 1)
+        );
+        const altLane = this.shuffledLanes().find((l) => l !== openLane) ?? 0;
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          s2,
+          altLane,
+          0.72,
+          openLane,
+          0,
+          0,
+          0,
+          0,
+          s2
+        );
+        cursor = s2 + 13;
+      } else {
+        cursor = safeEventS + 13;
+      }
+    } else if (hasIceCreamRush) {
+      const isStraightSeg = segment.junctionKind === 'straight';
+      const rushS2 = segment.length - (isStraightSeg ? 4 : 8);
+      const rushS1 = rushS2 - 12;
+      const lanes1 = this.shuffledLanes();
+      const lane1 = lanes1[0];
+      const otherLanes1 = lanes1.slice(1);
+      const lane2 = otherLanes1[Math.floor(Math.random() * otherLanes1.length)];
+
+      if (rushS1 >= 34) {
+        const speed1 = getOncomingHazardSpeed('icecream_rush', pathDist + rushS1, this.pace);
+        const rush1 = createIceCreamRushObstacle(rushS1, lane1, LANE_OFFSETS[lane1 + 1], speed1);
+        rush1.oncomingMinMeetS = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S : 6;
+        this.addObstacle(segment, rush1);
+        const expectedMeet1 = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 2 : 16;
+        const safeLane1 = otherLanes1[Math.floor(Math.random() * otherLanes1.length)];
+        const slot1S = Math.max(12, expectedMeet1 - 2);
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          slot1S,
+          safeLane1,
+          0.72,
+          safeLane1,
+          Math.max(10, expectedMeet1 - 4),
+          3,
+          2.6,
+          0.55
+        );
+      }
+
+      if (rushS2 > rushS1 + 6 && rushS2 <= segment.length - 4) {
+        const speed2 = getOncomingHazardSpeed('icecream_rush', pathDist + rushS2, this.pace);
+        const rush2 = createIceCreamRushObstacle(rushS2, lane2, LANE_OFFSETS[lane2 + 1], speed2);
+        rush2.oncomingMinMeetS = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 12 : 14;
+        this.addObstacle(segment, rush2);
+        const safeFinal = this.shuffledLanes().find((l) => l !== lane2) ?? 0;
+        const expectedMeet2 = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 14 : 26;
+        const slot2S = Math.max(18, expectedMeet2 - 2);
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          slot2S,
+          safeFinal,
+          0.72,
+          safeFinal,
+          Math.max(14, expectedMeet2 - 4),
+          3,
+          2.6,
+          0.55
+        );
+      }
+      cursor = endSafeS;
+    }
+
+    // Far-end oncoming hazard placement + static-obstacle clearance corridor
+    let clearMinS = -1;
+    let clearMaxS = -1;
+    let pendingOncomingReward: {
+      treatS: number;
+      treatLane: number;
+      treatY: number;
+      boneLane: number;
+      boneStartS: number;
+      boneCount: number;
+      boneStepS: number;
+      boneY: number;
+    } | null = null;
+
+    const preset = PACE_PRESETS[this.pace];
+    if (!hasParkSetPiece && allowIncoming && !segment.isQuickTurn) {
+      const farS = segment.junctionKind === 'straight' ? segment.length - 6 : segment.length - 10;
+      const absDist = pathDist + farS;
+      const allowBallHere = !isFirst && absDist >= preset.ballStartDist;
+
+      let chosenKind: OncomingObstacleKind | null = null;
+      if (isFirst) {
+        if (!isDesert && !isStraightContinuation && farS >= 52 && Math.random() < 0.6) {
+          const previewSpeed = getOncomingHazardSpeed('rccar', absDist, this.pace);
+          const previewMeetS =
+            farS * (this.currentSpeed / Math.max(1, this.currentSpeed + previewSpeed));
+          if (previewMeetS - ONCOMING_CLEARANCE_PAD > cursor + 4) {
+            chosenKind = 'rccar';
+          }
+        }
+      } else if (!isDesert) {
+        if (isGrassLawn) {
+          if (!isStraightContinuation && farS >= 50) {
+            const previewSpeed = getOncomingHazardSpeed('rccar', absDist, this.pace);
+            const previewMeetS =
+              farS * (this.currentSpeed / Math.max(1, this.currentSpeed + previewSpeed));
+            if (previewMeetS - ONCOMING_CLEARANCE_PAD > 22 && Math.random() < 0.28) {
+              chosenKind = allowBallHere && Math.random() < 0.38 ? 'tennisball' : 'rccar';
+            }
+          }
+        } else if (Math.random() < 0.48) {
+          chosenKind = allowBallHere && Math.random() < 0.42 ? 'tennisball' : 'rccar';
+        }
+      } else if (allowBallHere && Math.random() < 0.28) {
+        chosenKind = 'tennisball';
+      }
+
+      if (chosenKind) {
+        const hazardSpeed = getOncomingHazardSpeed(chosenKind, absDist, this.pace);
+        const expectedMeetS = isStraightContinuation
+          ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 4
+          : farS * (this.currentSpeed / Math.max(1, this.currentSpeed + hazardSpeed));
+        const minMeetS = isStraightContinuation
+          ? ONCOMING_LOOKAHEAD_MIN_MEET_S
+          : isFirst
+            ? Math.max(cursor + 4, expectedMeetS * 0.55)
+            : 6;
+
+        clearMinS = isStraightContinuation
+          ? 0
+          : Math.max(0, expectedMeetS - ONCOMING_CLEARANCE_PAD);
+        clearMaxS = Math.min(segment.length - 8, expectedMeetS + ONCOMING_CLEARANCE_PAD);
+
+        const lane = Math.floor(Math.random() * 3) - 1;
+        const centerX = LANE_OFFSETS[lane + 1];
+        const safeLane = this.shuffledLanes().find((l) => l !== lane) ?? 0;
+
+        if (chosenKind === 'rccar') {
+          this.spawnRcCarWithKid(segment, farS, lane, hazardSpeed, minMeetS);
+          const minTreatS = isFirst ? cursor : 11;
+          const treatS = Math.max(minTreatS, Math.min(farS - 6, expectedMeetS - 3));
+          pendingOncomingReward = {
+            treatS,
+            treatLane: safeLane,
+            treatY: 0.72,
+            boneLane: lane,
+            boneStartS: Math.max(8, treatS - 3),
+            boneCount: 3,
+            boneStepS: 2.5,
+            boneY: 0.55,
+          };
+        } else {
+          const ballObs = createTennisBallObstacle(farS, lane, centerX, hazardSpeed);
+          ballObs.oncomingMinMeetS = minMeetS;
+          this.addObstacle(segment, ballObs);
+          const treatS = Math.max(11, Math.min(farS - 6, expectedMeetS - 1.5));
+          pendingOncomingReward = {
+            treatS,
+            treatLane: safeLane,
+            treatY: 0.72,
+            boneLane: safeLane,
+            boneStartS: Math.max(8, treatS - 2.6),
+            boneCount: 3,
+            boneStepS: 2.5,
+            boneY: 0.55,
+          };
+        }
+      }
+    }
+
+    let deferredAnvil = false;
+    while (cursor < endSafeS - 4) {
+      if (pendingOncomingReward && cursor >= pendingOncomingReward.treatS) {
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          pendingOncomingReward.treatS,
+          pendingOncomingReward.treatLane,
+          pendingOncomingReward.treatY,
+          pendingOncomingReward.boneLane,
+          pendingOncomingReward.boneStartS,
+          pendingOncomingReward.boneCount,
+          pendingOncomingReward.boneStepS,
+          pendingOncomingReward.boneY
+        );
+        pendingOncomingReward = null;
+      }
+
+      if (clearMaxS >= 0 && cursor >= clearMinS - 6 && cursor <= clearMaxS + 4) {
+        if (isDesert && !segment.isQuickTurn && rowIdx === openingAnvilRowIdx) {
+          deferredAnvil = true;
+        }
+        cursor = Math.max(cursor + 8, clearMaxS + 6);
+        rowIdx++;
+        continue;
+      }
+
+      const isGentleOpeningRow = isFirst && rowIdx === 0;
+      const forceAnvil =
+        !isGentleOpeningRow &&
+        isDesert &&
+        !segment.isQuickTurn &&
+        (rowIdx === openingAnvilRowIdx || deferredAnvil);
+      deferredAnvil = false;
+      const forceSprinkler =
+        !isGentleOpeningRow &&
+        isGrassLawn &&
+        !segment.isQuickTurn &&
+        !hasParkSetPiece &&
+        rowIdx === 0 &&
+        cursor <= sprinklerEndLimit;
+      cursor = this.spawnObstaclePatternRow(
+        segment,
+        cursor,
+        pathDist,
+        treatSchedule,
+        forceAnvil,
+        forceSprinkler,
+        isGentleOpeningRow
+      );
+      rowIdx++;
+    }
+
+    if (pendingOncomingReward) {
+      this.spawnScheduledOrBones(
+        segment,
+        treatSchedule,
+        pathDist,
+        pendingOncomingReward.treatS,
+        pendingOncomingReward.treatLane,
+        pendingOncomingReward.treatY,
+        pendingOncomingReward.boneLane,
+        pendingOncomingReward.boneStartS,
+        pendingOncomingReward.boneCount,
+        pendingOncomingReward.boneStepS,
+        pendingOncomingReward.boneY
+      );
+      pendingOncomingReward = null;
     }
 
     if (segment.junctionKind !== 'straight') {
@@ -3094,14 +3242,18 @@ export class TrackManager {
         segment.junctionKind === 'left' ? -1 : segment.junctionKind === 'right' ? 1 : 0;
       this.spawnBoneLine(segment, turnHintLane, segment.length - 8.5, 3, 2.6, 0.55);
     }
+
+    return treatSchedule;
   }
 
   private spawnObstaclePatternRow(
     segment: TrackSegment,
     s: number,
     pathDist: number,
+    treatSchedule: TreatScheduleState,
     forceAnvil = false,
-    forceSprinkler = false
+    forceSprinkler = false,
+    isGentleOpeningRow = false
   ): number {
     const preset = PACE_PRESETS[this.pace];
     const absDist = pathDist + s;
@@ -3110,21 +3262,23 @@ export class TrackManager {
     const isGrassLawn = TrackManager.isGrassLawnSegment(segment);
     const sprinklerEndLimit =
       segment.junctionKind === 'straight' ? segment.length - 10 : segment.length - 20;
-    const safeSprinkler = isGrassLawn && !segment.isQuickTurn && s <= sprinklerEndLimit;
+    const safeSprinkler =
+      !isGentleOpeningRow && isGrassLawn && !segment.isQuickTurn && s <= sprinklerEndLimit;
     const spacing =
       preset.obstacleSpacingMin +
       Math.random() * (preset.obstacleSpacingMax - preset.obstacleSpacingMin);
 
-    const roll = Math.random();
+    let roll = Math.random();
+    if (isGentleOpeningRow) {
+      // Gentle opening row: randomized single-lane jump (50%), slide (30%), or single blocker (20%)
+      roll = roll < 0.5 ? 0.4 : roll < 0.8 ? 0.65 : 0.82;
+    }
 
-    if (forceAnvil || (isDesert && roll < 0.28)) {
-      const lanes = [-1, 0, 1];
-      const openLane = lanes[Math.floor(Math.random() * 3)];
+    if (forceAnvil || (isDesert && !isGentleOpeningRow && roll < 0.28)) {
+      const shuffled = this.shuffledLanes();
+      const openLane = shuffled[0];
       const anvilCount = Math.random() < 0.45 ? 2 : 1;
-      const targetLanes = lanes
-        .filter((l) => l !== openLane)
-        .sort(() => Math.random() - 0.5)
-        .slice(0, anvilCount);
+      const targetLanes = shuffled.slice(1, 1 + anvilCount);
 
       for (let i = 0; i < targetLanes.length; i++) {
         const lane = targetLanes[i];
@@ -3132,33 +3286,68 @@ export class TrackManager {
         this.addObstacle(segment, obs);
       }
 
-      if (Math.random() < CHICKEN_SPAWN_CHANCE_ROW) {
-        this.addCollectible(segment, 'chicken', openLane, LANE_OFFSETS[openLane + 1], s, 0.72);
-      } else {
-        this.spawnBoneLine(segment, openLane, s - 2.6, 3, 2.6, 0.55);
-      }
+      this.spawnScheduledOrBones(
+        segment,
+        treatSchedule,
+        pathDist,
+        s,
+        openLane,
+        0.72,
+        openLane,
+        s - 2.6,
+        3,
+        2.6,
+        0.55
+      );
       return s + spacing + 2;
     }
 
     if (safeSprinkler && (forceSprinkler || roll < (absDist >= 400 ? 0.44 : 0.34))) {
-      const twoLane = !(forceSprinkler && absDist < 385) && Math.random() < (absDist >= 400 ? 0.42 : 0.24);
+      const twoLane =
+        !(forceSprinkler && absDist < 385) && Math.random() < (absDist >= 400 ? 0.42 : 0.24);
       if (twoLane) {
         const pair = Math.random() < 0.5 ? -0.5 : 0.5;
         const centerX = pair * LANE_WIDTH;
         this.addObstacle(segment, createSprinklerObstacle(s, pair, centerX, 2));
         const safeLane = pair < 0 ? 1 : -1;
-        this.spawnBoneLine(segment, safeLane, s - 2.2, 3, 2.4, 0.55);
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          s,
+          safeLane,
+          0.72,
+          safeLane,
+          s - 2.2,
+          3,
+          2.4,
+          0.55
+        );
       } else {
         const lane = Math.floor(Math.random() * 3) - 1;
         const centerX = LANE_OFFSETS[lane + 1];
         this.addObstacle(segment, createSprinklerObstacle(s, lane, centerX, 1));
-        this.spawnBoneArc(segment, lane, s);
+        const altLane = this.shuffledLanes().find((l) => l !== lane) ?? 0;
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          s,
+          altLane,
+          0.72,
+          lane,
+          0,
+          0,
+          0,
+          0,
+          s
+        );
       }
       return s + spacing + 2.5;
     }
 
     if (roll < 0.58) {
-      const twoLane = Math.random() < 0.38;
+      const twoLane = !isGentleOpeningRow && Math.random() < 0.38;
       if (twoLane) {
         const pair = Math.random() < 0.5 ? -0.5 : 0.5;
         const centerX = pair * LANE_WIDTH;
@@ -3168,7 +3357,21 @@ export class TrackManager {
             : createHurdleObstacle(s, pair, centerX, 2);
         this.addObstacle(segment, obs);
         const jumpLane = pair < 0 ? -1 : 1;
-        this.spawnBoneArc(segment, jumpLane, s);
+        const openLane = pair < 0 ? 1 : -1;
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          s,
+          openLane,
+          0.72,
+          jumpLane,
+          0,
+          0,
+          0,
+          0,
+          s
+        );
       } else {
         const lane = Math.floor(Math.random() * 3) - 1;
         const centerX = LANE_OFFSETS[lane + 1];
@@ -3189,7 +3392,7 @@ export class TrackManager {
                   : createParkConesObstacle(s, lane, centerX, 1);
           } else if (parkZone === 'fitness') {
             obs =
-              r < 0.40
+              r < 0.4
                 ? createHurdleObstacle(s, lane, centerX, 1)
                 : r < 0.72
                   ? createParkConesObstacle(s, lane, centerX, 1)
@@ -3204,10 +3407,24 @@ export class TrackManager {
           }
         }
         this.addObstacle(segment, obs);
-        this.spawnBoneArc(segment, lane, s);
+        const altLane = this.shuffledLanes().find((l) => l !== lane) ?? 0;
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          s,
+          altLane,
+          0.72,
+          lane,
+          0,
+          0,
+          0,
+          0,
+          s
+        );
       }
     } else if (roll < 0.74) {
-      const twoLane = Math.random() < 0.48;
+      const twoLane = !isGentleOpeningRow && Math.random() < 0.48;
       if (twoLane) {
         const pair = Math.random() < 0.5 ? -0.5 : 0.5;
         const centerX = pair * LANE_WIDTH;
@@ -3222,7 +3439,20 @@ export class TrackManager {
         }
         this.addObstacle(segment, obs);
         const slideLane = pair < 0 ? 0 : 1;
-        this.spawnBoneLine(segment, slideLane, s - 2.4, 3, 2.4, 0.42);
+        const openLane = pair < 0 ? 1 : -1;
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          s,
+          openLane,
+          0.72,
+          slideLane,
+          s - 2.4,
+          3,
+          2.4,
+          0.42
+        );
       } else {
         const lane = Math.floor(Math.random() * 3) - 1;
         const centerX = LANE_OFFSETS[lane + 1];
@@ -3236,18 +3466,28 @@ export class TrackManager {
               : createGateObstacle(s, lane, centerX, 1);
         }
         this.addObstacle(segment, obs);
-        this.spawnBoneLine(segment, lane, s - 2.4, 3, 2.4, 0.42);
+        const altLane = this.shuffledLanes().find((l) => l !== lane) ?? 0;
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          s,
+          altLane,
+          0.72,
+          lane,
+          s - 2.4,
+          3,
+          2.4,
+          0.42
+        );
       }
-    } else if (roll < 0.90) {
-      const blockerCount = Math.random() < 0.42 ? 2 : 1;
-      const lanes = [-1, 0, 1];
-      const openIdx = Math.floor(Math.random() * 3);
-      const openLane = lanes[openIdx];
+    } else if (roll < 0.9) {
+      const blockerCount = isGentleOpeningRow ? 1 : Math.random() < 0.42 ? 2 : 1;
+      const shuffled = this.shuffledLanes();
+      const openLane = shuffled[0];
+      const blockerLanes = shuffled.slice(1, 1 + blockerCount);
 
-      let placed = 0;
-      for (const lane of lanes) {
-        if (lane === openLane) continue;
-        if (placed >= blockerCount) break;
+      for (const lane of blockerLanes) {
         const r = Math.random();
         let obs: ObstacleInstance;
         if (isDesert) {
@@ -3264,20 +3504,23 @@ export class TrackManager {
                 : createAcmeCratesObstacle(s, lane, LANE_OFFSETS[lane + 1]);
         }
         this.addObstacle(segment, obs);
-        placed++;
       }
 
-      if (Math.random() < CHICKEN_SPAWN_CHANCE_ROW) {
-        this.addCollectible(segment, 'chicken', openLane, LANE_OFFSETS[openLane + 1], s, 0.72);
-      } else {
-        this.spawnBoneLine(segment, openLane, s - 2.6, 3, 2.6, 0.55);
-      }
+      this.spawnScheduledOrBones(
+        segment,
+        treatSchedule,
+        pathDist,
+        s,
+        openLane,
+        0.72,
+        openLane,
+        s - 2.6,
+        3,
+        2.6,
+        0.55
+      );
     } else {
-      const lanes = [-1, 0, 1];
-      const shuffled = [...lanes].sort(() => Math.random() - 0.5);
-      const blockLane = shuffled[0];
-      const actionLane = shuffled[1];
-      const freeLane = shuffled[2];
+      const [blockLane, actionLane, freeLane] = this.shuffledLanes();
 
       const blocker =
         !isDesert && Math.random() < 0.5
@@ -3293,17 +3536,29 @@ export class TrackManager {
             ? createParkBenchObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1])
             : createHydrantObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1]);
         this.addObstacle(segment, jumpObs);
-        this.addCollectible(segment, 'salmon', actionLane, LANE_OFFSETS[actionLane + 1], s, 2.25);
+        this.addCollectible(segment, 'bone', actionLane, LANE_OFFSETS[actionLane + 1], s, 2.25);
       } else {
         const slideObs =
           !isDesert && Math.random() < 0.55
             ? createParkBranchObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
             : createClotheslineObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1], 1);
         this.addObstacle(segment, slideObs);
-        this.addCollectible(segment, 'salmon', actionLane, LANE_OFFSETS[actionLane + 1], s, 0.42);
+        this.addCollectible(segment, 'bone', actionLane, LANE_OFFSETS[actionLane + 1], s, 0.42);
       }
 
-      this.spawnBoneLine(segment, freeLane, s - 2.5, 3, 2.5, 0.55);
+      this.spawnScheduledOrBones(
+        segment,
+        treatSchedule,
+        pathDist,
+        s,
+        freeLane,
+        0.72,
+        freeLane,
+        s - 2.5,
+        3,
+        2.5,
+        0.55
+      );
     }
 
     return s + spacing;

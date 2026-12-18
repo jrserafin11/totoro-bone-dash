@@ -26,13 +26,100 @@ export const SLIDE_DURATION = 0.68;
 export const STUMBLE_DANGER_DURATION = 6.5;
 export const DANGER_DECAY_DURATION = 8.0;
 
-// Floor Chicken Mini-Magnet tuning
+// Floor Chicken & Salmon anti-clump / anti-drought spawn spacing
 export const CHICKEN_MAGNET_DURATION = 3.5;
 export const CHICKEN_MAGNET_PULL_DIST_SQ = 85;
-export const CHICKEN_SPAWN_CHANCE_FIRST = 0.12;
-export const CHICKEN_SPAWN_CHANCE_ONCOMING = 0.08;
-export const CHICKEN_SPAWN_CHANCE_BALL = 0.1;
-export const CHICKEN_SPAWN_CHANCE_ROW = 0.05;
+export const CHICKEN_FIRST_MIN_M = 140;
+export const CHICKEN_FIRST_MAX_M = 360;
+export const CHICKEN_MIN_SPACING_M = 320;
+export const CHICKEN_MAX_SPACING_M = 520;
+
+export const SALMON_FIRST_MIN_M = 120;
+export const SALMON_FIRST_MAX_M = 320;
+export const SALMON_MIN_SPACING_M = 280;
+export const SALMON_MAX_SPACING_M = 440;
+
+export const OPENING_SAFE_RUNWAY_MIN_M = 23;
+export const OPENING_SAFE_RUNWAY_TURBO_MIN_M = 27;
+export const OPENING_SAFE_RUNWAY_JITTER_M = 6;
+
+export interface TreatScheduleState {
+  nextChickenDist: number;
+  nextSalmonDist: number;
+  lastChickenDist: number;
+  lastSalmonDist: number;
+}
+
+function rollRange(min: number, max: number, rng: () => number): number {
+  return min + rng() * Math.max(0, max - min);
+}
+
+export function createInitialTreatSchedule(
+  rng: () => number = Math.random
+): TreatScheduleState {
+  let nextChickenDist = rollRange(CHICKEN_FIRST_MIN_M, CHICKEN_FIRST_MAX_M, rng);
+  let nextSalmonDist = rollRange(SALMON_FIRST_MIN_M, SALMON_FIRST_MAX_M, rng);
+  if (Math.abs(nextChickenDist - nextSalmonDist) < 28) {
+    if (nextChickenDist >= nextSalmonDist) {
+      nextChickenDist = Math.min(CHICKEN_FIRST_MAX_M, nextSalmonDist + 28 + rng() * 24);
+    } else {
+      nextSalmonDist = Math.min(SALMON_FIRST_MAX_M, nextChickenDist + 28 + rng() * 24);
+    }
+  }
+  return {
+    nextChickenDist,
+    nextSalmonDist,
+    lastChickenDist: -CHICKEN_MIN_SPACING_M,
+    lastSalmonDist: -SALMON_MIN_SPACING_M,
+  };
+}
+
+export function cloneTreatSchedule(state: TreatScheduleState): TreatScheduleState {
+  return {
+    nextChickenDist: state.nextChickenDist,
+    nextSalmonDist: state.nextSalmonDist,
+    lastChickenDist: state.lastChickenDist,
+    lastSalmonDist: state.lastSalmonDist,
+  };
+}
+
+export function claimScheduledSpecialTreat(
+  schedule: TreatScheduleState,
+  absDist: number,
+  rng: () => number = Math.random
+): 'chicken' | 'salmon' | null {
+  const chickenDue =
+    absDist >= schedule.nextChickenDist &&
+    absDist - schedule.lastChickenDist >= CHICKEN_MIN_SPACING_M;
+  const salmonDue =
+    absDist >= schedule.nextSalmonDist &&
+    absDist - schedule.lastSalmonDist >= SALMON_MIN_SPACING_M;
+
+  if (!chickenDue && !salmonDue) {
+    return null;
+  }
+
+  let pick: 'chicken' | 'salmon';
+  if (chickenDue && salmonDue) {
+    const chickenOverdue = absDist - schedule.nextChickenDist;
+    const salmonOverdue = absDist - schedule.nextSalmonDist;
+    pick = chickenOverdue >= salmonOverdue ? 'chicken' : 'salmon';
+  } else {
+    pick = chickenDue ? 'chicken' : 'salmon';
+  }
+
+  if (pick === 'chicken') {
+    schedule.lastChickenDist = absDist;
+    schedule.nextChickenDist = absDist + rollRange(CHICKEN_MIN_SPACING_M, CHICKEN_MAX_SPACING_M, rng);
+    schedule.nextSalmonDist = Math.max(schedule.nextSalmonDist, absDist + 14);
+  } else {
+    schedule.lastSalmonDist = absDist;
+    schedule.nextSalmonDist = absDist + rollRange(SALMON_MIN_SPACING_M, SALMON_MAX_SPACING_M, rng);
+    schedule.nextChickenDist = Math.max(schedule.nextChickenDist, absDist + 14);
+  }
+
+  return pick;
+}
 
 // Bone-Charged Superpowers tuning
 export const DEFAULT_POWER_CHARGE_BONES = 24;
