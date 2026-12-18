@@ -32,6 +32,7 @@ import {
   computeEffectiveRunSpeed,
   computeRunSpeed,
   computeScoreMultiplier,
+  computeSlowmoTimeScale,
   computeTreatRewards,
   computeTurnWindows,
   DANGER_DECAY_DURATION,
@@ -55,6 +56,7 @@ import {
   SCENE_FOG_NEAR,
   SKYDOME_RADIUS,
   SLIDE_DURATION,
+  SLOWMO_DURATION,
   STAGES,
   STORAGE_KEYS,
   SUPER_MAGNET_DURATION,
@@ -294,6 +296,9 @@ export class GameEngine {
   private bubbleTimer = 0;
   private bubbleHitsLeft = 0;
   private bubbleIFrames = 0;
+  private slowmoTimer = 0;
+  private slowmoTrailAccum = 0;
+  private timeScale = 1.0;
   private boneStreak = 0;
   private footstepAccum = 0;
   private zoneBannerTimer = 0;
@@ -329,6 +334,7 @@ export class GameEngine {
 
   // Sequence timers & camera rig
   private elapsed = 0;
+  private worldElapsed = 0;
   private introTimer = 0;
   private introChomped = false;
   private introSpotted = false;
@@ -568,7 +574,8 @@ export class GameEngine {
     return computeScoreMultiplier(
       this.stampProfile.grandSweepUnlocked,
       this.multiplierTimer > 0,
-      this.isBubbleActive()
+      this.isBubbleActive(),
+      this.slowmoTimer > 0
     );
   }
 
@@ -717,7 +724,8 @@ export class GameEngine {
       this.zoomiesTimer > 0 ||
       this.superMagnetTimer > 0 ||
       this.barkTimer > 0 ||
-      this.isBubbleActive()
+      this.isBubbleActive() ||
+      this.slowmoTimer > 0
     );
   }
 
@@ -878,6 +886,22 @@ export class GameEngine {
         '🫧 BUBBLE GUARD! +1×',
         '#22d3ee',
         this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
+        1.22
+      );
+    } else if (selectedId === 'slowmo') {
+      this.slowmoTimer = def.duration;
+      this.slowmoTrailAccum = 0;
+      this.timeScale = computeSlowmoTimeScale(this.slowmoTimer, SLOWMO_DURATION);
+      this.excitedTimer = Math.max(this.excitedTimer, 2.0);
+      this.cameraShake = Math.max(this.cameraShake, 0.16);
+      this.totoro.triggerSquash(1.12, 0.88, 1.08);
+      this.particles.spawnGoldenSparkle(
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 0.55, 0))
+      );
+      this.hud.spawnPopup(
+        '⏱️ SLOW-MO! +2×',
+        '#818cf8',
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.0, 0)),
         1.22
       );
     } else {
@@ -1123,6 +1147,10 @@ export class GameEngine {
     this.bubbleHitsLeft = 0;
     this.bubbleIFrames = 0;
     this.totoro.setBubbleShieldVisual(0, 0, 0);
+    this.slowmoTimer = 0;
+    this.slowmoTrailAccum = 0;
+    this.timeScale = 1.0;
+    this.worldElapsed = 0;
     this.boneStreak = 0;
     this.footstepAccum = 0;
     this.zoneBannerTimer = 0;
@@ -1504,9 +1532,10 @@ export class GameEngine {
     this.totoroWorldPos.set(0, 0, -this.totoroS);
     this.totoro.root.position.copy(this.totoroWorldPos);
     this.particles.update(dt);
+    this.worldElapsed += dt;
     this.trackManager.update(
       dt,
-      this.elapsed,
+      this.worldElapsed,
       this.activeSegment,
       this.totoroS,
       PACE_PRESETS[this.pace].startSpeed,
@@ -1527,32 +1556,44 @@ export class GameEngine {
   }
 
   private updatePlaying(dt: number): void {
-    this.runTime += dt;
+    const realDt = dt;
+    const wasSlowmoActive = this.slowmoTimer > 0;
+    if (this.slowmoTimer > 0) {
+      this.slowmoTimer = Math.max(0, this.slowmoTimer - realDt);
+      if (wasSlowmoActive && this.slowmoTimer === 0) {
+        this.slowmoTrailAccum = 0;
+        this.sound.playSlowmoEnd();
+      }
+    }
+    this.timeScale = computeSlowmoTimeScale(this.slowmoTimer, SLOWMO_DURATION);
+    const worldDt = realDt * this.timeScale;
+    this.worldElapsed += worldDt;
+    this.runTime += worldDt;
     this.speed = computeRunSpeed(this.pace, this.runTime, this.distance);
     const wasZoomiesActive = this.zoomiesTimer > 0;
     if (this.zoomiesTimer > 0) {
-      this.zoomiesTimer = Math.max(0, this.zoomiesTimer - dt);
+      this.zoomiesTimer = Math.max(0, this.zoomiesTimer - realDt);
     }
     const isZoomiesActive = this.zoomiesTimer > 0;
 
     if (this.barkTimer > 0) {
-      this.barkTimer = Math.max(0, this.barkTimer - dt);
+      this.barkTimer = Math.max(0, this.barkTimer - realDt);
       if (this.barkTimer > 0) {
         this.dangerLevel = 0;
         this.dangerTimer = 0;
       }
     }
     if (this.barkPoseTimer > 0) {
-      this.barkPoseTimer = Math.max(0, this.barkPoseTimer - dt);
+      this.barkPoseTimer = Math.max(0, this.barkPoseTimer - realDt);
     }
     if (this.barkBlastSfxCooldown > 0) {
-      this.barkBlastSfxCooldown = Math.max(0, this.barkBlastSfxCooldown - dt);
+      this.barkBlastSfxCooldown = Math.max(0, this.barkBlastSfxCooldown - realDt);
     }
     if (this.bubbleIFrames > 0) {
-      this.bubbleIFrames = Math.max(0, this.bubbleIFrames - dt);
+      this.bubbleIFrames = Math.max(0, this.bubbleIFrames - realDt);
     }
     if (this.bubbleTimer > 0) {
-      this.bubbleTimer = Math.max(0, this.bubbleTimer - dt);
+      this.bubbleTimer = Math.max(0, this.bubbleTimer - realDt);
       if (this.bubbleTimer === 0 && this.bubbleHitsLeft > 0) {
         this.bubbleHitsLeft = 0;
         this.totoro.setBubbleShieldVisual(0, 0, 0);
@@ -1562,7 +1603,7 @@ export class GameEngine {
     }
 
     const effectiveSpeed = computeEffectiveRunSpeed(this.speed, isZoomiesActive);
-    const ds = effectiveSpeed * dt;
+    const ds = effectiveSpeed * worldDt;
     const prevLateralX = this.lateralX;
     const prevPosY = this.posY;
     this.totoroS += ds;
@@ -1592,14 +1633,14 @@ export class GameEngine {
     }
 
     if (this.zoneBannerTimer > 0) {
-      this.zoneBannerTimer = Math.max(0, this.zoneBannerTimer - dt);
+      this.zoneBannerTimer = Math.max(0, this.zoneBannerTimer - realDt);
     }
     if (this.missionToastTimer > 0) {
-      this.missionToastTimer = Math.max(0, this.missionToastTimer - dt);
+      this.missionToastTimer = Math.max(0, this.missionToastTimer - realDt);
     }
 
     if (this.dangerTimer > 0) {
-      this.dangerTimer -= dt;
+      this.dangerTimer -= realDt;
       if (this.dangerTimer <= 0) {
         if (this.dangerLevel > 0) {
           this.dangerLevel = (this.dangerLevel - 1) as 0 | 1 | 2;
@@ -1610,28 +1651,28 @@ export class GameEngine {
       }
     }
 
-    if (this.tripShockTimer > 0) this.tripShockTimer = Math.max(0, this.tripShockTimer - dt);
-    if (this.excitedTimer > 0) this.excitedTimer = Math.max(0, this.excitedTimer - dt);
-    if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - dt);
-    if (this.superMagnetTimer > 0) this.superMagnetTimer = Math.max(0, this.superMagnetTimer - dt);
-    if (this.multiplierTimer > 0) this.multiplierTimer = Math.max(0, this.multiplierTimer - dt);
-    if (this.cameraShake > 0) this.cameraShake = Math.max(0, this.cameraShake - dt * 2.4);
+    if (this.tripShockTimer > 0) this.tripShockTimer = Math.max(0, this.tripShockTimer - realDt);
+    if (this.excitedTimer > 0) this.excitedTimer = Math.max(0, this.excitedTimer - realDt);
+    if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - realDt);
+    if (this.superMagnetTimer > 0) this.superMagnetTimer = Math.max(0, this.superMagnetTimer - realDt);
+    if (this.multiplierTimer > 0) this.multiplierTimer = Math.max(0, this.multiplierTimer - realDt);
+    if (this.cameraShake > 0) this.cameraShake = Math.max(0, this.cameraShake - realDt * 2.4);
 
     // Lateral lane switching
     const desiredX = this.targetLane * LANE_WIDTH;
     const prevX = this.lateralX;
-    const maxStep = LANE_SWITCH_SPEED * dt;
+    const maxStep = LANE_SWITCH_SPEED * realDt;
     const diffX = desiredX - this.lateralX;
     if (Math.abs(diffX) <= maxStep) {
       this.lateralX = desiredX;
     } else {
       this.lateralX += Math.sign(diffX) * maxStep;
     }
-    this.lastLaneVelocity = (this.lateralX - prevX) / dt;
+    this.lastLaneVelocity = realDt > 0 ? (this.lateralX - prevX) / realDt : 0;
 
     // Jump & slide physics
     if (this.jumpBufferTimer > 0) {
-      this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+      this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - realDt);
       if (this.posY <= 0.001) {
         this.velY = JUMP_VELOCITY;
         this.posY = 0.01;
@@ -1644,8 +1685,8 @@ export class GameEngine {
     }
 
     if (this.posY > 0 || this.velY > 0) {
-      this.velY += GRAVITY * dt;
-      this.posY += this.velY * dt;
+      this.velY += GRAVITY * worldDt;
+      this.posY += this.velY * worldDt;
       if (this.posY <= 0) {
         this.posY = 0;
         this.velY = 0;
@@ -1656,7 +1697,7 @@ export class GameEngine {
     }
 
     if (this.slideTimer > 0) {
-      this.slideTimer = Math.max(0, this.slideTimer - dt);
+      this.slideTimer = Math.max(0, this.slideTimer - worldDt);
     }
 
     // Seamless straight-segment advance vs junction turn / Zoomies auto-turn / missed-turn check
@@ -1708,7 +1749,7 @@ export class GameEngine {
         this.barkRingAccum = 0;
         this.emitSonicStreamRing(false);
       } else {
-        this.barkRingAccum += dt;
+        this.barkRingAccum += realDt;
         if (this.barkRingAccum >= BARK_VISUAL_RING_INTERVAL) {
           this.barkRingAccum %= BARK_VISUAL_RING_INTERVAL;
           this.emitSonicStreamRing(false);
@@ -1716,7 +1757,7 @@ export class GameEngine {
       }
       this.sweepSonicBarkStream();
     }
-    this.currentYaw = lerp(this.currentYaw, this.targetYaw, 1 - Math.exp(-16 * dt));
+    this.currentYaw = lerp(this.currentYaw, this.targetYaw, 1 - Math.exp(-16 * realDt));
 
     this.totoro.root.position.copy(this.totoroWorldPos);
     this.totoro.root.rotation.set(0, this.currentYaw, 0);
@@ -1736,12 +1777,13 @@ export class GameEngine {
               this.superMagnetTimer > 0 ||
               this.zoomiesTimer > 0 ||
               this.barkTimer > 0 ||
-              this.isBubbleActive()
+              this.isBubbleActive() ||
+              this.slowmoTimer > 0
             ? 'excited'
             : 'happy';
 
     this.totoro.updateRunAnimation(
-      dt,
+      worldDt,
       effectiveSpeed,
       isJumping,
       isSliding,
@@ -1753,7 +1795,8 @@ export class GameEngine {
       this.zoomiesTimer > 0,
       this.barkTimer > 0,
       clamp(this.barkPoseTimer / 0.42, 0, 1),
-      this.isBubbleActive() ? this.bubbleHitsLeft : 0
+      this.isBubbleActive() ? this.bubbleHitsLeft : 0,
+      this.slowmoTimer > 0
     );
     this.totoro.setBubbleShieldVisual(
       this.isBubbleActive() ? this.bubbleHitsLeft : 0,
@@ -1762,15 +1805,25 @@ export class GameEngine {
     );
 
     if (this.zoomiesTimer > 0) {
-      this.zoomiesTrailAccum += dt;
+      this.zoomiesTrailAccum += realDt;
       if (this.zoomiesTrailAccum >= 0.14) {
         this.zoomiesTrailAccum = 0;
         this.particles.spawnTreatBurst(this.totoroWorldPos, 0x38bdf8);
       }
     }
 
+    if (this.slowmoTimer > 0) {
+      this.slowmoTrailAccum += realDt;
+      if (this.slowmoTrailAccum >= 0.09) {
+        this.slowmoTrailAccum = 0;
+        this.particles.spawnGoldenSparkle(
+          this.totoroWorldPos.clone().add(new THREE.Vector3(0, 0.52, 0))
+        );
+      }
+    }
+
     if (this.stampProfile.grandSweepUnlocked) {
-      this.goldenTrailAccum += dt;
+      this.goldenTrailAccum += realDt;
       if (this.goldenTrailAccum >= 0.055) {
         this.goldenTrailAccum = 0;
         this.particles.spawnGoldenSparkle(this.totoroWorldPos);
@@ -1801,9 +1854,9 @@ export class GameEngine {
       creepRightOffset = aspect < 1 ? 0.16 : 0.46;
     }
 
-    this.dogGap = lerp(this.dogGap, targetGap, 1 - Math.exp(-6.5 * dt));
-    this.dogLateralX = lerp(this.dogLateralX, this.lateralX, 1 - Math.exp(-8 * dt));
-    this.dogYaw = lerp(this.dogYaw, this.targetYaw, 1 - Math.exp(-10 * dt));
+    this.dogGap = lerp(this.dogGap, targetGap, 1 - Math.exp(-6.5 * worldDt));
+    this.dogLateralX = lerp(this.dogLateralX, this.lateralX, 1 - Math.exp(-8 * worldDt));
+    this.dogYaw = lerp(this.dogYaw, this.targetYaw, 1 - Math.exp(-10 * worldDt));
 
     const fwd = new THREE.Vector3(-Math.sin(this.dogYaw), 0, -Math.cos(this.dogYaw));
     const right = new THREE.Vector3(Math.cos(this.dogYaw), 0, -Math.sin(this.dogYaw));
@@ -1816,14 +1869,14 @@ export class GameEngine {
     this.dogcatcher.root.position.copy(dogPos);
     this.dogcatcher.root.rotation.set(0, this.dogYaw, 0);
     if (this.dangerLevel === 1 || this.dangerLevel === 2) {
-      this.dogcatcher.setPoseCreep(dt, this.speed, this.dangerLevel);
+      this.dogcatcher.setPoseCreep(worldDt, this.speed, this.dangerLevel);
     } else {
-      this.dogcatcher.updateChaseAnimation(dt, this.speed, 0.2);
+      this.dogcatcher.updateChaseAnimation(worldDt, this.speed, 0.2);
     }
 
     const hazardEvents = this.trackManager.update(
-      dt,
-      this.elapsed,
+      worldDt,
+      this.worldElapsed,
       this.activeSegment,
       this.totoroS,
       effectiveSpeed,
@@ -1881,14 +1934,14 @@ export class GameEngine {
       this.sweepSonicBarkStream();
     }
 
-    this.particles.update(dt);
+    this.particles.update(worldDt);
 
     const prevTotoroSInSeg = didTurn ? Math.max(0, this.totoroS - ds) : this.totoroS - ds;
     if (this.checkObstacleCollisions(prevTotoroSInSeg, prevLateralX, prevPosY)) return;
-    this.checkCollectibles(dt);
+    this.checkCollectibles(realDt);
 
     this.updateLightsAround(this.totoroWorldPos);
-    this.applyChaseCamera(dt, false);
+    this.applyChaseCamera(realDt, false);
   }
 
   private executeStraightAdvance(): void {
@@ -2324,6 +2377,9 @@ export class GameEngine {
     this.bubbleHitsLeft = 0;
     this.bubbleIFrames = 0;
     this.totoro.setBubbleShieldVisual(0, 0, 0);
+    this.slowmoTimer = 0;
+    this.slowmoTrailAccum = 0;
+    this.timeScale = 1.0;
     this.cameraShake = 0.65;
     this.zoneBannerTimer = 0;
     this.missionToastTimer = 0;
@@ -2670,6 +2726,8 @@ export class GameEngine {
       bubbleTimer: this.bubbleTimer,
       bubbleMax: BUBBLE_DURATION,
       bubbleHitsLeft: this.isBubbleActive() ? this.bubbleHitsLeft : 0,
+      slowmoTimer: this.slowmoTimer,
+      slowmoMax: SLOWMO_DURATION,
       score: this.score,
       bestScore: this.bestScore,
       distance: this.distance,

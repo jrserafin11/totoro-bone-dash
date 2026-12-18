@@ -146,6 +146,12 @@ export const BUBBLE_MAX_HITS = 2;
 export const BUBBLE_HIT_IFRAMES = 0.65;
 export const BUBBLE_BOUNCE_SCORE_BONUS = 40;
 export const BUBBLE_SCORE_MULT_BONUS = 1;
+export const SLOWMO_UNLOCK_COST = 80;
+export const SLOWMO_DURATION = 7.5;
+export const SLOWMO_TIME_SCALE = 0.52;
+export const SLOWMO_RAMP_IN_SEC = 0.18;
+export const SLOWMO_RAMP_OUT_SEC = 0.25;
+export const SLOWMO_SCORE_MULT_BONUS = 2;
 export const SALMON_MULT_DURATION = 7.0;
 
 export const POWER_UPS: PowerUpDef[] = [
@@ -192,6 +198,17 @@ export const POWER_UPS: PowerUpDef[] = [
     duration: BUBBLE_DURATION,
     unlockCost: BUBBLE_UNLOCK_COST,
     accentColor: '#22d3ee',
+  },
+  {
+    id: 'slowmo',
+    name: 'Slow-Mo Sniff',
+    shortName: 'Slow-Mo',
+    icon: '⏱️',
+    desc: '7.5s slow-motion reflexes + +2× score multiplier for fast corners & hazards!',
+    chargeBones: DEFAULT_POWER_CHARGE_BONES,
+    duration: SLOWMO_DURATION,
+    unlockCost: SLOWMO_UNLOCK_COST,
+    accentColor: '#6366f1',
   },
 ];
 
@@ -791,13 +808,32 @@ export function collectForwardBlastTargets<
 export function computeScoreMultiplier(
   grandSweepUnlocked: boolean,
   salmonActive: boolean,
-  bubbleActive: boolean
+  bubbleActive: boolean,
+  slowmoActive = false
 ): number {
   return (
     (grandSweepUnlocked ? 2 : 1) +
     (salmonActive ? 1 : 0) +
-    (bubbleActive ? BUBBLE_SCORE_MULT_BONUS : 0)
+    (bubbleActive ? BUBBLE_SCORE_MULT_BONUS : 0) +
+    (slowmoActive ? SLOWMO_SCORE_MULT_BONUS : 0)
   );
+}
+
+export function computeSlowmoTimeScale(
+  slowmoTimer: number,
+  duration = SLOWMO_DURATION
+): number {
+  if (!Number.isFinite(slowmoTimer) || slowmoTimer <= 0) return 1.0;
+  const safeDur = Math.max(0.01, duration);
+  const elapsed = clamp(safeDur - slowmoTimer, 0, safeDur);
+  const smooth = (x: number): number => {
+    const t = clamp(x, 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const inFactor = SLOWMO_RAMP_IN_SEC > 0 ? smooth(elapsed / SLOWMO_RAMP_IN_SEC) : 1;
+  const outFactor = SLOWMO_RAMP_OUT_SEC > 0 ? smooth(slowmoTimer / SLOWMO_RAMP_OUT_SEC) : 1;
+  const blend = Math.min(inFactor, outFactor);
+  return lerp(1.0, SLOWMO_TIME_SCALE, blend);
 }
 
 export interface BubbleHitResolution {

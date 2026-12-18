@@ -239,6 +239,8 @@ export class SoundManager {
       this.playBarkShockwave(true);
     } else if (power === 'bubble') {
       this.playBubbleCast();
+    } else if (power === 'slowmo') {
+      this.playSlowmoCast();
     } else {
       // Rising Looney turbo zoomies swoosh + bright power chord
       this.playTone(280, 1480, 0.36, 'sawtooth', 0.12);
@@ -308,6 +310,21 @@ export class SoundManager {
     this.playTone(340, 980, 0.085, 'sine', 0.18);
     this.playNoise(0.075, 1950, 0.16);
     setTimeout(() => this.playTone(460, 210, 0.11, 'triangle', 0.11), 35);
+  }
+
+  public playSlowmoCast(): void {
+    if (this.muted || !this.getReadyContext()) return;
+    // Cartoon time-warp downward bend + golden scent shimmer chime
+    this.playTone(820, 240, 0.32, 'sine', 0.17);
+    this.playNoise(0.08, 2200, 0.09);
+    setTimeout(() => this.playTone(523, 784, 0.18, 'triangle', 0.12), 85);
+  }
+
+  public playSlowmoEnd(): void {
+    if (this.muted || !this.getReadyContext()) return;
+    // Crisp time-resume snap-back sweep
+    this.playTone(260, 880, 0.18, 'triangle', 0.14);
+    setTimeout(() => this.playTone(988, 1318, 0.12, 'sine', 0.11), 65);
   }
 
   public playSmashObstacle(): void {

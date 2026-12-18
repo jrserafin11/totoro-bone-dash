@@ -130,6 +130,9 @@ export class HUD {
   private readonly bubblePill: HTMLDivElement;
   private readonly bubbleBar: HTMLDivElement;
   private readonly bubbleText: HTMLSpanElement;
+  private readonly slowmoPill: HTMLDivElement;
+  private readonly slowmoBar: HTMLDivElement;
+  private readonly slowmoText: HTMLSpanElement;
   private readonly magnetPill: HTMLDivElement;
   private readonly magnetLabelPrefix: HTMLSpanElement;
   private readonly magnetBar: HTMLDivElement;
@@ -636,6 +639,15 @@ export class HUD {
     this.bubbleBar = this.bubblePill.querySelector('.perk-fill')!;
     this.bubbleText = this.bubblePill.querySelector('.perk-sec')!;
 
+    this.slowmoPill = document.createElement('div');
+    this.slowmoPill.className = 'perk-pill slowmo-pill hidden';
+    this.slowmoPill.innerHTML = `
+      <span class="perk-label"><span class="perk-title">${renderPowerIcon('slowmo', 'power-badge-pill')}<span>SLOW-MO</span></span> <b class="perk-sec">+2× · 7.5s</b></span>
+      <div class="perk-track"><div class="perk-fill"></div></div>
+    `;
+    this.slowmoBar = this.slowmoPill.querySelector('.perk-fill')!;
+    this.slowmoText = this.slowmoPill.querySelector('.perk-sec')!;
+
     statusStack.append(
       this.zoneBanner,
       this.missionToast,
@@ -643,6 +655,7 @@ export class HUD {
       this.zoomiesPill,
       this.barkPill,
       this.bubblePill,
+      this.slowmoPill,
       this.salmonPill,
       this.magnetPill
     );
@@ -916,6 +929,7 @@ export class HUD {
       this.powerRailBtn.classList.toggle('is-zoomies', slot1Power === 'zoomies');
       this.powerRailBtn.classList.toggle('is-bark', slot1Power === 'bark');
       this.powerRailBtn.classList.toggle('is-bubble', slot1Power === 'bubble');
+      this.powerRailBtn.classList.toggle('is-slowmo', slot1Power === 'slowmo');
 
       this.paceRailBadge.textContent =
         snapshot.pace === 'turbo' ? 'Turbo' : snapshot.pace === 'chill' ? 'Chill' : 'Classic';
@@ -983,6 +997,10 @@ export class HUD {
       snapshot.state === 'PAUSED' ||
       snapshot.state === 'CAPTURED';
     this.playingLayer.classList.toggle('hidden', !showPlayingHud);
+    this.playingLayer.classList.toggle(
+      'is-slowmo-active',
+      snapshot.state === 'PLAYING' && snapshot.slowmoTimer > 0
+    );
 
     if (showPlayingHud) {
       this.hudScoreVal.textContent = Math.floor(snapshot.score).toLocaleString();
@@ -1038,6 +1056,14 @@ export class HUD {
         this.bubblePill.classList.remove('is-warn');
       }
 
+      if (snapshot.slowmoTimer > 0) {
+        this.slowmoPill.classList.remove('hidden');
+        this.slowmoText.textContent = `+2× · ${snapshot.slowmoTimer.toFixed(1)}s`;
+        this.slowmoBar.style.width = `${clamp((snapshot.slowmoTimer / Math.max(0.01, snapshot.slowmoMax)) * 100, 0, 100)}%`;
+      } else {
+        this.slowmoPill.classList.add('hidden');
+      }
+
       const isSuperMagnetActive = snapshot.superMagnetTimer > 0;
       if (isSuperMagnetActive || snapshot.magnetTimer > 0) {
         this.magnetPill.classList.remove('hidden');
@@ -1081,6 +1107,7 @@ export class HUD {
         this.powerSwapBtn.classList.toggle('is-zoomies', standbySlotPower === 'zoomies');
         this.powerSwapBtn.classList.toggle('is-bark', standbySlotPower === 'bark');
         this.powerSwapBtn.classList.toggle('is-bubble', standbySlotPower === 'bubble');
+        this.powerSwapBtn.classList.toggle('is-slowmo', standbySlotPower === 'slowmo');
         this.powerSwapBtn.title = `Swap to ${standbyDef.name}`;
         this.powerSwapBtn.setAttribute('aria-label', `Swap to ${standbyDef.name}`);
       }
@@ -1088,7 +1115,9 @@ export class HUD {
       const isZoomActive = snapshot.zoomiesTimer > 0;
       const isBarkActive = snapshot.barkTimer > 0;
       const isBubbleActive = snapshot.bubbleTimer > 0 && snapshot.bubbleHitsLeft > 0;
-      const isAnySuperActive = isZoomActive || isSuperMagnetActive || isBarkActive || isBubbleActive;
+      const isSlowmoActive = snapshot.slowmoTimer > 0;
+      const isAnySuperActive =
+        isZoomActive || isSuperMagnetActive || isBarkActive || isBubbleActive || isSlowmoActive;
       const activeDef = getPowerUpDef(activeSlotPower);
       const chargeState = getPowerChargeDisplay(snapshot.powerCharge, activeSlotPower);
       const isPowerReady = !isAnySuperActive && chargeState.ready;
@@ -1098,13 +1127,15 @@ export class HUD {
           ? clamp((snapshot.barkTimer / Math.max(0.01, snapshot.barkMax)) * 100, 0, 100)
           : isBubbleActive
             ? clamp((snapshot.bubbleTimer / Math.max(0.01, snapshot.bubbleMax)) * 100, 0, 100)
-            : isSuperMagnetActive
-              ? clamp(
-                  (snapshot.superMagnetTimer / Math.max(0.01, snapshot.superMagnetMax)) * 100,
-                  0,
-                  100
-                )
-              : chargeState.pct;
+            : isSlowmoActive
+              ? clamp((snapshot.slowmoTimer / Math.max(0.01, snapshot.slowmoMax)) * 100, 0, 100)
+              : isSuperMagnetActive
+                ? clamp(
+                    (snapshot.superMagnetTimer / Math.max(0.01, snapshot.superMagnetMax)) * 100,
+                    0,
+                    100
+                  )
+                : chargeState.pct;
 
       this.powerActivateBtn.title = `${activeDef.name} (${activeDef.chargeBones} bones) — ${activeDef.desc}`;
       if (this.renderedDockPowerId !== activeSlotPower) {
@@ -1118,6 +1149,7 @@ export class HUD {
       this.powerActivateBtn.classList.toggle('is-zoomies', activeSlotPower === 'zoomies');
       this.powerActivateBtn.classList.toggle('is-bark', activeSlotPower === 'bark');
       this.powerActivateBtn.classList.toggle('is-bubble', activeSlotPower === 'bubble');
+      this.powerActivateBtn.classList.toggle('is-slowmo', activeSlotPower === 'slowmo');
       this.powerActivateBtn.disabled = !isPowerReady;
 
       const activeTimerIcon = isZoomActive
@@ -1126,18 +1158,23 @@ export class HUD {
           ? '🔊'
           : isBubbleActive
             ? '🫧'
-            : '🧲';
+            : isSlowmoActive
+              ? '⏱️'
+              : '🧲';
       const activeTimerSec = isZoomActive
         ? snapshot.zoomiesTimer
         : isBarkActive
           ? snapshot.barkTimer
           : isBubbleActive
             ? snapshot.bubbleTimer
-            : snapshot.superMagnetTimer;
+            : isSlowmoActive
+              ? snapshot.slowmoTimer
+              : snapshot.superMagnetTimer;
       const sameAsRunning =
         (isZoomActive && activeSlotPower === 'zoomies') ||
         (isBarkActive && activeSlotPower === 'bark') ||
         (isBubbleActive && activeSlotPower === 'bubble') ||
+        (isSlowmoActive && activeSlotPower === 'slowmo') ||
         (isSuperMagnetActive && activeSlotPower === 'magnet');
       this.powerActivateText.textContent = isAnySuperActive
         ? sameAsRunning
@@ -1564,7 +1601,7 @@ export class HUD {
     const slot1Btn = document.createElement('button');
     slot1Btn.type = 'button';
     slot1Btn.id = 'btn-loadout-slot-1';
-    slot1Btn.className = `loadout-slot-chip${this.editingPowerSlot === 0 ? ' is-editing' : ''}${slot1Def.id === 'zoomies' ? ' is-zoomies' : slot1Def.id === 'bark' ? ' is-bark' : slot1Def.id === 'bubble' ? ' is-bubble' : ''}`;
+    slot1Btn.className = `loadout-slot-chip${this.editingPowerSlot === 0 ? ' is-editing' : ''}${slot1Def.id === 'zoomies' ? ' is-zoomies' : slot1Def.id === 'bark' ? ' is-bark' : slot1Def.id === 'bubble' ? ' is-bubble' : slot1Def.id === 'slowmo' ? ' is-slowmo' : ''}`;
     slot1Btn.innerHTML = `
       <div class="slot-chip-top">
         <span class="slot-chip-tag">SLOT 1</span>
@@ -1585,7 +1622,7 @@ export class HUD {
       const slot2Btn = document.createElement('button');
       slot2Btn.type = 'button';
       slot2Btn.id = 'btn-loadout-slot-2';
-      slot2Btn.className = `loadout-slot-chip${this.editingPowerSlot === 1 ? ' is-editing' : ''}${slot2Def.id === 'zoomies' ? ' is-zoomies' : slot2Def.id === 'bark' ? ' is-bark' : slot2Def.id === 'bubble' ? ' is-bubble' : ''}`;
+      slot2Btn.className = `loadout-slot-chip${this.editingPowerSlot === 1 ? ' is-editing' : ''}${slot2Def.id === 'zoomies' ? ' is-zoomies' : slot2Def.id === 'bark' ? ' is-bark' : slot2Def.id === 'bubble' ? ' is-bubble' : slot2Def.id === 'slowmo' ? ' is-slowmo' : ''}`;
       slot2Btn.innerHTML = `
         <div class="slot-chip-top">
           <span class="slot-chip-tag">SLOT 2</span>

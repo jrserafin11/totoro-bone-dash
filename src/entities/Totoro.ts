@@ -47,6 +47,8 @@ export class Totoro {
   private readonly bubbleRimMat: THREE.MeshBasicMaterial;
   private readonly bubbleGlossMat: THREE.MeshBasicMaterial;
   private readonly groundShadow: THREE.Mesh;
+  private readonly noseMesh: THREE.Mesh;
+  private readonly noseGlint: THREE.Mesh;
 
   // 3D Cosmetic Accessories
   private readonly accessoryGroups = new Map<AccessoryId, THREE.Group>();
@@ -55,6 +57,7 @@ export class Totoro {
 
   private runPhase = 0;
   private earLag = 0;
+  private sniffPhase = 0;
   private squashScale = new THREE.Vector3(1, 1, 1);
 
   constructor() {
@@ -163,10 +166,12 @@ export class Totoro {
     nose.position.set(0, -0.005, -0.47);
     addCartoonOutline(nose, 1.08);
     this.headGroup.add(nose);
+    this.noseMesh = nose;
 
     const noseGlint = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), whiteMat);
     noseGlint.position.set(-0.022, 0.022, -0.525);
     this.headGroup.add(noseGlint);
+    this.noseGlint = noseGlint;
 
     // Tan cheeks, rosy blush spots, whiskers, & caramel-tan eyebrow pips
     const makeCheekBlush = (side: number) => {
@@ -736,8 +741,15 @@ export class Totoro {
     };
   }
 
+  private resetNosePose(): void {
+    this.noseMesh.position.set(0, -0.005, -0.47);
+    this.noseMesh.scale.set(1.18, 0.86, 0.92);
+    this.noseGlint.position.set(-0.022, 0.022, -0.525);
+  }
+
   public setPoseReady(t: number): void {
     this.applyFacialExpression('happy', t);
+    this.resetNosePose();
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -773,6 +785,7 @@ export class Totoro {
 
   public setPoseIntroDash(t: number): void {
     this.applyFacialExpression('excited', t);
+    this.resetNosePose();
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -804,6 +817,7 @@ export class Totoro {
 
   public setPoseDoubleTake(t: number): void {
     this.applyFacialExpression('panicked', t);
+    this.resetNosePose();
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
     this.bubbleShieldGroup.visible = false;
@@ -850,7 +864,8 @@ export class Totoro {
     zoomiesActive = false,
     barkActive = false,
     barkPulseStrength = 0,
-    bubbleHitsLeft = 0
+    bubbleHitsLeft = 0,
+    slowmoActive = false
   ): void {
     this.exclamationGroup.visible = false;
 
@@ -858,12 +873,12 @@ export class Totoro {
       ? 1.38
       : mood === 'panicked'
         ? 1.24
-        : mood === 'excited' || barkActive
+        : mood === 'excited' || barkActive || slowmoActive
           ? 1.12
           : 1.0;
     this.runPhase += dt * (speed * 0.95 * phaseMult);
     this.applyFacialExpression(
-      zoomiesActive || barkActive ? 'excited' : mood,
+      zoomiesActive || barkActive || slowmoActive ? 'excited' : mood,
       this.runPhase * 0.25,
       barkActive || barkPulseStrength > 0.05
     );
@@ -974,6 +989,21 @@ export class Totoro {
       this.rightEarPivot.rotation.z += sustainedBark * 0.22;
     }
 
+    if (slowmoActive) {
+      this.sniffPhase += dt * 34;
+      const sniffBob = Math.sin(this.sniffPhase) * 0.024;
+      this.noseMesh.position.set(0, -0.005 + sniffBob, -0.47);
+      this.noseMesh.scale.set(
+        1.18 + Math.sin(this.sniffPhase) * 0.12,
+        0.86 - Math.sin(this.sniffPhase) * 0.08,
+        0.92 + Math.cos(this.sniffPhase) * 0.08
+      );
+      this.noseGlint.position.set(-0.022, 0.022 + sniffBob, -0.525);
+      this.headGroup.rotation.x -= 0.06 + Math.sin(this.sniffPhase * 0.5) * 0.05;
+    } else {
+      this.resetNosePose();
+    }
+
     this.starHaloGroup.visible = mood === 'panicked' && !zoomiesActive;
     if (this.starHaloGroup.visible) {
       this.starHaloGroup.rotation.y += dt * 8.5;
@@ -984,6 +1014,7 @@ export class Totoro {
       zoomiesActive ||
       barkActive ||
       bubbleHitsLeft > 0 ||
+      slowmoActive ||
       multiplierActive ||
       magnetActive ||
       goldenTrailActive
@@ -999,9 +1030,11 @@ export class Totoro {
               ? 0x22d3ee
               : bubbleHitsLeft === 1
                 ? 0xfbbf24
-                : multiplierActive || goldenTrailActive
-                  ? 0xffd43b
-                  : 0xff7b54
+                : slowmoActive
+                  ? 0x818cf8
+                  : multiplierActive || goldenTrailActive
+                    ? 0xffd43b
+                    : 0xff7b54
       );
       const fastAura = zoomiesActive || barkActive || bubbleHitsLeft === 1;
       const pulse = 1 + Math.sin(this.runPhase * (fastAura ? 1.4 : 0.8)) * (fastAura ? 0.18 : 0.12);
@@ -1013,6 +1046,7 @@ export class Totoro {
 
   public setPosePinnedOnFloor(t: number): void {
     this.applyFacialExpression('panicked', t);
+    this.resetNosePose();
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = true;
     this.starHaloGroup.rotation.y = t * 9;

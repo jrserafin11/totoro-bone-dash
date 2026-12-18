@@ -44,6 +44,10 @@ Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult 
 - **Far-Sightline Oncoming Hazards**: Distance-scaled oncoming speeds (`rccar`, `tennisball`, `icecream_rush`), visible from far down chained straightaways with zero mid-straight pop-in and strict 90° turn staging.
 - **Uniform 24-Bone Superpower Core & 2-Slot Loadout**: Uniform `24`-bone charge cost across superpowers, unlockable 2-Slot Loadout (`SLOT_2_UNLOCK_COST = 60`), One-Hand Standby Swap button (`#btn-power-swap`), and `160×160` WebP illustrated cartoon medallions (`src/ui/PowerIcons.ts`).
 - **Continuous 54u Sonic "WOOF!" vs. Invincible Zoomies**: Continuous every-frame `54`-unit Sonic "WOOF!" (`bark`) obstacle-piñata stream (`6.5s`, `+2 🦴` & `+80→+180×mult` combo) cleanly differentiated from Invincible Zoomies (`6.0s` survival/distance sprint + auto-turn + `+15×mult` smash).
+- **Superpower #4 Bubble Guard (`bubble`)**: `14.0s` 2-hit crash shield with `0.65s` i-frames, `+1×` score multiplier, cyan→amber 3D bubble shield, and flex-scrolling `#power-picker-list`.
+- **WebGL GPU Stability & Recovery**: Shared geometry/material/texture pooling + `disposeObject3DResources()` cleanup, adaptive mobile DPR (`<=1.75`) / shadow map (`1024×1024`) cap, and `webglcontextlost`/`webglcontextrestored`/`visibilitychange` auto-pause.
+- **Randomized Openings & Treat Scheduling**: Randomized `0–150m` opening lanes/bones/obstacles past safe post-intro runway and per-branch anti-clump/anti-drought `TreatScheduleState` (`chicken`/`salmon` spacing windows).
+- **2-Phase Hybrid Progressive Speed Curve**: Chill (`12→23→27`), Classic (`15→27.5→35`), and Turbo (`19→34→40`), `46 u/s` Zoomies cap, scaled turn windows, and `!segment.isQuickTurn` oncoming hazard hard guard.
 
 ---
 

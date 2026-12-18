@@ -76,6 +76,27 @@ body {
   pointer-events: none;
 }
 
+.playing-layer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(99, 102, 241, 0) 56%,
+    rgba(99, 102, 241, 0.24) 84%,
+    rgba(250, 204, 21, 0.28) 100%
+  );
+  box-shadow: inset 0 0 54px rgba(67, 56, 202, 0.48), inset 0 0 18px rgba(250, 204, 21, 0.42);
+  transition: opacity 0.22s ease;
+}
+
+.playing-layer.is-slowmo-active::before {
+  opacity: 1;
+}
+
 /* Top-right persistent buttons */
 .hud-top-right {
   position: absolute;
@@ -315,6 +336,10 @@ body {
 
 .rail-btn.is-bubble .rail-power {
   background: #a5f3fc;
+}
+
+.rail-btn.is-slowmo .rail-power {
+  background: #c7d2fe;
 }
 
 #rail-power-icon {
@@ -692,6 +717,10 @@ body {
 
 .loadout-slot-chip.is-bubble {
   background: #a5f3fc;
+}
+
+.loadout-slot-chip.is-slowmo {
+  background: #c7d2fe;
 }
 
 .loadout-slot-chip.is-editing {
@@ -1389,6 +1418,10 @@ body {
   background: linear-gradient(90deg, #f59e0b, #fde047);
 }
 
+.slowmo-pill .perk-fill {
+  background: linear-gradient(90deg, #6366f1, #facc15);
+}
+
 /* Bone-Charged Power-Up Dock (Bottom-Center HUD) */
 .power-dock {
   position: absolute;
@@ -1429,6 +1462,10 @@ body {
 
 .power-swap-btn.is-bubble {
   background: #a5f3fc;
+}
+
+.power-swap-btn.is-slowmo {
+  background: #c7d2fe;
 }
 
 .power-swap-btn:hover {
@@ -1519,6 +1556,10 @@ body {
 
 .power-activate-btn.is-bubble .power-activate-fill {
   background: linear-gradient(90deg, #06b6d4, #67e8f9);
+}
+
+.power-activate-btn.is-slowmo .power-activate-fill {
+  background: linear-gradient(90deg, #6366f1, #facc15);
 }
 
 .power-activate-content {
