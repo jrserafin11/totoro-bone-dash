@@ -151,6 +151,30 @@ export class ParticleSystem {
     }
   }
 
+  public spawnBubbleBurst(pos: THREE.Vector3, isPop = false): void {
+    const palette = isPop
+      ? ([0xfbbf24, 0x38e8ff, 0xf472b6, 0xffffff] as const)
+      : ([0x38e8ff, 0xa5f3fc, 0xf472b6, 0xffffff] as const);
+    const count = isPop ? 14 : 12;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const spd = (isPop ? 4.2 : 3.4) + Math.random() * 2.4;
+      this.spawnOne(
+        pos.x + Math.cos(a) * 0.35,
+        pos.y + 0.55 + Math.random() * 0.35,
+        pos.z + Math.sin(a) * 0.35,
+        Math.cos(a) * spd,
+        2.4 + Math.random() * (isPop ? 3.2 : 2.6),
+        Math.sin(a) * spd,
+        palette[i % palette.length],
+        isPop ? 0.58 : 0.48,
+        isPop ? 0.96 : 0.82,
+        0.06,
+        -3.2
+      );
+    }
+  }
+
   public spawnDustPuff(pos: THREE.Vector3, count = 6): void {
     for (let i = 0; i < count; i++) {
       this.spawnOne(

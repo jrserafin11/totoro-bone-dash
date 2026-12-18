@@ -16,12 +16,15 @@ import {
   BARK_DURATION,
   BARK_VISUAL_RING_INTERVAL,
   BIOME_LABELS,
+  BUBBLE_DURATION,
+  BUBBLE_MAX_HITS,
   CAMERA_FAR,
   CHICKEN_MAGNET_DURATION,
   CHICKEN_MAGNET_PULL_DIST_SQ,
   clamp,
   collectForwardBlastTargets,
   computeBarkBlastReward,
+  computeScoreMultiplier,
   computeTreatRewards,
   DANGER_DECAY_DURATION,
   dirForward,
@@ -37,6 +40,7 @@ import {
   lerp,
   PACE_PRESETS,
   READY_BONE_S,
+  resolveBubbleGuardHit,
   SALMON_MULT_DURATION,
   SCENE_FOG_FAR,
   SCENE_FOG_NEAR,
@@ -276,6 +280,9 @@ export class GameEngine {
   private barkPoseTimer = 0;
   private barkBlastComboCount = 0;
   private barkBlastSfxCooldown = 0;
+  private bubbleTimer = 0;
+  private bubbleHitsLeft = 0;
+  private bubbleIFrames = 0;
   private boneStreak = 0;
   private footstepAccum = 0;
   private zoneBannerTimer = 0;
@@ -519,7 +526,11 @@ export class GameEngine {
   }
 
   private getScoreMultiplier(): number {
-    return (this.stampProfile.grandSweepUnlocked ? 2 : 1) + (this.multiplierTimer > 0 ? 1 : 0);
+    return computeScoreMultiplier(
+      this.stampProfile.grandSweepUnlocked,
+      this.multiplierTimer > 0,
+      this.isBubbleActive()
+    );
   }
 
   private getTreatBankMultiplier(): number {
@@ -658,8 +669,17 @@ export class GameEngine {
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
+  private isBubbleActive(): boolean {
+    return this.bubbleTimer > 0 && this.bubbleHitsLeft > 0;
+  }
+
   private isAnySuperpowerActive(): boolean {
-    return this.zoomiesTimer > 0 || this.superMagnetTimer > 0 || this.barkTimer > 0;
+    return (
+      this.zoomiesTimer > 0 ||
+      this.superMagnetTimer > 0 ||
+      this.barkTimer > 0 ||
+      this.isBubbleActive()
+    );
   }
 
   private getSelectedPowerId(): PowerUpId {
@@ -802,6 +822,24 @@ export class GameEngine {
         '#a855f7',
         this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
         1.25
+      );
+    } else if (selectedId === 'bubble') {
+      this.bubbleTimer = def.duration;
+      this.bubbleHitsLeft = BUBBLE_MAX_HITS;
+      this.bubbleIFrames = 0;
+      this.excitedTimer = Math.max(this.excitedTimer, 2.5);
+      this.dangerLevel = 0;
+      this.dangerTimer = 0;
+      this.tripShockTimer = 0;
+      this.cameraShake = Math.max(this.cameraShake, 0.22);
+      this.totoro.triggerSquash(1.12, 1.18, 0.88);
+      this.totoro.setBubbleShieldVisual(this.bubbleHitsLeft, this.elapsed, 0);
+      this.particles.spawnBubbleBurst(this.totoroWorldPos, false);
+      this.hud.spawnPopup(
+        '🫧 BUBBLE GUARD! +1×',
+        '#22d3ee',
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
+        1.22
       );
     } else {
       this.zoomiesTimer = def.duration;
@@ -1041,6 +1079,10 @@ export class GameEngine {
     this.barkPoseTimer = 0;
     this.barkBlastComboCount = 0;
     this.barkBlastSfxCooldown = 0;
+    this.bubbleTimer = 0;
+    this.bubbleHitsLeft = 0;
+    this.bubbleIFrames = 0;
+    this.totoro.setBubbleShieldVisual(0, 0, 0);
     this.boneStreak = 0;
     this.footstepAccum = 0;
     this.zoneBannerTimer = 0;
@@ -1389,6 +1431,18 @@ export class GameEngine {
     if (this.barkBlastSfxCooldown > 0) {
       this.barkBlastSfxCooldown = Math.max(0, this.barkBlastSfxCooldown - dt);
     }
+    if (this.bubbleIFrames > 0) {
+      this.bubbleIFrames = Math.max(0, this.bubbleIFrames - dt);
+    }
+    if (this.bubbleTimer > 0) {
+      this.bubbleTimer = Math.max(0, this.bubbleTimer - dt);
+      if (this.bubbleTimer === 0 && this.bubbleHitsLeft > 0) {
+        this.bubbleHitsLeft = 0;
+        this.totoro.setBubbleShieldVisual(0, 0, 0);
+        this.particles.spawnBubbleBurst(this.totoroWorldPos, true);
+        this.sound.playBubblePop();
+      }
+    }
 
     const effectiveSpeed = isZoomiesActive ? this.speed * 1.32 : this.speed;
     const ds = effectiveSpeed * dt;
@@ -1564,7 +1618,8 @@ export class GameEngine {
               this.magnetTimer > 0 ||
               this.superMagnetTimer > 0 ||
               this.zoomiesTimer > 0 ||
-              this.barkTimer > 0
+              this.barkTimer > 0 ||
+              this.isBubbleActive()
             ? 'excited'
             : 'happy';
 
@@ -1580,7 +1635,13 @@ export class GameEngine {
       this.stampProfile.grandSweepUnlocked,
       this.zoomiesTimer > 0,
       this.barkTimer > 0,
-      clamp(this.barkPoseTimer / 0.42, 0, 1)
+      clamp(this.barkPoseTimer / 0.42, 0, 1),
+      this.isBubbleActive() ? this.bubbleHitsLeft : 0
+    );
+    this.totoro.setBubbleShieldVisual(
+      this.isBubbleActive() ? this.bubbleHitsLeft : 0,
+      this.elapsed,
+      this.bubbleIFrames
     );
 
     if (this.zoomiesTimer > 0) {
@@ -1902,6 +1963,70 @@ export class GameEngine {
         continue;
       }
 
+      if (this.bubbleIFrames > 0 || this.isBubbleActive()) {
+        const bubbleHit = resolveBubbleGuardHit(
+          this.bubbleHitsLeft,
+          this.bubbleTimer,
+          this.bubbleIFrames,
+          this.getScoreMultiplier()
+        );
+        if (bubbleHit.absorbed) {
+          if (bubbleHit.ignoredByIFrames) {
+            continue;
+          }
+
+          obs.hit = true;
+          obs.cleared = true;
+          obs.activated = false;
+          obs.mesh.visible = false;
+          if (obs.kind === 'anvil') {
+            obs.anvilState = 'landed';
+          }
+
+          this.bubbleHitsLeft = bubbleHit.nextHitsLeft;
+          this.bubbleTimer = bubbleHit.nextTimer;
+          this.bubbleIFrames = bubbleHit.nextIFrames;
+          this.dangerLevel = 0;
+          this.dangerTimer = 0;
+          this.tripShockTimer = 0;
+
+          this.score += bubbleHit.scoreGain;
+          if (this.score > this.bestScore) {
+            this.bestScore = Math.floor(this.score);
+            this.isNewBest = true;
+          }
+
+          this.totoro.setBubbleShieldVisual(
+            this.isBubbleActive() ? this.bubbleHitsLeft : 0,
+            this.elapsed,
+            this.bubbleIFrames
+          );
+          this.cameraShake = Math.max(this.cameraShake, bubbleHit.popped ? 0.34 : 0.22);
+          this.totoro.triggerSquash(1.22, 0.78, 1.18);
+          const hitWorld = this.segmentPointToWorld(this.activeSegment, obs.s, obs.centerX, 0.9);
+          this.particles.spawnBubbleBurst(hitWorld, bubbleHit.popped);
+
+          if (bubbleHit.popped) {
+            this.sound.playBubblePop();
+            this.hud.spawnPopup(
+              '🫧 BUBBLE POP!',
+              '#fbbf24',
+              this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.95, 0)),
+              1.18
+            );
+          } else {
+            this.sound.playBubbleBounce();
+            this.hud.spawnPopup(
+              '🫧 BOING SAVE!',
+              '#22d3ee',
+              this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.9, 0)),
+              1.15
+            );
+          }
+          continue;
+        }
+      }
+
       if (obs.severity === 'hard') {
         const isSwitchingLanes = Math.abs(latAtHit - this.targetLane * LANE_WIDTH) > 0.25;
         const isEdgeGraze = Math.abs(latAtHit - obs.centerX) > obs.halfWidth - 0.14;
@@ -2078,6 +2203,10 @@ export class GameEngine {
     this.barkPoseTimer = 0;
     this.barkBlastComboCount = 0;
     this.barkBlastSfxCooldown = 0;
+    this.bubbleTimer = 0;
+    this.bubbleHitsLeft = 0;
+    this.bubbleIFrames = 0;
+    this.totoro.setBubbleShieldVisual(0, 0, 0);
     this.cameraShake = 0.65;
     this.zoneBannerTimer = 0;
     this.missionToastTimer = 0;
@@ -2421,6 +2550,9 @@ export class GameEngine {
       zoomiesMax: ZOOMIES_DURATION,
       barkTimer: this.barkTimer,
       barkMax: BARK_DURATION,
+      bubbleTimer: this.bubbleTimer,
+      bubbleMax: BUBBLE_DURATION,
+      bubbleHitsLeft: this.isBubbleActive() ? this.bubbleHitsLeft : 0,
       score: this.score,
       bestScore: this.bestScore,
       distance: this.distance,

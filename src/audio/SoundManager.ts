@@ -237,6 +237,8 @@ export class SoundManager {
       setTimeout(() => this.playTone(440, 880, 0.22, 'sine', 0.15), 90);
     } else if (power === 'bark') {
       this.playBarkShockwave(true);
+    } else if (power === 'bubble') {
+      this.playBubbleCast();
     } else {
       // Rising Looney turbo zoomies swoosh + bright power chord
       this.playTone(280, 1480, 0.36, 'sawtooth', 0.12);
@@ -285,6 +287,27 @@ export class SoundManager {
     const freq = 520 + step * 55;
     this.playTone(freq, freq * 1.38, 0.095, 'triangle', 0.095);
     this.playTone(210, 115, 0.07, 'sine', 0.075);
+  }
+
+  public playBubbleCast(): void {
+    if (this.muted || !this.getReadyContext()) return;
+    this.playTone(280, 740, 0.22, 'sine', 0.16);
+    setTimeout(() => this.playTone(540, 1080, 0.14, 'triangle', 0.12), 70);
+    setTimeout(() => this.playTone(880, 1320, 0.11, 'sine', 0.09), 130);
+  }
+
+  public playBubbleBounce(): void {
+    if (this.muted || !this.getReadyContext()) return;
+    this.playTone(220, 690, 0.16, 'sine', 0.19);
+    setTimeout(() => this.playTone(620, 380, 0.12, 'triangle', 0.13), 55);
+    setTimeout(() => this.playTone(760, 1160, 0.11, 'sine', 0.11), 110);
+  }
+
+  public playBubblePop(): void {
+    if (this.muted || !this.getReadyContext()) return;
+    this.playTone(340, 980, 0.085, 'sine', 0.18);
+    this.playNoise(0.075, 1950, 0.16);
+    setTimeout(() => this.playTone(460, 210, 0.11, 'triangle', 0.11), 35);
   }
 
   public playSmashObstacle(): void {

@@ -50,6 +50,12 @@ export const BARK_BLAST_SCORE_BONUS = 80;
 export const BARK_BLAST_COMBO_STEP = 20;
 export const BARK_BLAST_SCORE_CAP = 180;
 export const BARK_BLAST_BONUS_BONES = 2;
+export const BUBBLE_UNLOCK_COST = 60;
+export const BUBBLE_DURATION = 14.0;
+export const BUBBLE_MAX_HITS = 2;
+export const BUBBLE_HIT_IFRAMES = 0.65;
+export const BUBBLE_BOUNCE_SCORE_BONUS = 40;
+export const BUBBLE_SCORE_MULT_BONUS = 1;
 export const SALMON_MULT_DURATION = 7.0;
 
 export const POWER_UPS: PowerUpDef[] = [
@@ -85,6 +91,17 @@ export const POWER_UPS: PowerUpDef[] = [
     duration: BARK_DURATION,
     unlockCost: BARK_UNLOCK_COST,
     accentColor: '#a855f7',
+  },
+  {
+    id: 'bubble',
+    name: 'Bubble Guard',
+    shortName: 'Bubble',
+    icon: '🫧',
+    desc: '14.0s 2-hit crash shield + +1× score multiplier while intact!',
+    chargeBones: DEFAULT_POWER_CHARGE_BONES,
+    duration: BUBBLE_DURATION,
+    unlockCost: BUBBLE_UNLOCK_COST,
+    accentColor: '#22d3ee',
   },
 ];
 
@@ -608,5 +625,70 @@ export function collectForwardBlastTargets<
 
   hits.sort((a, b) => a.distAhead - b.distAhead);
   return hits;
+}
+
+export function computeScoreMultiplier(
+  grandSweepUnlocked: boolean,
+  salmonActive: boolean,
+  bubbleActive: boolean
+): number {
+  return (
+    (grandSweepUnlocked ? 2 : 1) +
+    (salmonActive ? 1 : 0) +
+    (bubbleActive ? BUBBLE_SCORE_MULT_BONUS : 0)
+  );
+}
+
+export interface BubbleHitResolution {
+  absorbed: boolean;
+  ignoredByIFrames: boolean;
+  nextHitsLeft: number;
+  nextTimer: number;
+  nextIFrames: number;
+  scoreGain: number;
+  popped: boolean;
+}
+
+export function resolveBubbleGuardHit(
+  hitsLeft: number,
+  bubbleTimer: number,
+  iFrames: number,
+  scoreMultiplier: number
+): BubbleHitResolution {
+  if (iFrames > 0) {
+    return {
+      absorbed: true,
+      ignoredByIFrames: true,
+      nextHitsLeft: hitsLeft,
+      nextTimer: bubbleTimer,
+      nextIFrames: iFrames,
+      scoreGain: 0,
+      popped: false,
+    };
+  }
+
+  if (hitsLeft > 0 && bubbleTimer > 0) {
+    const nextHitsLeft = hitsLeft - 1;
+    const popped = nextHitsLeft <= 0;
+    return {
+      absorbed: true,
+      ignoredByIFrames: false,
+      nextHitsLeft,
+      nextTimer: popped ? 0 : bubbleTimer,
+      nextIFrames: BUBBLE_HIT_IFRAMES,
+      scoreGain: BUBBLE_BOUNCE_SCORE_BONUS * scoreMultiplier,
+      popped,
+    };
+  }
+
+  return {
+    absorbed: false,
+    ignoredByIFrames: false,
+    nextHitsLeft: 0,
+    nextTimer: 0,
+    nextIFrames: 0,
+    scoreGain: 0,
+    popped: false,
+  };
 }
 

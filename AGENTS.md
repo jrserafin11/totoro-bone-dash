@@ -41,6 +41,9 @@ Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult 
 - **Escalating Dogcatcher Chase & Readable Net Capture**: `dangerLevel` (`0 → 1 → 2` with `8.0s` clean-run decay) and the `2.35s` translucent floor net-capture showcase visibly displaying Totoro's shocked face before the Game Over card appears.
 - **Uncluttered Side-Rail Ready Screen**: `.ready-layer`, `.ready-rail`, 6 picker modals, clear center bone + `"TAP THE BONE! ▼"`.
 - **Slim Mobile Playing HUD**: `#playing-hud-strip` clear of Mute/Pause, lifted `.turn-trigger-btn` above `#power-dock`, and `#pause-stats-card` inside `#pause-modal`.
+- **Far-Sightline Oncoming Hazards**: Distance-scaled oncoming speeds (`rccar`, `tennisball`, `icecream_rush`), visible from far down chained straightaways with zero mid-straight pop-in and strict 90° turn staging.
+- **Uniform 24-Bone Superpower Core & 2-Slot Loadout**: Uniform `24`-bone charge cost across superpowers, unlockable 2-Slot Loadout (`SLOT_2_UNLOCK_COST = 60`), One-Hand Standby Swap button (`#btn-power-swap`), and `160×160` WebP illustrated cartoon medallions (`src/ui/PowerIcons.ts`).
+- **Continuous 54u Sonic "WOOF!" vs. Invincible Zoomies**: Continuous every-frame `54`-unit Sonic "WOOF!" (`bark`) obstacle-piñata stream (`6.5s`, `+2 🦴` & `+80→+180×mult` combo) cleanly differentiated from Invincible Zoomies (`6.0s` survival/distance sprint + auto-turn + `+15×mult` smash).
 
 ---
 

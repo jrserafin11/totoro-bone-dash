@@ -42,6 +42,10 @@ export class Totoro {
   private readonly exclamationGroup: THREE.Group;
   private readonly starHaloGroup: THREE.Group;
   private readonly auraRing: THREE.Mesh;
+  private readonly bubbleShieldGroup: THREE.Group;
+  private readonly bubbleShellMat: THREE.MeshBasicMaterial;
+  private readonly bubbleRimMat: THREE.MeshBasicMaterial;
+  private readonly bubbleGlossMat: THREE.MeshBasicMaterial;
   private readonly groundShadow: THREE.Mesh;
 
   // 3D Cosmetic Accessories
@@ -470,6 +474,53 @@ export class Totoro {
     this.auraRing.position.set(0, 0.05, 0);
     this.auraRing.visible = false;
     this.root.add(this.auraRing);
+
+    // Pre-allocated translucent cartoon Bubble Guard shield (zero per-cast GPU allocations)
+    this.bubbleShieldGroup = new THREE.Group();
+    this.bubbleShieldGroup.position.set(0, 0.56, -0.08);
+    this.bubbleShieldGroup.scale.set(1.02, 0.94, 1.24);
+    this.bubbleShieldGroup.visible = false;
+
+    this.bubbleShellMat = new THREE.MeshBasicMaterial({
+      color: 0x38e8ff,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+    });
+    const bubbleShell = new THREE.Mesh(new THREE.SphereGeometry(0.92, 20, 16), this.bubbleShellMat);
+
+    this.bubbleRimMat = new THREE.MeshBasicMaterial({
+      color: 0x06b6d4,
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+    });
+    const bubbleRim = new THREE.Mesh(new THREE.SphereGeometry(0.955, 20, 16), this.bubbleRimMat);
+
+    const pinkSheenMat = new THREE.MeshBasicMaterial({
+      color: 0xf472b6,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+    });
+    const pinkSheen = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.032, 6, 20), pinkSheenMat);
+    pinkSheen.rotation.set(Math.PI * 0.32, Math.PI * 0.18, 0);
+
+    this.bubbleGlossMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const glossBig = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), this.bubbleGlossMat);
+    glossBig.position.set(-0.42, 0.48, 0.52);
+    glossBig.scale.set(1.15, 0.55, 0.7);
+    const glossSmall = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), this.bubbleGlossMat);
+    glossSmall.position.set(-0.24, 0.68, 0.44);
+
+    this.bubbleShieldGroup.add(bubbleRim, bubbleShell, pinkSheen, glossBig, glossSmall);
+    this.root.add(this.bubbleShieldGroup);
   }
 
   private buildAccessories(): void {
@@ -642,11 +693,55 @@ export class Totoro {
     this.squashScale.set(sx, sy, sz);
   }
 
+  public setBubbleShieldVisual(hitsLeft: number, time: number, iFrames = 0): void {
+    if (hitsLeft <= 0) {
+      this.bubbleShieldGroup.visible = false;
+      return;
+    }
+
+    this.bubbleShieldGroup.visible = true;
+    const isWarn = hitsLeft === 1;
+    this.bubbleShellMat.color.setHex(isWarn ? 0xfbbf24 : 0x38e8ff);
+    this.bubbleRimMat.color.setHex(isWarn ? 0xf59e0b : 0x06b6d4);
+
+    if (isWarn) {
+      this.bubbleShellMat.opacity = 0.28 + Math.sin(time * 13.5) * 0.06;
+      this.bubbleRimMat.opacity = 0.64 + Math.sin(time * 13.5) * 0.16;
+    } else {
+      this.bubbleShellMat.opacity = 0.24;
+      this.bubbleRimMat.opacity = 0.56;
+    }
+
+    const basePulse = isWarn
+      ? 1 + Math.sin(time * 13.5) * 0.065
+      : 1 + Math.sin(time * 5.2) * 0.03;
+    const bounceWobble = iFrames > 0 ? Math.sin(iFrames * 32) * 0.09 : 0;
+    this.bubbleShieldGroup.scale.set(
+      1.02 * (basePulse - bounceWobble),
+      0.94 * (basePulse + bounceWobble),
+      1.24 * (basePulse - bounceWobble * 0.5)
+    );
+    this.bubbleShieldGroup.rotation.y = Math.sin(time * 1.9) * 0.14;
+  }
+
+  public getBubbleShieldVisualState(): {
+    visible: boolean;
+    shellColorHex: number;
+    rimColorHex: number;
+  } {
+    return {
+      visible: this.bubbleShieldGroup.visible,
+      shellColorHex: this.bubbleShellMat.color.getHex(),
+      rimColorHex: this.bubbleRimMat.color.getHex(),
+    };
+  }
+
   public setPoseReady(t: number): void {
     this.applyFacialExpression('happy', t);
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
+    this.bubbleShieldGroup.visible = false;
     this.setJumpHeight(0);
 
     if (this.currentAccessory === 'propeller') {
@@ -681,6 +776,7 @@ export class Totoro {
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
+    this.bubbleShieldGroup.visible = false;
     this.setJumpHeight(0);
 
     if (this.currentAccessory === 'propeller') {
@@ -710,6 +806,7 @@ export class Totoro {
     this.applyFacialExpression('panicked', t);
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
+    this.bubbleShieldGroup.visible = false;
     this.exclamationGroup.visible = true;
     this.setJumpHeight(0);
 
@@ -752,7 +849,8 @@ export class Totoro {
     goldenTrailActive = false,
     zoomiesActive = false,
     barkActive = false,
-    barkPulseStrength = 0
+    barkPulseStrength = 0,
+    bubbleHitsLeft = 0
   ): void {
     this.exclamationGroup.visible = false;
 
@@ -882,7 +980,14 @@ export class Totoro {
       this.bodyGroup.rotation.z += Math.sin(this.runPhase * 1.5) * 0.14;
     }
 
-    if (zoomiesActive || barkActive || multiplierActive || magnetActive || goldenTrailActive) {
+    if (
+      zoomiesActive ||
+      barkActive ||
+      bubbleHitsLeft > 0 ||
+      multiplierActive ||
+      magnetActive ||
+      goldenTrailActive
+    ) {
       this.auraRing.visible = true;
       const mat = this.auraRing.material as THREE.MeshBasicMaterial;
       mat.color.setHex(
@@ -890,11 +995,15 @@ export class Totoro {
           ? 0x38bdf8
           : barkActive
             ? 0xa855f7
-            : multiplierActive || goldenTrailActive
-              ? 0xffd43b
-              : 0xff7b54
+            : bubbleHitsLeft >= 2
+              ? 0x22d3ee
+              : bubbleHitsLeft === 1
+                ? 0xfbbf24
+                : multiplierActive || goldenTrailActive
+                  ? 0xffd43b
+                  : 0xff7b54
       );
-      const fastAura = zoomiesActive || barkActive;
+      const fastAura = zoomiesActive || barkActive || bubbleHitsLeft === 1;
       const pulse = 1 + Math.sin(this.runPhase * (fastAura ? 1.4 : 0.8)) * (fastAura ? 0.18 : 0.12);
       this.auraRing.scale.setScalar(pulse);
     } else {
@@ -908,6 +1017,7 @@ export class Totoro {
     this.starHaloGroup.visible = true;
     this.starHaloGroup.rotation.y = t * 9;
     this.auraRing.visible = false;
+    this.bubbleShieldGroup.visible = false;
     this.setJumpHeight(0);
 
     if (this.currentAccessory === 'propeller') {

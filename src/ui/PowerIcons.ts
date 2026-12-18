@@ -2,11 +2,13 @@ import type { PowerUpId } from '../game/types';
 import magnetIconUrl from '../assets/icons/power-magnet.webp';
 import zoomiesIconUrl from '../assets/icons/power-zoomies.webp';
 import barkIconUrl from '../assets/icons/power-bark.webp';
+import bubbleIconUrl from '../assets/icons/power-bubble.webp';
 
 export const POWER_ICON_URLS: Record<PowerUpId, string> = {
   magnet: magnetIconUrl,
   zoomies: zoomiesIconUrl,
   bark: barkIconUrl,
+  bubble: bubbleIconUrl,
 };
 
 export function getPowerIconUrl(id: PowerUpId): string {
