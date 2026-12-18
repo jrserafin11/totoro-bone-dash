@@ -12,7 +12,6 @@ import {
   ACCESSORIES,
   accumulatePowerCharge,
   BARK_BLAST_RANGE,
-  BARK_BLAST_SCORE_BONUS,
   BARK_DURATION,
   BARK_PULSE_INTERVAL,
   BIOME_LABELS,
@@ -21,6 +20,7 @@ import {
   CHICKEN_MAGNET_PULL_DIST_SQ,
   clamp,
   collectForwardBlastTargets,
+  computeBarkBlastReward,
   computeTreatRewards,
   DANGER_DECAY_DURATION,
   dirForward,
@@ -49,6 +49,7 @@ import {
   TRACK_WIDTH,
   ZONE_LENGTH,
   ZOOMIES_DURATION,
+  ZOOMIES_SMASH_SCORE_BONUS,
 } from './config';
 import {
   advanceMissions,
@@ -272,6 +273,7 @@ export class GameEngine {
   private barkTimer = 0;
   private barkPulseAccum = 0;
   private barkPoseTimer = 0;
+  private barkBlastComboCount = 0;
   private boneStreak = 0;
   private footstepAccum = 0;
   private zoneBannerTimer = 0;
@@ -781,6 +783,7 @@ export class GameEngine {
     } else if (selectedId === 'bark') {
       this.barkTimer = def.duration;
       this.barkPulseAccum = 0;
+      this.barkBlastComboCount = 0;
       this.excitedTimer = Math.max(this.excitedTimer, def.duration);
       this.dangerLevel = 0;
       this.dangerTimer = 0;
@@ -828,7 +831,9 @@ export class GameEngine {
       BARK_BLAST_RANGE
     );
     const mult = this.getScoreMultiplier();
+    const bankMult = this.getTreatBankMultiplier();
     let blastPopups = 0;
+    let bankDirty = false;
 
     for (const { segment, obstacle } of targets) {
       obstacle.hit = true;
@@ -839,23 +844,43 @@ export class GameEngine {
         obstacle.anvilState = 'landed';
       }
 
-      this.score += BARK_BLAST_SCORE_BONUS * mult;
+      const reward = computeBarkBlastReward(this.barkBlastComboCount, mult, bankMult);
+      this.barkBlastComboCount += 1;
+
+      this.score += reward.scoreGain;
       if (this.score > this.bestScore) {
         this.bestScore = Math.floor(this.score);
         this.isNewBest = true;
       }
 
+      this.bones += reward.runBoneGain;
+      this.bank.bones += reward.bankBoneGain;
+      bankDirty = true;
+      this.recordMissionProgress('grab_bones', reward.runBoneGain);
+
       const obsWorld = this.segmentPointToWorld(segment, obstacle.s, obstacle.centerX, 0.9);
-      this.particles.spawnSonicBlastBurst(obsWorld);
+      this.particles.spawnSonicBlastBurst(obsWorld, true);
       if (blastPopups < 3) {
         blastPopups += 1;
+        const label =
+          this.barkBlastComboCount === 1
+            ? `BARK BLAST! +${reward.runBoneGain} 🦴`
+            : `WOOF ×${this.barkBlastComboCount}! +${reward.runBoneGain} 🦴`;
+        const popupScale =
+          this.barkBlastComboCount === 1
+            ? 1.14
+            : Math.min(1.34, 1.12 + this.barkBlastComboCount * 0.03);
         this.hud.spawnPopup(
-          'BARK BLAST!',
-          '#2dd4bf',
-          obsWorld.clone().add(new THREE.Vector3(0, 0.9, 0)),
-          1.12
+          label,
+          '#ffd43b',
+          obsWorld.clone().add(new THREE.Vector3(0, 0.95, 0)),
+          popupScale
         );
       }
+    }
+
+    if (bankDirty) {
+      this.saveBank();
     }
 
     if (isInitial) {
@@ -1016,6 +1041,7 @@ export class GameEngine {
     this.barkTimer = 0;
     this.barkPulseAccum = 0;
     this.barkPoseTimer = 0;
+    this.barkBlastComboCount = 0;
     this.boneStreak = 0;
     this.footstepAccum = 0;
     this.zoneBannerTimer = 0;
@@ -1843,7 +1869,11 @@ export class GameEngine {
         obs.mesh.visible = false;
         this.sound.playSmashObstacle();
         this.cameraShake = Math.max(this.cameraShake, 0.28);
-        this.score += 40 * this.getScoreMultiplier();
+        this.score += ZOOMIES_SMASH_SCORE_BONUS * this.getScoreMultiplier();
+        if (this.score > this.bestScore) {
+          this.bestScore = Math.floor(this.score);
+          this.isNewBest = true;
+        }
         this.particles.spawnCrashStars(
           this.segmentPointToWorld(this.activeSegment, obs.s, obs.centerX, 0.8)
         );
@@ -2030,6 +2060,7 @@ export class GameEngine {
     this.barkTimer = 0;
     this.barkPulseAccum = 0;
     this.barkPoseTimer = 0;
+    this.barkBlastComboCount = 0;
     this.cameraShake = 0.65;
     this.zoneBannerTimer = 0;
     this.missionToastTimer = 0;

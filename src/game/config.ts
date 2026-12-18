@@ -40,11 +40,15 @@ export const SLOT_2_UNLOCK_COST = 60;
 export const SUPER_MAGNET_DURATION = 9.0;
 export const SUPER_MAGNET_PULL_DIST_SQ = 180;
 export const ZOOMIES_DURATION = 6.0;
+export const ZOOMIES_SMASH_SCORE_BONUS = 15;
 export const BARK_UNLOCK_COST = 40;
-export const BARK_DURATION = 4.5;
-export const BARK_PULSE_INTERVAL = 1.35;
-export const BARK_BLAST_RANGE = 28;
-export const BARK_BLAST_SCORE_BONUS = 50;
+export const BARK_DURATION = 6.5;
+export const BARK_PULSE_INTERVAL = 1.0;
+export const BARK_BLAST_RANGE = 38;
+export const BARK_BLAST_SCORE_BONUS = 80;
+export const BARK_BLAST_COMBO_STEP = 20;
+export const BARK_BLAST_SCORE_CAP = 180;
+export const BARK_BLAST_BONUS_BONES = 2;
 export const SALMON_MULT_DURATION = 7.0;
 
 export const POWER_UPS: PowerUpDef[] = [
@@ -64,7 +68,7 @@ export const POWER_UPS: PowerUpDef[] = [
     name: 'Invincible Zoomies',
     shortName: 'Zoomies',
     icon: '⚡',
-    desc: 'Turbo speed + smash obstacles & auto-turn!',
+    desc: '6.0s invincible turbo sprint + auto-turns tricky corners!',
     chargeBones: DEFAULT_POWER_CHARGE_BONES,
     duration: ZOOMIES_DURATION,
     unlockCost: 0,
@@ -75,7 +79,7 @@ export const POWER_UPS: PowerUpDef[] = [
     name: 'Sonic WOOF!',
     shortName: 'WOOF!',
     icon: '🔊',
-    desc: 'Clears danger & blasts obstacles ahead with sonic waves!',
+    desc: '6.5s sonic waves blast obstacles into bonus 🦴 & combo score + push catcher back!',
     chargeBones: DEFAULT_POWER_CHARGE_BONES,
     duration: BARK_DURATION,
     unlockCost: BARK_UNLOCK_COST,
@@ -541,6 +545,31 @@ export function computeTreatRewards(
   return {
     scoreGain: baseScore * scoreMultiplier,
     bankBoneGain: kind === 'bone' ? bankMultiplier : 0,
+  };
+}
+
+export interface BarkBlastRewardResult {
+  baseScoreBonus: number;
+  scoreGain: number;
+  runBoneGain: number;
+  bankBoneGain: number;
+}
+
+export function computeBarkBlastReward(
+  comboIndex: number,
+  scoreMultiplier: number,
+  bankMultiplier: number
+): BarkBlastRewardResult {
+  const step = Math.max(0, Math.floor(comboIndex));
+  const baseScoreBonus = Math.min(
+    BARK_BLAST_SCORE_CAP,
+    BARK_BLAST_SCORE_BONUS + step * BARK_BLAST_COMBO_STEP
+  );
+  return {
+    baseScoreBonus,
+    scoreGain: baseScoreBonus * scoreMultiplier,
+    runBoneGain: BARK_BLAST_BONUS_BONES,
+    bankBoneGain: BARK_BLAST_BONUS_BONES * bankMultiplier,
   };
 }
 

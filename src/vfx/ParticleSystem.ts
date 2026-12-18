@@ -106,9 +106,9 @@ export class ParticleSystem {
 
     slot.active = true;
     slot.age = 0;
-    slot.life = 0.62;
+    slot.life = 0.68;
     slot.baseY = Math.max(0.85, origin.y);
-    slot.vel.copy(this.tmpDir).multiplyScalar(45);
+    slot.vel.copy(this.tmpDir).multiplyScalar(56);
     slot.group.position.set(origin.x, slot.baseY, origin.z);
     slot.group.rotation.set(0, yaw, 0);
     slot.group.scale.set(0.55, 0.55, 1);
@@ -118,21 +118,24 @@ export class ParticleSystem {
     slot.group.visible = true;
   }
 
-  public spawnSonicBlastBurst(pos: THREE.Vector3): void {
-    const palette = [0x2dd4bf, 0xa855f7, 0xffd43b] as const;
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const spd = 4.0 + Math.random() * 2.8;
+  public spawnSonicBlastBurst(pos: THREE.Vector3, isPinata = false): void {
+    const palette = isPinata
+      ? ([0xffd43b, 0xfff3bf, 0x2dd4bf, 0xa855f7] as const)
+      : ([0x2dd4bf, 0xa855f7, 0xffd43b] as const);
+    const count = isPinata ? 14 : 12;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const spd = (isPinata ? 4.4 : 4.0) + Math.random() * 2.8;
       this.spawnOne(
         pos.x,
         pos.y + 0.15,
         pos.z,
         Math.cos(a) * spd,
-        2.6 + Math.random() * 3.0,
+        (isPinata ? 3.2 : 2.6) + Math.random() * (isPinata ? 3.8 : 3.0),
         Math.sin(a) * spd,
         palette[i % palette.length],
-        0.52,
-        0.88,
+        isPinata ? 0.58 : 0.52,
+        isPinata ? 0.95 : 0.88,
         0.08,
         -11
       );
