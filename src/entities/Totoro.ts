@@ -767,7 +767,7 @@ export class Totoro {
     this.applyFacialExpression(
       zoomiesActive || barkActive ? 'excited' : mood,
       this.runPhase * 0.25,
-      barkPulseStrength > 0.05
+      barkActive || barkPulseStrength > 0.05
     );
 
     if (this.currentAccessory === 'propeller') {
@@ -865,12 +865,15 @@ export class Totoro {
       this.tailTipPivot.rotation.set(0, wag * 0.55, 0);
     }
 
-    if (barkPulseStrength > 0.01) {
-      this.headGroup.rotation.x += barkPulseStrength * 0.36;
-      this.leftEarPivot.rotation.x += barkPulseStrength * 0.45;
-      this.leftEarPivot.rotation.z -= barkPulseStrength * 0.25;
-      this.rightEarPivot.rotation.x += barkPulseStrength * 0.45;
-      this.rightEarPivot.rotation.z += barkPulseStrength * 0.25;
+    const sustainedBark = barkActive
+      ? Math.max(barkPulseStrength, 0.58 + Math.sin(this.runPhase * 2.2) * 0.16)
+      : barkPulseStrength;
+    if (sustainedBark > 0.01) {
+      this.headGroup.rotation.x += sustainedBark * 0.32;
+      this.leftEarPivot.rotation.x += sustainedBark * 0.4;
+      this.leftEarPivot.rotation.z -= sustainedBark * 0.22;
+      this.rightEarPivot.rotation.x += sustainedBark * 0.4;
+      this.rightEarPivot.rotation.z += sustainedBark * 0.22;
     }
 
     this.starHaloGroup.visible = mood === 'panicked' && !zoomiesActive;
@@ -964,7 +967,7 @@ export class Totoro {
     this.happyMouthGroup.visible = !showOpenMouth;
     this.shockedMouthGroup.visible = showOpenMouth;
     if (isBarking && !isShocked) {
-      const barkPulse = 1.05 + Math.sin(animTime * 28) * 0.14;
+      const barkPulse = 1.06 + Math.sin(animTime * 26) * 0.16;
       this.shockedMouthGroup.scale.set(1.12, barkPulse, 1.12);
     } else {
       this.shockedMouthGroup.scale.set(1, 1, 1);

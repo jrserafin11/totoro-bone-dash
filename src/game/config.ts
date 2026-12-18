@@ -43,8 +43,9 @@ export const ZOOMIES_DURATION = 6.0;
 export const ZOOMIES_SMASH_SCORE_BONUS = 15;
 export const BARK_UNLOCK_COST = 40;
 export const BARK_DURATION = 6.5;
-export const BARK_PULSE_INTERVAL = 1.0;
-export const BARK_BLAST_RANGE = 38;
+export const BARK_VISUAL_RING_INTERVAL = 0.25;
+export const BARK_BLAST_SFX_COOLDOWN = 0.16;
+export const BARK_BLAST_RANGE = 54;
 export const BARK_BLAST_SCORE_BONUS = 80;
 export const BARK_BLAST_COMBO_STEP = 20;
 export const BARK_BLAST_SCORE_CAP = 180;
@@ -79,7 +80,7 @@ export const POWER_UPS: PowerUpDef[] = [
     name: 'Sonic WOOF!',
     shortName: 'WOOF!',
     icon: '🔊',
-    desc: '6.5s sonic waves blast obstacles into bonus 🦴 & combo score + push catcher back!',
+    desc: '6.5s continuous sonic wave clears hazards far ahead into bonus 🦴 & combo score!',
     chargeBones: DEFAULT_POWER_CHARGE_BONES,
     duration: BARK_DURATION,
     unlockCost: BARK_UNLOCK_COST,
@@ -597,7 +598,7 @@ export function collectForwardBlastTargets<
         hits.push({ segment: seg, obstacle: obs, distAhead });
       }
     }
-    if (seg.junctionKind === 'straight' && seg.straightBranch !== null) {
+    if (seg.junctionKind === 'straight' && seg.straightBranch !== null && seg.length > 0) {
       baseOffset += seg.length;
       seg = seg.straightBranch;
     } else {
@@ -605,6 +606,7 @@ export function collectForwardBlastTargets<
     }
   }
 
+  hits.sort((a, b) => a.distAhead - b.distAhead);
   return hits;
 }
 

@@ -23,6 +23,8 @@ interface SonicWave {
   active: boolean;
 }
 
+export const SONIC_WAVE_POOL_SIZE = 12;
+
 export class ParticleSystem {
   private readonly particles: Particle[] = [];
   private readonly sonicWaves: SonicWave[] = [];
@@ -52,7 +54,7 @@ export class ParticleSystem {
     const innerGeo = new THREE.TorusGeometry(0.68, 0.085, 8, 24);
     const inkGeo = new THREE.TorusGeometry(0.95, 0.175, 8, 28);
 
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < SONIC_WAVE_POOL_SIZE; i++) {
       const outerMat = new THREE.MeshBasicMaterial({
         color: 0x2dd4bf,
         transparent: true,
@@ -88,15 +90,22 @@ export class ParticleSystem {
         inkMat,
         vel: new THREE.Vector3(),
         age: 0,
-        life: 0.62,
+        life: 0.78,
         baseY: 0.9,
         active: false,
       });
     }
   }
 
-  public spawnSonicWave(origin: THREE.Vector3, forwardDir: THREE.Vector3, yaw: number): void {
-    const slot = this.sonicWaves.find((w) => !w.active) ?? this.sonicWaves[0];
+  public spawnSonicWave(
+    origin: THREE.Vector3,
+    forwardDir: THREE.Vector3,
+    yaw: number,
+    runnerSpeed = 0
+  ): void {
+    const slot =
+      this.sonicWaves.find((w) => !w.active) ??
+      this.sonicWaves.reduce((oldest, w) => (w.age > oldest.age ? w : oldest), this.sonicWaves[0]);
     this.tmpDir.copy(forwardDir);
     if (this.tmpDir.lengthSq() < 1e-6) {
       this.tmpDir.set(0, 0, -1);
@@ -106,9 +115,9 @@ export class ParticleSystem {
 
     slot.active = true;
     slot.age = 0;
-    slot.life = 0.68;
+    slot.life = 0.78;
     slot.baseY = Math.max(0.85, origin.y);
-    slot.vel.copy(this.tmpDir).multiplyScalar(56);
+    slot.vel.copy(this.tmpDir).multiplyScalar(Math.max(0, runnerSpeed) + 72);
     slot.group.position.set(origin.x, slot.baseY, origin.z);
     slot.group.rotation.set(0, yaw, 0);
     slot.group.scale.set(0.55, 0.55, 1);
@@ -285,8 +294,8 @@ export class ParticleSystem {
       w.group.position.addScaledVector(w.vel, dt);
       const t = w.age / w.life;
       w.group.position.y = w.baseY + (1.45 - w.baseY) * t;
-      w.group.scale.set(0.55 + (3.9 - 0.55) * t, 0.55 + (2.4 - 0.55) * t, 1 + 0.35 * t);
-      const fade = t > 0.6 ? Math.max(0, 1 - (t - 0.6) / 0.4) : 1;
+      w.group.scale.set(0.55 + (4.2 - 0.55) * t, 0.55 + (2.4 - 0.55) * t, 1 + 0.35 * t);
+      const fade = t > 0.65 ? Math.max(0, 1 - (t - 0.65) / 0.35) : 1;
       w.outerMat.opacity = 0.94 * fade;
       w.innerMat.opacity = 0.92 * fade;
       w.inkMat.opacity = 0.88 * fade;

@@ -12,8 +12,9 @@ import {
   ACCESSORIES,
   accumulatePowerCharge,
   BARK_BLAST_RANGE,
+  BARK_BLAST_SFX_COOLDOWN,
   BARK_DURATION,
-  BARK_PULSE_INTERVAL,
+  BARK_VISUAL_RING_INTERVAL,
   BIOME_LABELS,
   CAMERA_FAR,
   CHICKEN_MAGNET_DURATION,
@@ -271,9 +272,10 @@ export class GameEngine {
   private zoomiesTurnGrace = false;
   private zoomiesAutoBuffered = false;
   private barkTimer = 0;
-  private barkPulseAccum = 0;
+  private barkRingAccum = 0;
   private barkPoseTimer = 0;
   private barkBlastComboCount = 0;
+  private barkBlastSfxCooldown = 0;
   private boneStreak = 0;
   private footstepAccum = 0;
   private zoneBannerTimer = 0;
@@ -782,14 +784,25 @@ export class GameEngine {
       );
     } else if (selectedId === 'bark') {
       this.barkTimer = def.duration;
-      this.barkPulseAccum = 0;
+      this.barkRingAccum = 0;
+      this.barkPoseTimer = 0.42;
       this.barkBlastComboCount = 0;
+      this.barkBlastSfxCooldown = BARK_BLAST_SFX_COOLDOWN;
       this.excitedTimer = Math.max(this.excitedTimer, def.duration);
       this.dangerLevel = 0;
       this.dangerTimer = 0;
       this.tripShockTimer = 0;
       this.dogGap = Math.max(this.dogGap, this.getChaseDist() + 8.5);
-      this.emitSonicBarkPulse(true);
+      this.totoro.triggerSquash(1.18, 1.16, 0.84);
+      this.cameraShake = Math.max(this.cameraShake, 0.3);
+      this.emitSonicStreamRing(true);
+      this.sweepSonicBarkStream();
+      this.hud.spawnPopup(
+        '🔊 SONIC WOOF!',
+        '#a855f7',
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
+        1.25
+      );
     } else {
       this.zoomiesTimer = def.duration;
       this.excitedTimer = Math.max(this.excitedTimer, def.duration);
@@ -808,32 +821,30 @@ export class GameEngine {
     }
   }
 
-  private emitSonicBarkPulse(isInitial: boolean): void {
-    this.barkPoseTimer = 0.42;
-    this.totoro.triggerSquash(1.18, 1.16, 0.84);
-    this.cameraShake = Math.max(this.cameraShake, isInitial ? 0.3 : 0.16);
-    if (!isInitial) {
-      this.sound.playBarkShockwave(false);
-    }
-
+  private emitSonicStreamRing(isInitial: boolean): void {
     const forward = dirForward(this.activeSegment.dirIndex);
     const yaw = dirYaw(this.activeSegment.dirIndex);
     const snoutOrigin = this.totoroWorldPos
       .clone()
       .addScaledVector(forward, 0.75)
       .add(new THREE.Vector3(0, 0.88, 0));
-    this.particles.spawnSonicWave(snoutOrigin, forward, yaw);
-    this.particles.spawnSonicBlastBurst(snoutOrigin);
+    this.particles.spawnSonicWave(snoutOrigin, forward, yaw, this.speed);
+    if (isInitial) {
+      this.particles.spawnSonicBlastBurst(snoutOrigin);
+    }
+  }
 
+  private sweepSonicBarkStream(): void {
     const targets = collectForwardBlastTargets(
       this.activeSegment,
       this.totoroS,
       BARK_BLAST_RANGE
     );
+    if (targets.length === 0) return;
+
     const mult = this.getScoreMultiplier();
     const bankMult = this.getTreatBankMultiplier();
     let blastPopups = 0;
-    let bankDirty = false;
 
     for (const { segment, obstacle } of targets) {
       obstacle.hit = true;
@@ -855,7 +866,6 @@ export class GameEngine {
 
       this.bones += reward.runBoneGain;
       this.bank.bones += reward.bankBoneGain;
-      bankDirty = true;
       this.recordMissionProgress('grab_bones', reward.runBoneGain);
 
       const obsWorld = this.segmentPointToWorld(segment, obstacle.s, obstacle.centerX, 0.9);
@@ -879,24 +889,12 @@ export class GameEngine {
       }
     }
 
-    if (bankDirty) {
-      this.saveBank();
-    }
-
-    if (isInitial) {
-      this.hud.spawnPopup(
-        '🔊 SONIC WOOF!',
-        '#a855f7',
-        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
-        1.25
-      );
-    } else if (blastPopups === 0) {
-      this.hud.spawnPopup(
-        'WOOF!',
-        '#2dd4bf',
-        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.95, 0)),
-        1.04
-      );
+    this.saveBank();
+    this.barkPoseTimer = Math.max(this.barkPoseTimer, 0.22);
+    this.cameraShake = Math.max(this.cameraShake, 0.08);
+    if (this.barkBlastSfxCooldown <= 0) {
+      this.sound.playBarkBlastPop(this.barkBlastComboCount);
+      this.barkBlastSfxCooldown = BARK_BLAST_SFX_COOLDOWN;
     }
   }
 
@@ -1039,9 +1037,10 @@ export class GameEngine {
     this.zoomiesTurnGrace = false;
     this.zoomiesAutoBuffered = false;
     this.barkTimer = 0;
-    this.barkPulseAccum = 0;
+    this.barkRingAccum = 0;
     this.barkPoseTimer = 0;
     this.barkBlastComboCount = 0;
+    this.barkBlastSfxCooldown = 0;
     this.boneStreak = 0;
     this.footstepAccum = 0;
     this.zoneBannerTimer = 0;
@@ -1380,15 +1379,15 @@ export class GameEngine {
     if (this.barkTimer > 0) {
       this.barkTimer = Math.max(0, this.barkTimer - dt);
       if (this.barkTimer > 0) {
-        this.barkPulseAccum += dt;
-        while (this.barkPulseAccum >= BARK_PULSE_INTERVAL) {
-          this.barkPulseAccum -= BARK_PULSE_INTERVAL;
-          this.emitSonicBarkPulse(false);
-        }
+        this.dangerLevel = 0;
+        this.dangerTimer = 0;
       }
     }
     if (this.barkPoseTimer > 0) {
       this.barkPoseTimer = Math.max(0, this.barkPoseTimer - dt);
+    }
+    if (this.barkBlastSfxCooldown > 0) {
+      this.barkBlastSfxCooldown = Math.max(0, this.barkBlastSfxCooldown - dt);
     }
 
     const effectiveSpeed = isZoomiesActive ? this.speed * 1.32 : this.speed;
@@ -1533,6 +1532,19 @@ export class GameEngine {
     this.totoroWorldPos.copy(
       this.segmentPointToWorld(this.activeSegment, this.totoroS, this.lateralX, this.posY)
     );
+    if (this.barkTimer > 0) {
+      if (didTurn) {
+        this.barkRingAccum = 0;
+        this.emitSonicStreamRing(false);
+      } else {
+        this.barkRingAccum += dt;
+        if (this.barkRingAccum >= BARK_VISUAL_RING_INTERVAL) {
+          this.barkRingAccum %= BARK_VISUAL_RING_INTERVAL;
+          this.emitSonicStreamRing(false);
+        }
+      }
+      this.sweepSonicBarkStream();
+    }
     this.currentYaw = lerp(this.currentYaw, this.targetYaw, 1 - Math.exp(-16 * dt));
 
     this.totoro.root.position.copy(this.totoroWorldPos);
@@ -1600,7 +1612,7 @@ export class GameEngine {
     // Escalating Dogcatcher distance
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     const chaseDist = this.getChaseDist();
-    let targetGap = chaseDist + 6.5;
+    let targetGap = this.barkTimer > 0 ? chaseDist + 8.5 : chaseDist + 6.5;
     let creepRightOffset = 0;
 
     if (this.dangerLevel === 1) {
@@ -1685,6 +1697,10 @@ export class GameEngine {
       } else if (ev.type === 'icecream_dust') {
         this.particles.spawnDustPuff(ev.worldPos, 2);
       }
+    }
+
+    if (this.barkTimer > 0) {
+      this.sweepSonicBarkStream();
     }
 
     this.particles.update(dt);
@@ -2058,9 +2074,10 @@ export class GameEngine {
     this.zoomiesTurnGrace = false;
     this.zoomiesAutoBuffered = false;
     this.barkTimer = 0;
-    this.barkPulseAccum = 0;
+    this.barkRingAccum = 0;
     this.barkPoseTimer = 0;
     this.barkBlastComboCount = 0;
+    this.barkBlastSfxCooldown = 0;
     this.cameraShake = 0.65;
     this.zoneBannerTimer = 0;
     this.missionToastTimer = 0;

@@ -279,6 +279,14 @@ export class SoundManager {
     this.playTone(680, 1240, 0.24, 'sine', 0.11 * scale);
   }
 
+  public playBarkBlastPop(comboCount = 1): void {
+    if (this.muted || !this.getReadyContext()) return;
+    const step = Math.min(8, Math.max(0, comboCount - 1));
+    const freq = 520 + step * 55;
+    this.playTone(freq, freq * 1.38, 0.095, 'triangle', 0.095);
+    this.playTone(210, 115, 0.07, 'sine', 0.075);
+  }
+
   public playSmashObstacle(): void {
     // Punchy Looney Tunes obstacle bash
     this.playTone(320, 120, 0.14, 'square', 0.16);
