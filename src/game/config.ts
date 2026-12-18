@@ -692,3 +692,97 @@ export function resolveBubbleGuardHit(
   };
 }
 
+export const MOBILE_MAX_PIXEL_RATIO = 1.75;
+export const DESKTOP_MAX_PIXEL_RATIO = 2.0;
+export const MOBILE_SHADOW_MAP_SIZE = 1024;
+export const DESKTOP_SHADOW_MAP_SIZE = 2048;
+export const MOBILE_MAX_ANISOTROPY = 4;
+export const DESKTOP_MAX_ANISOTROPY = 8;
+
+export interface WebGLQualityBudget {
+  isMobile: boolean;
+  maxPixelRatio: number;
+  pixelRatio: number;
+  shadowMapSize: number;
+  maxAnisotropy: number;
+}
+
+export function resolveWebGLQualityBudget(input: {
+  isCoarsePointer: boolean;
+  maxTouchPoints: number;
+  viewportWidth: number;
+  devicePixelRatio: number;
+}): WebGLQualityBudget {
+  const isMobile =
+    input.isCoarsePointer || (input.maxTouchPoints > 0 && input.viewportWidth <= 900);
+  const maxPixelRatio = isMobile ? MOBILE_MAX_PIXEL_RATIO : DESKTOP_MAX_PIXEL_RATIO;
+  const rawDpr =
+    Number.isFinite(input.devicePixelRatio) && input.devicePixelRatio > 0
+      ? input.devicePixelRatio
+      : 1;
+  return {
+    isMobile,
+    maxPixelRatio,
+    pixelRatio: Math.min(rawDpr, maxPixelRatio),
+    shadowMapSize: isMobile ? MOBILE_SHADOW_MAP_SIZE : DESKTOP_SHADOW_MAP_SIZE,
+    maxAnisotropy: isMobile ? MOBILE_MAX_ANISOTROPY : DESKTOP_MAX_ANISOTROPY,
+  };
+}
+
+export interface WebGLLifecycleEvent {
+  preventDefault?: () => void;
+}
+
+export interface WebGLLifecycleTarget {
+  addEventListener: (
+    type: string,
+    listener: (event: WebGLLifecycleEvent) => void,
+    options?: boolean
+  ) => void;
+  removeEventListener: (
+    type: string,
+    listener: (event: WebGLLifecycleEvent) => void,
+    options?: boolean
+  ) => void;
+}
+
+export interface WebGLLifecycleDoc {
+  hidden?: boolean;
+  visibilityState?: string;
+  addEventListener: (type: string, listener: () => void) => void;
+  removeEventListener: (type: string, listener: () => void) => void;
+}
+
+export function bindWebGLLifecycle(
+  canvas: WebGLLifecycleTarget,
+  doc: WebGLLifecycleDoc,
+  handlers: {
+    onContextLost: () => void;
+    onContextRestored: () => void;
+    onHidden: () => void;
+  }
+): () => void {
+  const handleLost = (event: WebGLLifecycleEvent): void => {
+    event.preventDefault?.();
+    handlers.onContextLost();
+  };
+  const handleRestored = (): void => {
+    handlers.onContextRestored();
+  };
+  const handleVisibilityChange = (): void => {
+    if (doc.hidden || doc.visibilityState === 'hidden') {
+      handlers.onHidden();
+    }
+  };
+
+  canvas.addEventListener('webglcontextlost', handleLost, false);
+  canvas.addEventListener('webglcontextrestored', handleRestored, false);
+  doc.addEventListener('visibilitychange', handleVisibilityChange);
+
+  return () => {
+    canvas.removeEventListener('webglcontextlost', handleLost, false);
+    canvas.removeEventListener('webglcontextrestored', handleRestored, false);
+    doc.removeEventListener('visibilitychange', handleVisibilityChange);
+  };
+}
+

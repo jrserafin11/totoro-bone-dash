@@ -4,7 +4,11 @@ import { createReadyBone } from '../entities/Collectibles';
 import { Dogcatcher } from '../entities/Dogcatcher';
 import { Totoro, type TotoroMood } from '../entities/Totoro';
 import { InputManager } from '../input/InputManager';
-import { createSkyDomeTexture, setTextureMaxAnisotropy } from '../rendering/ToonMaterials';
+import {
+  createSkyDomeTexture,
+  refreshManagedTextures,
+  setTextureMaxAnisotropy,
+} from '../rendering/ToonMaterials';
 import { HUD } from '../ui/HUD';
 import { ParticleSystem } from '../vfx/ParticleSystem';
 import { TrackManager } from '../world/TrackManager';
@@ -15,6 +19,7 @@ import {
   BARK_BLAST_SFX_COOLDOWN,
   BARK_DURATION,
   BARK_VISUAL_RING_INTERVAL,
+  bindWebGLLifecycle,
   BIOME_LABELS,
   BUBBLE_DURATION,
   BUBBLE_MAX_HITS,
@@ -41,6 +46,7 @@ import {
   PACE_PRESETS,
   READY_BONE_S,
   resolveBubbleGuardHit,
+  resolveWebGLQualityBudget,
   SALMON_MULT_DURATION,
   SCENE_FOG_FAR,
   SCENE_FOG_NEAR,
@@ -52,6 +58,7 @@ import {
   SUPER_MAGNET_PULL_DIST_SQ,
   testSweptRelativeS,
   TRACK_WIDTH,
+  type WebGLQualityBudget,
   ZONE_LENGTH,
   ZOOMIES_DURATION,
   ZOOMIES_SMASH_SCORE_BONUS,
@@ -330,6 +337,9 @@ export class GameEngine {
   private totoroWorldPos = new THREE.Vector3();
   private rafId = 0;
   private lastFrameTime = 0;
+  private qualityBudget: WebGLQualityBudget;
+  private contextLost = false;
+  private readonly unbindWebGLLifecycle: () => void;
 
   constructor(canvas: HTMLCanvasElement, hudRoot: HTMLElement) {
     this.pace = this.loadSavedPace();
@@ -339,20 +349,23 @@ export class GameEngine {
     this.bank = this.loadSavedBank();
     this.missionState = loadMissionState(this.stageProfile.selected);
     this.stampProfile = loadStampProfile();
+    this.qualityBudget = this.detectWebGLQualityBudget();
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+    this.renderer.setPixelRatio(this.qualityBudget.pixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-    setTextureMaxAnisotropy(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+    setTextureMaxAnisotropy(
+      Math.min(this.qualityBudget.maxAnisotropy, this.renderer.capabilities.getMaxAnisotropy())
+    );
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x6ecbff);
@@ -382,7 +395,10 @@ export class GameEngine {
     this.sunLight = new THREE.DirectionalLight(0xfff6dc, 1.38);
     this.sunLight.position.set(14, 26, 11);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(
+      this.qualityBudget.shadowMapSize,
+      this.qualityBudget.shadowMapSize
+    );
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 72;
     const d = 17;
@@ -467,6 +483,11 @@ export class GameEngine {
       getReadyBoneTarget: () => this.readyBone.group,
     });
 
+    this.unbindWebGLLifecycle = bindWebGLLifecycle(canvas, document, {
+      onContextLost: this.handleContextLost,
+      onContextRestored: this.handleContextRestored,
+      onHidden: this.pauseIfPlaying,
+    });
     window.addEventListener('resize', this.handleResize);
     this.updateCameraProjection();
     this.resetToReady();
@@ -475,9 +496,23 @@ export class GameEngine {
     this.loop(this.lastFrameTime);
   }
 
+  private detectWebGLQualityBudget(): WebGLQualityBudget {
+    const isCoarsePointer =
+      typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    const maxTouchPoints = typeof navigator !== 'undefined' ? (navigator.maxTouchPoints ?? 0) : 0;
+    return resolveWebGLQualityBudget({
+      isCoarsePointer,
+      maxTouchPoints,
+      viewportWidth: window.innerWidth,
+      devicePixelRatio: window.devicePixelRatio || 1,
+    });
+  }
+
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
+    this.unbindWebGLLifecycle();
+    this.trackManager.clearAll();
     this.input.dispose();
     this.renderer.dispose();
   }
@@ -1134,11 +1169,19 @@ export class GameEngine {
     this.particles.spawnDustPuff(new THREE.Vector3(0, 0, 0), 8);
   }
 
+  private pauseIfPlaying = (): void => {
+    if (this.state === 'PLAYING') {
+      this.state = 'PAUSED';
+      this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+    }
+  };
+
   private togglePause(): void {
     if (this.state === 'PLAYING') {
       this.state = 'PAUSED';
       this.hud.update(this.buildHudSnapshot(), 0, this.camera);
     } else if (this.state === 'PAUSED') {
+      if (this.contextLost) return;
       this.renderer.domElement.focus({ preventScroll: true });
       this.state = 'PLAYING';
       this.lastFrameTime = performance.now();
@@ -1222,10 +1265,68 @@ export class GameEngine {
     }
   }
 
-  private handleResize = (): void => {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+  private handleContextLost = (): void => {
+    this.contextLost = true;
+    this.pauseIfPlaying();
+  };
+
+  private handleContextRestored = (): void => {
+    this.contextLost = false;
+    this.qualityBudget = this.detectWebGLQualityBudget();
+    this.renderer.setPixelRatio(this.qualityBudget.pixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.needsUpdate = true;
+
+    if (this.sunLight.shadow.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    }
+    this.sunLight.shadow.mapSize.set(
+      this.qualityBudget.shadowMapSize,
+      this.qualityBudget.shadowMapSize
+    );
+
+    setTextureMaxAnisotropy(
+      Math.min(this.qualityBudget.maxAnisotropy, this.renderer.capabilities.getMaxAnisotropy())
+    );
+    refreshManagedTextures();
+
+    this.scene.traverse((obj) => {
+      if (
+        obj instanceof THREE.Mesh ||
+        obj instanceof THREE.Line ||
+        obj instanceof THREE.LineSegments ||
+        obj instanceof THREE.Points
+      ) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if (mat instanceof THREE.Material) {
+            mat.needsUpdate = true;
+            const texMat = mat as THREE.MeshBasicMaterial | THREE.MeshToonMaterial;
+            if (texMat.map) texMat.map.needsUpdate = true;
+            if (texMat.alphaMap) texMat.alphaMap.needsUpdate = true;
+            if ('emissiveMap' in texMat && texMat.emissiveMap) {
+              texMat.emissiveMap.needsUpdate = true;
+            }
+          }
+        }
+      }
+    });
+
     this.updateCameraProjection();
+    this.skyDome.position.copy(this.camera.position);
+    this.renderer.render(this.scene, this.camera);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  };
+
+  private handleResize = (): void => {
+    this.qualityBudget = this.detectWebGLQualityBudget();
+    this.updateCameraProjection();
+    if (this.contextLost) return;
+    this.renderer.setPixelRatio(this.qualityBudget.pixelRatio);
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
   };
 
   private updateCameraProjection(): void {
@@ -1254,6 +1355,12 @@ export class GameEngine {
 
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
+
+    if (this.contextLost) {
+      this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+      return;
+    }
+
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
 
     if (this.state !== 'PAUSED') {

@@ -8,6 +8,8 @@ import {
   createAnvilTargetTexture,
   createSprinklerTargetTexture,
   createTennisBallTexture,
+  getSharedBasicMaterial,
+  getSharedGeometry,
   getToonMaterial,
 } from '../rendering/ToonMaterials';
 
@@ -19,29 +21,45 @@ export function createHydrantObstacle(s: number, lane: number, centerX: number):
   const silverMat = getToonMaterial(0xdbe4ee);
   const darkMat = getToonMaterial(0x1e1b2e);
 
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.18, 12), darkMat);
+  const base = new THREE.Mesh(
+    getSharedGeometry('obs:hydrant_base', () => new THREE.CylinderGeometry(0.36, 0.42, 0.18, 12)),
+    darkMat
+  );
   base.position.y = 0.09;
   group.add(base);
 
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.30, 0.70, 12), redMat);
+  const body = new THREE.Mesh(
+    getSharedGeometry('obs:hydrant_body', () => new THREE.CylinderGeometry(0.28, 0.30, 0.70, 12)),
+    redMat
+  );
   body.position.y = 0.50;
   body.castShadow = true;
   addCartoonOutline(body, 1.08);
   group.add(body);
 
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 10), redMat);
+  const dome = new THREE.Mesh(
+    getSharedGeometry('obs:hydrant_dome', () => new THREE.SphereGeometry(0.29, 12, 10)),
+    redMat
+  );
   dome.position.y = 0.85;
   dome.castShadow = true;
   addCartoonOutline(dome, 1.08);
   group.add(dome);
 
-  const topNut = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 0.12, 6), silverMat);
+  const topNut = new THREE.Mesh(
+    getSharedGeometry('obs:hydrant_nut', () => new THREE.CylinderGeometry(0.08, 0.10, 0.12, 6)),
+    silverMat
+  );
   topNut.position.y = 1.12;
   addCartoonOutline(topNut, 1.12);
   group.add(topNut);
 
+  const nozzleGeo = getSharedGeometry(
+    'obs:hydrant_nozzle',
+    () => new THREE.CylinderGeometry(0.09, 0.09, 0.22, 8)
+  );
   for (const side of [-1, 1]) {
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.22, 8), silverMat);
+    const nozzle = new THREE.Mesh(nozzleGeo, silverMat);
     nozzle.rotation.z = Math.PI / 2;
     nozzle.position.set(side * 0.30, 0.64, 0);
     addCartoonOutline(nozzle, 1.1);
@@ -78,15 +96,19 @@ export function createHurdleObstacle(
   const whiteMat = getToonMaterial(0xf8f9fa);
   const stripeMat = getToonMaterial(0xff922b);
 
+  const postGeo = getSharedGeometry('obs:hurdle_post', () => new THREE.BoxGeometry(0.16, 0.96, 0.16));
   for (const side of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.96, 0.16), whiteMat);
+    const post = new THREE.Mesh(postGeo, whiteMat);
     post.position.set(side * (width / 2 - 0.1), 0.48, 0);
     post.castShadow = true;
     addCartoonOutline(post, 1.08);
     group.add(post);
   }
 
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.24, 0.18), whiteMat);
+  const bar = new THREE.Mesh(
+    getSharedGeometry(`obs:hurdle_bar_${spanLanes}`, () => new THREE.BoxGeometry(width, 0.24, 0.18)),
+    whiteMat
+  );
   bar.position.set(0, 0.82, 0);
   bar.castShadow = true;
   addCartoonOutline(bar, 1.05);
@@ -94,9 +116,10 @@ export function createHurdleObstacle(
 
   // Orange warning stripes
   const stripeCount = spanLanes === 2 ? 4 : 2;
+  const stripeGeo = getSharedGeometry('obs:hurdle_stripe', () => new THREE.BoxGeometry(0.24, 0.255, 0.20));
   for (let i = 0; i < stripeCount; i++) {
     const sx = -width / 2 + 0.38 + i * (width / stripeCount);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.255, 0.20), stripeMat);
+    const stripe = new THREE.Mesh(stripeGeo, stripeMat);
     stripe.position.set(sx, 0.82, 0);
     group.add(stripe);
   }
@@ -132,35 +155,50 @@ export function createClotheslineObstacle(
   const ropeMat = getToonMaterial(0xf1e7d0);
   const clothColors = [0xff595e, 0xffca3a, 0x38b6ff, 0x8ac926, 0xff85a1];
 
+  const postGeo = getSharedGeometry(
+    'obs:clothesline_post',
+    () => new THREE.CylinderGeometry(0.09, 0.11, 2.35, 8)
+  );
   for (const side of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.35, 8), woodMat);
+    const post = new THREE.Mesh(postGeo, woodMat);
     post.position.set(side * (width / 2), 1.175, 0);
     post.castShadow = true;
     addCartoonOutline(post, 1.07);
     group.add(post);
   }
 
-  const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, width, 6), ropeMat);
+  const rope = new THREE.Mesh(
+    getSharedGeometry(
+      `obs:clothesline_rope_${spanLanes}`,
+      () => new THREE.CylinderGeometry(0.03, 0.03, width, 6)
+    ),
+    ropeMat
+  );
   rope.rotation.z = Math.PI / 2;
   rope.position.set(0, 1.96, 0);
   group.add(rope);
 
   const laundryItems: THREE.Object3D[] = [];
   const itemCount = spanLanes === 2 ? 4 : 2;
+  const shirtGeo = getSharedGeometry('obs:clothesline_shirt', () => new THREE.BoxGeometry(0.62, 0.98, 0.10));
+  const sleevesGeo = getSharedGeometry(
+    'obs:clothesline_sleeves',
+    () => new THREE.BoxGeometry(0.88, 0.28, 0.09)
+  );
   for (let i = 0; i < itemCount; i++) {
     const lx = -width / 2 + 0.45 + (i * (width - 0.9)) / Math.max(1, itemCount - 1);
     const pivot = new THREE.Group();
     pivot.position.set(lx, 1.95, 0);
 
     const shirtMat = getToonMaterial(clothColors[(i + nextObstacleId) % clothColors.length]);
-    const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.98, 0.10), shirtMat);
+    const shirt = new THREE.Mesh(shirtGeo, shirtMat);
     shirt.position.set(0, -0.58, 0);
     shirt.castShadow = true;
     addCartoonOutline(shirt, 1.07);
     pivot.add(shirt);
 
     // Sleeves
-    const sleeves = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.28, 0.09), shirtMat);
+    const sleeves = new THREE.Mesh(sleevesGeo, shirtMat);
     sleeves.position.set(0, -0.22, 0);
     addCartoonOutline(sleeves, 1.08);
     pivot.add(sleeves);
@@ -201,24 +239,29 @@ export function createGateObstacle(
   const redMat = getToonMaterial(0xe63946);
   const postMat = getToonMaterial(0x3a86ff);
 
+  const postGeo = getSharedGeometry('obs:gate_post', () => new THREE.BoxGeometry(0.22, 2.25, 0.22));
   for (const side of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.25, 0.22), postMat);
+    const post = new THREE.Mesh(postGeo, postMat);
     post.position.set(side * (width / 2), 1.125, 0);
     post.castShadow = true;
     addCartoonOutline(post, 1.06);
     group.add(post);
   }
 
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(width + 0.2, 0.62, 0.26), whiteMat);
+  const beam = new THREE.Mesh(
+    getSharedGeometry(`obs:gate_beam_${spanLanes}`, () => new THREE.BoxGeometry(width + 0.2, 0.62, 0.26)),
+    whiteMat
+  );
   beam.position.set(0, 1.24, 0);
   beam.castShadow = true;
   addCartoonOutline(beam, 1.04);
   group.add(beam);
 
   const stripes = spanLanes === 2 ? 5 : 3;
+  const stripeGeo = getSharedGeometry('obs:gate_stripe', () => new THREE.BoxGeometry(0.32, 0.64, 0.28));
   for (let i = 0; i < stripes; i++) {
     const rx = -width / 2 + 0.35 + (i * (width - 0.7)) / Math.max(1, stripes - 1);
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.64, 0.28), redMat);
+    const bar = new THREE.Mesh(stripeGeo, redMat);
     bar.position.set(rx, 1.24, 0);
     group.add(bar);
   }
@@ -248,7 +291,10 @@ export function createDoghouseObstacle(s: number, lane: number, centerX: number)
   const roofMat = getToonMaterial(0xe63946);
   const doorMat = getToonMaterial(0x1b1726);
 
-  const walls = new THREE.Mesh(new THREE.BoxGeometry(1.52, 1.22, 1.66), wallMat);
+  const walls = new THREE.Mesh(
+    getSharedGeometry('obs:doghouse_walls', () => new THREE.BoxGeometry(1.52, 1.22, 1.66)),
+    wallMat
+  );
   walls.position.y = 0.61;
   walls.castShadow = true;
   walls.receiveShadow = true;
@@ -256,12 +302,18 @@ export function createDoghouseObstacle(s: number, lane: number, centerX: number)
   group.add(walls);
 
   // Dark arched doghouse doorway facing Totoro (+Z in segment-local coords)
-  const door = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.78, 0.12), doorMat);
+  const door = new THREE.Mesh(
+    getSharedGeometry('obs:doghouse_door', () => new THREE.BoxGeometry(0.68, 0.78, 0.12)),
+    doorMat
+  );
   door.position.set(0, 0.41, 0.82);
   group.add(door);
 
   // Pitched cartoon roof
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(1.36, 0.96, 4), roofMat);
+  const roof = new THREE.Mesh(
+    getSharedGeometry('obs:doghouse_roof', () => new THREE.ConeGeometry(1.36, 0.96, 4)),
+    roofMat
+  );
   roof.rotation.y = Math.PI / 4;
   roof.scale.set(1.02, 1.0, 1.15);
   roof.position.y = 1.66;
@@ -292,14 +344,20 @@ export function createAcmeCratesObstacle(s: number, lane: number, centerX: numbe
   const group = new THREE.Group();
   const crateMat = getToonMaterial(0xffffff, { map: createAcmeCrateTexture() });
 
-  const bottom = new THREE.Mesh(new THREE.BoxGeometry(1.42, 1.32, 1.42), crateMat);
+  const bottom = new THREE.Mesh(
+    getSharedGeometry('obs:crate_bottom', () => new THREE.BoxGeometry(1.42, 1.32, 1.42)),
+    crateMat
+  );
   bottom.position.y = 0.66;
   bottom.castShadow = true;
   bottom.receiveShadow = true;
   addCartoonOutline(bottom, 1.04);
   group.add(bottom);
 
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.08, 1.12), crateMat);
+  const top = new THREE.Mesh(
+    getSharedGeometry('obs:crate_top', () => new THREE.BoxGeometry(1.12, 1.08, 1.12)),
+    crateMat
+  );
   top.position.set(0.05, 1.86, 0);
   top.rotation.y = 0.18;
   top.castShadow = true;
@@ -334,7 +392,10 @@ export function createTennisBallObstacle(
   const group = new THREE.Group();
   const ballMat = getToonMaterial(0xffffff, { map: createTennisBallTexture() });
 
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.86, 16, 14), ballMat);
+  const ball = new THREE.Mesh(
+    getSharedGeometry('obs:tennisball', () => new THREE.SphereGeometry(0.86, 16, 14)),
+    ballMat
+  );
   ball.position.y = 0.86;
   ball.castShadow = true;
   addCartoonOutline(ball, 1.05);
@@ -342,8 +403,8 @@ export function createTennisBallObstacle(
 
   // Subtle shadow circle beneath rolling ball
   const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.82, 16),
-    new THREE.MeshBasicMaterial({ color: 0x1a1626, transparent: true, opacity: 0.25 })
+    getSharedGeometry('obs:tennisball_shadow', () => new THREE.CircleGeometry(0.82, 16)),
+    getSharedBasicMaterial({ color: 0x1a1626, transparent: true, opacity: 0.25 })
   );
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.04;
@@ -381,8 +442,8 @@ export function createFallingAnvilObstacle(
 
   // Growing ground shadow telegraphing the falling anvil
   const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.86, 20),
-    new THREE.MeshBasicMaterial({
+    getSharedGeometry('obs:anvil_shadow', () => new THREE.CircleGeometry(0.86, 20)),
+    getSharedBasicMaterial({
       color: 0x120f1c,
       transparent: true,
       opacity: 0.55,
@@ -396,8 +457,8 @@ export function createFallingAnvilObstacle(
 
   // Looney Tunes cartoon danger target reticle on the asphalt
   const warningRing = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.95, 1.95),
-    new THREE.MeshBasicMaterial({
+    getSharedGeometry('obs:anvil_target', () => new THREE.PlaneGeometry(1.95, 1.95)),
+    getSharedBasicMaterial({
       map: createAnvilTargetTexture(),
       transparent: true,
       depthWrite: false,
@@ -413,20 +474,26 @@ export function createFallingAnvilObstacle(
   const ironMat = getToonMaterial(0x252734);
   const labelMat = getToonMaterial(0xffffff, { map: createAnvilLabelTexture() });
 
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.30, 0.92), ironMat);
+  const base = new THREE.Mesh(
+    getSharedGeometry('obs:anvil_base', () => new THREE.BoxGeometry(1.34, 0.30, 0.92)),
+    ironMat
+  );
   base.position.y = 0.15;
   base.castShadow = true;
   addCartoonOutline(base, 1.05);
   anvilVisual.add(base);
 
-  const waist = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.50, 0.66), ironMat);
+  const waist = new THREE.Mesh(
+    getSharedGeometry('obs:anvil_waist', () => new THREE.BoxGeometry(0.78, 0.50, 0.66)),
+    ironMat
+  );
   waist.position.y = 0.54;
   waist.castShadow = true;
   addCartoonOutline(waist, 1.06);
   anvilVisual.add(waist);
 
   const top = new THREE.Mesh(
-    new THREE.BoxGeometry(1.42, 0.48, 0.86),
+    getSharedGeometry('obs:anvil_top', () => new THREE.BoxGeometry(1.42, 0.48, 0.86)),
     [ironMat, ironMat, ironMat, ironMat, labelMat, labelMat]
   );
   top.position.y = 1.02;
@@ -434,7 +501,10 @@ export function createFallingAnvilObstacle(
   addCartoonOutline(top, 1.05);
   anvilVisual.add(top);
 
-  const horn = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.72, 8), ironMat);
+  const horn = new THREE.Mesh(
+    getSharedGeometry('obs:anvil_horn', () => new THREE.ConeGeometry(0.28, 0.72, 8)),
+    ironMat
+  );
   horn.rotation.z = -Math.PI / 2;
   horn.position.set(1.00, 1.04, 0);
   horn.castShadow = true;
@@ -482,19 +552,22 @@ export function createParkBenchObstacle(
   const darkWoodMat = getToonMaterial(0xb46f27);
   const ironMat = getToonMaterial(0x252734);
 
+  const legFGeo = getSharedGeometry('obs:bench_legf', () => new THREE.BoxGeometry(0.10, 0.48, 0.10));
+  const legBGeo = getSharedGeometry('obs:bench_legb', () => new THREE.BoxGeometry(0.10, 0.88, 0.10));
+  const armGeo = getSharedGeometry('obs:bench_arm', () => new THREE.BoxGeometry(0.11, 0.08, 0.56));
   // Wrought-iron bench legs & armrests on left/right
   for (const side of [-1, 1]) {
-    const legF = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.48, 0.10), ironMat);
+    const legF = new THREE.Mesh(legFGeo, ironMat);
     legF.position.set(side * 0.68, 0.24, 0.24);
     legF.castShadow = true;
     addCartoonOutline(legF, 1.08);
 
-    const legB = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.88, 0.10), ironMat);
+    const legB = new THREE.Mesh(legBGeo, ironMat);
     legB.position.set(side * 0.68, 0.44, -0.24);
     legB.castShadow = true;
     addCartoonOutline(legB, 1.08);
 
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.56), ironMat);
+    const arm = new THREE.Mesh(armGeo, ironMat);
     arm.position.set(side * 0.68, 0.62, 0);
     addCartoonOutline(arm, 1.08);
 
@@ -502,8 +575,9 @@ export function createParkBenchObstacle(
   }
 
   // Sunlit wooden seat slats
+  const seatGeo = getSharedGeometry('obs:bench_seat', () => new THREE.BoxGeometry(1.56, 0.09, 0.19));
   for (const sz of [0.16, -0.06]) {
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.09, 0.19), woodMat);
+    const seat = new THREE.Mesh(seatGeo, woodMat);
     seat.position.set(0, 0.46, sz);
     seat.castShadow = true;
     addCartoonOutline(seat, 1.05);
@@ -511,8 +585,9 @@ export function createParkBenchObstacle(
   }
 
   // Wooden backrest slats facing Totoro (+Z)
+  const backGeo = getSharedGeometry('obs:bench_back', () => new THREE.BoxGeometry(1.56, 0.13, 0.08));
   for (const by of [0.68, 0.85]) {
-    const back = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.13, 0.08), darkWoodMat);
+    const back = new THREE.Mesh(backGeo, darkWoodMat);
     back.position.set(0, by, -0.23);
     back.castShadow = true;
     addCartoonOutline(back, 1.05);
@@ -552,35 +627,45 @@ export function createParkConesObstacle(
   const tapeMat = getToonMaterial(0xffd43b);
 
   const coneCount = spanLanes === 2 ? 3 : 2;
+  const padGeo = getSharedGeometry('obs:cones_pad', () => new THREE.BoxGeometry(0.46, 0.08, 0.46));
+  const coneGeo = getSharedGeometry('obs:cones_cone', () => new THREE.ConeGeometry(0.19, 0.76, 10));
+  const stripeGeo = getSharedGeometry(
+    'obs:cones_stripe',
+    () => new THREE.CylinderGeometry(0.095, 0.135, 0.16, 10)
+  );
   for (let i = 0; i < coneCount; i++) {
     const cx = -width / 2 + 0.34 + (i * (width - 0.68)) / Math.max(1, coneCount - 1);
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.46), baseMat);
+    const pad = new THREE.Mesh(padGeo, baseMat);
     pad.position.set(cx, 0.04, 0);
     pad.castShadow = true;
     group.add(pad);
 
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.76, 10), orangeMat);
+    const cone = new THREE.Mesh(coneGeo, orangeMat);
     cone.position.set(cx, 0.44, 0);
     cone.castShadow = true;
     addCartoonOutline(cone, 1.08);
     group.add(cone);
 
-    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.135, 0.16, 10), whiteMat);
+    const stripe = new THREE.Mesh(stripeGeo, whiteMat);
     stripe.position.set(cx, 0.48, 0);
     group.add(stripe);
   }
 
   // Caution crossbar connecting the cones
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(width - 0.24, 0.13, 0.10), tapeMat);
+  const bar = new THREE.Mesh(
+    getSharedGeometry(`obs:cones_bar_${spanLanes}`, () => new THREE.BoxGeometry(width - 0.24, 0.13, 0.10)),
+    tapeMat
+  );
   bar.position.set(0, 0.68, 0);
   bar.castShadow = true;
   addCartoonOutline(bar, 1.05);
   group.add(bar);
 
   const stripeCount = spanLanes === 2 ? 6 : 3;
+  const tickGeo = getSharedGeometry('obs:cones_tick', () => new THREE.BoxGeometry(0.16, 0.145, 0.115));
   for (let i = 0; i < stripeCount; i++) {
     const sx = -(width - 0.48) / 2 + (i * (width - 0.48)) / Math.max(1, stripeCount - 1);
-    const tick = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.145, 0.115), baseMat);
+    const tick = new THREE.Mesh(tickGeo, baseMat);
     tick.position.set(sx, 0.68, 0);
     group.add(tick);
   }
@@ -617,8 +702,12 @@ export function createParkBranchObstacle(
   const leafHiMat = getToonMaterial(0x70e000);
   const blossomMat = getToonMaterial(0xff85a1);
 
+  const postGeo = getSharedGeometry(
+    'obs:branch_post',
+    () => new THREE.CylinderGeometry(0.11, 0.15, 2.35, 8)
+  );
   for (const side of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 2.35, 8), trunkMat);
+    const post = new THREE.Mesh(postGeo, trunkMat);
     post.position.set(side * (width / 2), 1.175, 0);
     post.castShadow = true;
     addCartoonOutline(post, 1.07);
@@ -626,7 +715,13 @@ export function createParkBranchObstacle(
   }
 
   // Horizontal gnarled bough high above slide corridor
-  const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, width + 0.3, 8), trunkMat);
+  const limb = new THREE.Mesh(
+    getSharedGeometry(
+      `obs:branch_limb_${spanLanes}`,
+      () => new THREE.CylinderGeometry(0.13, 0.16, width + 0.3, 8)
+    ),
+    trunkMat
+  );
   limb.rotation.z = Math.PI / 2;
   limb.position.set(0, 1.92, 0);
   limb.castShadow = true;
@@ -635,19 +730,19 @@ export function createParkBranchObstacle(
 
   // Leafy hanging clusters down to ~0.78m clearance
   const clusterCount = spanLanes === 2 ? 6 : 4;
+  const puffGeo0 = getSharedGeometry('obs:branch_puff_0', () => new THREE.SphereGeometry(0.46, 10, 8));
+  const puffGeo1 = getSharedGeometry('obs:branch_puff_1', () => new THREE.SphereGeometry(0.54, 10, 8));
+  const blossomGeo = getSharedGeometry('obs:branch_blossom', () => new THREE.SphereGeometry(0.13, 8, 6));
   for (let i = 0; i < clusterCount; i++) {
     const lx = -width / 2 + 0.36 + (i * (width - 0.72)) / Math.max(1, clusterCount - 1);
-    const puff = new THREE.Mesh(
-      new THREE.SphereGeometry(0.46 + (i % 2) * 0.08, 10, 8),
-      i % 2 === 0 ? leafMat : leafHiMat
-    );
+    const puff = new THREE.Mesh(i % 2 === 0 ? puffGeo0 : puffGeo1, i % 2 === 0 ? leafMat : leafHiMat);
     puff.scale.set(1.0, 1.15, 0.85);
     puff.position.set(lx, 1.46 + (i % 2) * 0.12, (i % 2 === 0 ? 1 : -1) * 0.08);
     puff.castShadow = true;
     addCartoonOutline(puff, 1.06);
     group.add(puff);
 
-    const blossom = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), blossomMat);
+    const blossom = new THREE.Mesh(blossomGeo, blossomMat);
     blossom.position.set(lx + 0.15, 1.24, 0.36);
     addCartoonOutline(blossom, 1.1);
     group.add(blossom);
@@ -685,57 +780,80 @@ export function createParkCartObstacle(
   const yellowMat = getToonMaterial(0xffd43b);
 
   // Cart wheels
+  const wheelGeo = getSharedGeometry('obs:cart_wheel', () => new THREE.CylinderGeometry(0.32, 0.32, 0.10, 14));
+  const hubGeo = getSharedGeometry('obs:cart_hub', () => new THREE.CylinderGeometry(0.14, 0.14, 0.12, 10));
   for (const side of [-1, 1]) {
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.10, 14), darkMat);
+    const wheel = new THREE.Mesh(wheelGeo, darkMat);
     wheel.rotation.z = Math.PI / 2;
     wheel.position.set(side * 0.72, 0.32, 0.1);
     wheel.castShadow = true;
     addCartoonOutline(wheel, 1.08);
     group.add(wheel);
 
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.12, 10), silverMat);
+    const hub = new THREE.Mesh(hubGeo, silverMat);
     hub.rotation.z = Math.PI / 2;
     hub.position.set(side * 0.72, 0.32, 0.1);
     group.add(hub);
   }
 
   // Cart base box & stainless serving counter
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.86, 1.44), redMat);
+  const body = new THREE.Mesh(
+    getSharedGeometry('obs:cart_body', () => new THREE.BoxGeometry(1.36, 0.86, 1.44)),
+    redMat
+  );
   body.position.set(0, 0.68, 0);
   body.castShadow = true;
   body.receiveShadow = true;
   addCartoonOutline(body, 1.04);
   group.add(body);
 
-  const counter = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.12, 1.56), silverMat);
+  const counter = new THREE.Mesh(
+    getSharedGeometry('obs:cart_counter', () => new THREE.BoxGeometry(1.48, 0.12, 1.56)),
+    silverMat
+  );
   counter.position.set(0, 1.15, 0);
   counter.castShadow = true;
   addCartoonOutline(counter, 1.04);
   group.add(counter);
 
   // Front menu placard facing Totoro (+Z)
-  const placard = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.46, 0.08), creamMat);
+  const placard = new THREE.Mesh(
+    getSharedGeometry('obs:cart_placard', () => new THREE.BoxGeometry(1.06, 0.46, 0.08)),
+    creamMat
+  );
   placard.position.set(0, 0.72, 0.73);
   addCartoonOutline(placard, 1.06);
   group.add(placard);
 
-  const badge = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.16, 0.09), yellowMat);
+  const badge = new THREE.Mesh(
+    getSharedGeometry('obs:cart_badge', () => new THREE.BoxGeometry(0.76, 0.16, 0.09)),
+    yellowMat
+  );
   badge.position.set(0, 0.74, 0.75);
   group.add(badge);
 
   // Umbrella pole & cartoon striped canopy
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.18, 8), silverMat);
+  const pole = new THREE.Mesh(
+    getSharedGeometry('obs:cart_pole', () => new THREE.CylinderGeometry(0.05, 0.05, 1.18, 8)),
+    silverMat
+  );
   pole.position.set(0, 1.68, -0.1);
   addCartoonOutline(pole, 1.1);
   group.add(pole);
 
-  const umbrella = new THREE.Mesh(new THREE.ConeGeometry(1.02, 0.42, 8), redMat);
+  const umbrella = new THREE.Mesh(
+    getSharedGeometry('obs:cart_umbrella', () => new THREE.ConeGeometry(1.02, 0.42, 8)),
+    redMat
+  );
   umbrella.position.set(0, 2.22, -0.1);
   umbrella.castShadow = true;
   addCartoonOutline(umbrella, 1.04);
   group.add(umbrella);
 
-  const trim = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 1.02, 0.14, 8), creamMat);
+  const trim = new THREE.Mesh(
+    getSharedGeometry('obs:cart_trim', () => new THREE.CylinderGeometry(0.98, 1.02, 0.14, 8)),
+    creamMat
+  );
   trim.position.set(0, 1.98, -0.1);
   addCartoonOutline(trim, 1.05);
   group.add(trim);
@@ -770,8 +888,8 @@ export function createRcCarObstacle(
   // Ground amber light pool + forward warning arrow strip ahead of car (+Z toward Totoro)
   const rcHeadlightGlow = new THREE.Group();
   const beamPool = new THREE.Mesh(
-    new THREE.CircleGeometry(0.88, 18),
-    new THREE.MeshBasicMaterial({
+    getSharedGeometry('obs:rc_beampool', () => new THREE.CircleGeometry(0.88, 18)),
+    getSharedBasicMaterial({
       color: 0xffd43b,
       transparent: true,
       opacity: 0.42,
@@ -784,8 +902,8 @@ export function createRcCarObstacle(
   rcHeadlightGlow.add(beamPool);
 
   const trackStrip = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.76, 1.5),
-    new THREE.MeshBasicMaterial({
+    getSharedGeometry('obs:rc_trackstrip', () => new THREE.PlaneGeometry(0.76, 1.5)),
+    getSharedBasicMaterial({
       color: 0xff922b,
       transparent: true,
       opacity: 0.34,
@@ -805,69 +923,96 @@ export function createRcCarObstacle(
   const tireMat = getToonMaterial(0x1b1726);
   const silverMat = getToonMaterial(0xdbe4ee);
 
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.30, 1.32), bodyMat);
+  const chassis = new THREE.Mesh(
+    getSharedGeometry('obs:rc_chassis', () => new THREE.BoxGeometry(0.96, 0.30, 1.32)),
+    bodyMat
+  );
   chassis.position.set(0, 0.28, 0);
   chassis.castShadow = true;
   addCartoonOutline(chassis, 1.06);
   rcCarVisual.add(chassis);
 
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.24, 0.56), windowMat);
+  const cabin = new THREE.Mesh(
+    getSharedGeometry('obs:rc_cabin', () => new THREE.BoxGeometry(0.72, 0.24, 0.56)),
+    windowMat
+  );
   cabin.position.set(0, 0.52, -0.06);
   cabin.castShadow = true;
   addCartoonOutline(cabin, 1.07);
   rcCarVisual.add(cabin);
 
   // Yellow racing stripe along top
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 1.33), stripeMat);
+  const stripe = new THREE.Mesh(
+    getSharedGeometry('obs:rc_stripe', () => new THREE.BoxGeometry(0.24, 0.32, 1.33)),
+    stripeMat
+  );
   stripe.position.set(0, 0.29, 0.005);
   rcCarVisual.add(stripe);
 
   // Rear RC buggy wing/spoiler (at -Z back)
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.08, 0.24), stripeMat);
+  const wing = new THREE.Mesh(
+    getSharedGeometry('obs:rc_wing', () => new THREE.BoxGeometry(1.02, 0.08, 0.24)),
+    stripeMat
+  );
   wing.position.set(0, 0.62, -0.56);
   wing.rotation.x = 0.22;
   wing.castShadow = true;
   addCartoonOutline(wing, 1.07);
   rcCarVisual.add(wing);
 
+  const strutGeo = getSharedGeometry('obs:rc_strut', () => new THREE.BoxGeometry(0.08, 0.24, 0.10));
   for (const sx of [-0.26, 0.26]) {
-    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.10), silverMat);
+    const strut = new THREE.Mesh(strutGeo, silverMat);
     strut.position.set(sx, 0.50, -0.54);
     rcCarVisual.add(strut);
   }
 
   // Tall whip antenna with bright red ball tip
-  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.028, 0.92, 6), silverMat);
+  const antenna = new THREE.Mesh(
+    getSharedGeometry('obs:rc_antenna', () => new THREE.CylinderGeometry(0.02, 0.028, 0.92, 6)),
+    silverMat
+  );
   antenna.position.set(-0.28, 0.98, -0.34);
   antenna.rotation.x = -0.14;
   rcCarVisual.add(antenna);
 
-  const tipMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
-  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), tipMat);
+  const tipMat = getSharedBasicMaterial({ color: 0xff3b30 });
+  const tip = new THREE.Mesh(
+    getSharedGeometry('obs:rc_tip', () => new THREE.SphereGeometry(0.085, 8, 8)),
+    tipMat
+  );
   tip.position.set(-0.28, 1.44, -0.41);
   rcCarVisual.add(tip);
 
   // Bright headlights & forward light cones (+Z)
-  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff59d });
-  const coneMat = new THREE.MeshBasicMaterial({
+  const bulbMat = getSharedBasicMaterial({ color: 0xfff59d });
+  const coneMat = getSharedBasicMaterial({
     color: 0xffe066,
     transparent: true,
     opacity: 0.24,
     depthWrite: false,
   });
+  const bulbGeo = getSharedGeometry('obs:rc_bulb', () => new THREE.SphereGeometry(0.11, 8, 8));
+  const beamConeGeo = getSharedGeometry(
+    'obs:rc_beamcone',
+    () => new THREE.ConeGeometry(0.32, 1.25, 10, 1, true)
+  );
   for (const hx of [-0.29, 0.29]) {
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), bulbMat);
+    const bulb = new THREE.Mesh(bulbGeo, bulbMat);
     bulb.position.set(hx, 0.30, 0.65);
     rcCarVisual.add(bulb);
 
-    const beamCone = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.25, 10, 1, true), coneMat);
+    const beamCone = new THREE.Mesh(beamConeGeo, coneMat);
     beamCone.rotation.x = -Math.PI / 2;
     beamCone.position.set(hx, 0.26, 1.26);
     rcCarVisual.add(beamCone);
   }
 
   // Front yellow bumper
-  const bumper = new THREE.Mesh(new THREE.BoxGeometry(1.00, 0.12, 0.12), stripeMat);
+  const bumper = new THREE.Mesh(
+    getSharedGeometry('obs:rc_bumper', () => new THREE.BoxGeometry(1.00, 0.12, 0.12)),
+    stripeMat
+  );
   bumper.position.set(0, 0.20, 0.68);
   addCartoonOutline(bumper, 1.08);
   rcCarVisual.add(bumper);
@@ -880,16 +1025,18 @@ export function createRcCarObstacle(
     [-0.52, -0.40],
     [0.52, -0.40],
   ];
+  const tireGeo = getSharedGeometry('obs:rc_tire', () => new THREE.CylinderGeometry(0.20, 0.20, 0.16, 12));
+  const hubGeo = getSharedGeometry('obs:rc_hub', () => new THREE.CylinderGeometry(0.10, 0.10, 0.17, 10));
   for (const [wx, wz] of wheelCoords) {
     const wPivot = new THREE.Group();
     wPivot.position.set(wx, 0.20, wz);
 
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.16, 12), tireMat);
+    const tire = new THREE.Mesh(tireGeo, tireMat);
     tire.rotation.z = Math.PI / 2;
     tire.castShadow = true;
     addCartoonOutline(tire, 1.09);
 
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.17, 10), stripeMat);
+    const hub = new THREE.Mesh(hubGeo, stripeMat);
     hub.rotation.z = Math.PI / 2;
 
     wPivot.add(tire, hub);
@@ -941,40 +1088,63 @@ export function createRcKidControllerProp(side: -1 | 1): {
   const bodyPivot = new THREE.Group();
 
   // Legs & sneakers
+  const legGeo = getSharedGeometry(
+    'obs:rckid_leg',
+    () => new THREE.CylinderGeometry(0.08, 0.075, 0.44, 8)
+  );
+  const shoeGeo = getSharedGeometry('obs:rckid_shoe', () => new THREE.BoxGeometry(0.16, 0.11, 0.26));
   for (const lx of [-0.14, 0.14]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.075, 0.44, 8), skinMat);
+    const leg = new THREE.Mesh(legGeo, skinMat);
     leg.position.set(lx, 0.28, 0);
     leg.castShadow = true;
     addCartoonOutline(leg, 1.09);
 
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.11, 0.26), shoeMat);
+    const shoe = new THREE.Mesh(shoeGeo, shoeMat);
     shoe.position.set(lx, 0.06, 0.05);
     addCartoonOutline(shoe, 1.09);
 
     bodyPivot.add(leg, shoe);
   }
 
-  const shorts = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 0.28), shortsMat);
+  const shorts = new THREE.Mesh(
+    getSharedGeometry('obs:rckid_shorts', () => new THREE.BoxGeometry(0.42, 0.26, 0.28)),
+    shortsMat
+  );
   shorts.position.set(0, 0.55, 0);
   addCartoonOutline(shorts, 1.07);
   bodyPivot.add(shorts);
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.48, 0.28), shirtMat);
+  const torso = new THREE.Mesh(
+    getSharedGeometry('obs:rckid_torso', () => new THREE.BoxGeometry(0.44, 0.48, 0.28)),
+    shirtMat
+  );
   torso.position.set(0, 0.90, 0);
   torso.castShadow = true;
   addCartoonOutline(torso, 1.06);
   bodyPivot.add(torso);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 10), skinMat);
+  const head = new THREE.Mesh(
+    getSharedGeometry('obs:rckid_head', () => new THREE.SphereGeometry(0.23, 12, 10)),
+    skinMat
+  );
   head.position.set(0, 1.34, 0);
   head.castShadow = true;
   addCartoonOutline(head, 1.07);
   bodyPivot.add(head);
 
-  const capCrown = new THREE.Mesh(new THREE.SphereGeometry(0.235, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), capMat);
+  const capCrown = new THREE.Mesh(
+    getSharedGeometry(
+      'obs:rckid_capcrown',
+      () => new THREE.SphereGeometry(0.235, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55)
+    ),
+    capMat
+  );
   capCrown.position.set(0, 1.39, -0.02);
   addCartoonOutline(capCrown, 1.07);
-  const capBrim = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.22), capMat);
+  const capBrim = new THREE.Mesh(
+    getSharedGeometry('obs:rckid_capbrim', () => new THREE.BoxGeometry(0.32, 0.05, 0.22)),
+    capMat
+  );
   capBrim.position.set(0, 1.40, -0.22); // Backwards cap!
   addCartoonOutline(capBrim, 1.08);
   bodyPivot.add(capCrown, capBrim);
@@ -982,24 +1152,34 @@ export function createRcKidControllerProp(side: -1 | 1): {
   // Arms holding twin-stick RC controller box forward (+Z local = facing track)
   const armsPivot = new THREE.Group();
   armsPivot.position.set(0, 1.00, 0.08);
+  const armGeo = getSharedGeometry('obs:rckid_arm', () => new THREE.BoxGeometry(0.11, 0.11, 0.36));
   for (const ax of [-0.26, 0.26]) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.36), skinMat);
+    const arm = new THREE.Mesh(armGeo, skinMat);
     arm.position.set(ax, -0.06, 0.18);
     addCartoonOutline(arm, 1.09);
     armsPivot.add(arm);
   }
 
-  const remote = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.20, 0.14), remoteMat);
+  const remote = new THREE.Mesh(
+    getSharedGeometry('obs:rckid_remote', () => new THREE.BoxGeometry(0.36, 0.20, 0.14)),
+    remoteMat
+  );
   remote.position.set(0, -0.05, 0.38);
   addCartoonOutline(remote, 1.08);
   armsPivot.add(remote);
 
-  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.32, 6), getToonMaterial(0xdbe4ee));
+  const ant = new THREE.Mesh(
+    getSharedGeometry('obs:rckid_ant', () => new THREE.CylinderGeometry(0.014, 0.014, 0.32, 6)),
+    getToonMaterial(0xdbe4ee)
+  );
   ant.position.set(0.10, 0.16, 0.38);
   armsPivot.add(ant);
 
-  const ledMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
-  const led = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), ledMat);
+  const ledMat = getSharedBasicMaterial({ color: 0xff3b30 });
+  const led = new THREE.Mesh(
+    getSharedGeometry('obs:rckid_led', () => new THREE.SphereGeometry(0.036, 6, 6)),
+    ledMat
+  );
   led.position.set(0.10, 0.33, 0.38);
   armsPivot.add(led);
 
@@ -1018,21 +1198,13 @@ export function createRcKidControllerProp(side: -1 | 1): {
   };
 }
 
-let sprinklerTargetMat: THREE.MeshBasicMaterial | null = null;
-let sprinklerJetOuterMat: THREE.MeshBasicMaterial | null = null;
-let sprinklerJetCoreMat: THREE.MeshBasicMaterial | null = null;
-let sprinklerDropletMat: THREE.MeshBasicMaterial | null = null;
-
 function getSprinklerTargetMaterial(): THREE.MeshBasicMaterial {
-  if (!sprinklerTargetMat) {
-    sprinklerTargetMat = new THREE.MeshBasicMaterial({
-      map: createSprinklerTargetTexture(),
-      transparent: true,
-      opacity: 0.96,
-      depthWrite: false,
-    });
-  }
-  return sprinklerTargetMat;
+  return getSharedBasicMaterial({
+    map: createSprinklerTargetTexture(),
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+  });
 }
 
 function getSprinklerJetMaterials(): {
@@ -1040,34 +1212,25 @@ function getSprinklerJetMaterials(): {
   core: THREE.MeshBasicMaterial;
   droplet: THREE.MeshBasicMaterial;
 } {
-  if (!sprinklerJetOuterMat) {
-    sprinklerJetOuterMat = new THREE.MeshBasicMaterial({
+  return {
+    outer: getSharedBasicMaterial({
       color: 0x00d4ff,
       transparent: true,
       opacity: 0.88,
       depthWrite: false,
-    });
-  }
-  if (!sprinklerJetCoreMat) {
-    sprinklerJetCoreMat = new THREE.MeshBasicMaterial({
+    }),
+    core: getSharedBasicMaterial({
       color: 0xffffff,
       transparent: true,
       opacity: 0.95,
       depthWrite: false,
-    });
-  }
-  if (!sprinklerDropletMat) {
-    sprinklerDropletMat = new THREE.MeshBasicMaterial({
+    }),
+    droplet: getSharedBasicMaterial({
       color: 0xe0fbff,
       transparent: true,
       opacity: 0.94,
       depthWrite: false,
-    });
-  }
-  return {
-    outer: sprinklerJetOuterMat,
-    core: sprinklerJetCoreMat,
-    droplet: sprinklerDropletMat,
+    }),
   };
 }
 
@@ -1091,8 +1254,12 @@ export function createSprinklerObstacle(
   const targetMat = getSprinklerTargetMaterial();
   const reticleOffsets = spanLanes === 2 ? [-LANE_WIDTH / 2, LANE_WIDTH / 2] : [0];
   const reticleSize = spanLanes === 2 ? 1.98 : 2.05;
+  const reticleGeo = getSharedGeometry(
+    `obs:sprinkler_reticle_${spanLanes}`,
+    () => new THREE.PlaneGeometry(reticleSize, reticleSize)
+  );
   for (const rx of reticleOffsets) {
-    const reticle = new THREE.Mesh(new THREE.PlaneGeometry(reticleSize, reticleSize), targetMat);
+    const reticle = new THREE.Mesh(reticleGeo, targetMat);
     reticle.rotation.x = -Math.PI / 2;
     reticle.position.x = rx;
     reticle.renderOrder = 3;
@@ -1101,21 +1268,30 @@ export function createSprinklerObstacle(
   group.add(warningRing);
 
   // Embedded soil/mulch collar (bottom at y = -0.02 so sprinkler sits solidly in the lawn)
-  const soilCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 0.08, 12), soilMat);
+  const soilCollar = new THREE.Mesh(
+    getSharedGeometry('obs:sprinkler_soil', () => new THREE.CylinderGeometry(0.46, 0.52, 0.08, 12)),
+    soilMat
+  );
   soilCollar.position.y = 0.02;
   soilCollar.receiveShadow = true;
   addCartoonOutline(soilCollar, 1.06);
   group.add(soilCollar);
 
   // Classic Looney Tunes red cast-iron sprinkler base overlapping soil collar
-  const baseBody = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 0.14, 12), redBodyMat);
+  const baseBody = new THREE.Mesh(
+    getSharedGeometry('obs:sprinkler_base', () => new THREE.CylinderGeometry(0.28, 0.38, 0.14, 12)),
+    redBodyMat
+  );
   baseBody.position.y = 0.11;
   baseBody.castShadow = true;
   addCartoonOutline(baseBody, 1.09);
   group.add(baseBody);
 
   // Brass riser stem
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.09, 0.20, 8), brassMat);
+  const stem = new THREE.Mesh(
+    getSharedGeometry('obs:sprinkler_stem', () => new THREE.CylinderGeometry(0.065, 0.09, 0.20, 8)),
+    brassMat
+  );
   stem.position.y = 0.25;
   addCartoonOutline(stem, 1.1);
   group.add(stem);
@@ -1124,12 +1300,18 @@ export function createSprinklerObstacle(
   const sprinklerHead = new THREE.Group();
   sprinklerHead.position.y = 0.35;
 
-  const capNut = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), brassMat);
+  const capNut = new THREE.Mesh(
+    getSharedGeometry('obs:sprinkler_capnut', () => new THREE.SphereGeometry(0.085, 8, 6)),
+    brassMat
+  );
   capNut.position.y = 0.02;
   addCartoonOutline(capNut, 1.1);
   sprinklerHead.add(capNut);
 
-  const crossBar = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.60, 8), brassMat);
+  const crossBar = new THREE.Mesh(
+    getSharedGeometry('obs:sprinkler_crossbar', () => new THREE.CylinderGeometry(0.038, 0.038, 0.60, 8)),
+    brassMat
+  );
   crossBar.rotation.z = Math.PI / 2;
   addCartoonOutline(crossBar, 1.12);
   sprinklerHead.add(crossBar);
@@ -1137,15 +1319,21 @@ export function createSprinklerObstacle(
   const jetMats = getSprinklerJetMaterials();
   const sprinklerJets: THREE.Object3D[] = [];
   const jetReach = spanLanes === 2 ? Math.min(1.65, maxHalfWidth * 0.85) : 0.92;
+  const collarGeo = getSharedGeometry(
+    'obs:sprinkler_collar',
+    () => new THREE.CylinderGeometry(0.056, 0.056, 0.06, 8)
+  );
+  const tipGeo = getSharedGeometry('obs:sprinkler_tip', () => new THREE.ConeGeometry(0.062, 0.13, 6));
+  const dropletGeo = getSharedGeometry('obs:sprinkler_droplet', () => new THREE.SphereGeometry(0.06, 6, 5));
 
   for (const side of [-1, 1]) {
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.06, 8), nozzleMat);
+    const collar = new THREE.Mesh(collarGeo, nozzleMat);
     collar.position.set(side * 0.27, 0.02, 0);
     collar.rotation.z = side * -0.45;
     addCartoonOutline(collar, 1.1);
     sprinklerHead.add(collar);
 
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.062, 0.13, 6), brassMat);
+    const tip = new THREE.Mesh(tipGeo, brassMat);
     tip.position.set(side * 0.30, 0.06, 0);
     tip.rotation.z = side * -0.45;
     addCartoonOutline(tip, 1.12);
@@ -1159,14 +1347,26 @@ export function createSprinklerObstacle(
     );
 
     const jetGroup = new THREE.Group();
-    const outerJet = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.068, 7, false), jetMats.outer);
+    const outerJet = new THREE.Mesh(
+      getSharedGeometry(
+        `obs:sprinkler_jet_${spanLanes}_${side}_outer`,
+        () => new THREE.TubeGeometry(curve, 12, 0.068, 7, false)
+      ),
+      jetMats.outer
+    );
     outerJet.renderOrder = 5;
-    const coreJet = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.034, 6, false), jetMats.core);
+    const coreJet = new THREE.Mesh(
+      getSharedGeometry(
+        `obs:sprinkler_jet_${spanLanes}_${side}_core`,
+        () => new THREE.TubeGeometry(curve, 12, 0.034, 6, false)
+      ),
+      jetMats.core
+    );
     coreJet.renderOrder = 6;
     jetGroup.add(outerJet, coreJet);
 
     for (const t of [0.35, 0.65, 0.92]) {
-      const droplet = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), jetMats.droplet);
+      const droplet = new THREE.Mesh(dropletGeo, jetMats.droplet);
       droplet.position.copy(curve.getPoint(t));
       droplet.renderOrder = 6;
       jetGroup.add(droplet);
@@ -1180,6 +1380,7 @@ export function createSprinklerObstacle(
 
   // Two staggered expanding bright cyan/white water-splash rings (per-ring mats disposed on segment cleanup)
   const sprinklerRings: THREE.Mesh[] = [];
+  const ringGeo = getSharedGeometry('obs:sprinkler_ring', () => new THREE.TorusGeometry(0.95, 0.09, 8, 28));
   for (let i = 0; i < 2; i++) {
     const ringMat = new THREE.MeshBasicMaterial({
       color: i === 0 ? 0x00d4ff : 0xffffff,
@@ -1187,7 +1388,7 @@ export function createSprinklerObstacle(
       opacity: 0.90,
       depthWrite: false,
     });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.09, 8, 28), ringMat);
+    const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.28;
     ring.visible = false;
@@ -1234,8 +1435,8 @@ export function createIceCreamRushObstacle(
   // Pulsing pink & gold warning lane glow strip in front of cart (+Z toward Totoro)
   const iceCreamGlow = new THREE.Group();
   const strip = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.18, 2.2),
-    new THREE.MeshBasicMaterial({
+    getSharedGeometry('obs:icecream_strip', () => new THREE.PlaneGeometry(1.18, 2.2)),
+    getSharedBasicMaterial({
       color: 0xff85a1,
       transparent: true,
       opacity: 0.34,
@@ -1247,8 +1448,8 @@ export function createIceCreamRushObstacle(
   iceCreamGlow.add(strip);
 
   const spot = new THREE.Mesh(
-    new THREE.CircleGeometry(0.95, 18),
-    new THREE.MeshBasicMaterial({
+    getSharedGeometry('obs:icecream_spot', () => new THREE.CircleGeometry(0.95, 18)),
+    getSharedBasicMaterial({
       color: 0xffd43b,
       transparent: true,
       opacity: 0.38,
@@ -1271,7 +1472,10 @@ export function createIceCreamRushObstacle(
   const coneMat = getToonMaterial(0xe5a451);
   const tireMat = getToonMaterial(0x1b1726);
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.96, 1.56), pinkMat);
+  const body = new THREE.Mesh(
+    getSharedGeometry('obs:icecream_body', () => new THREE.BoxGeometry(1.26, 0.96, 1.56)),
+    pinkMat
+  );
   body.position.set(0, 0.74, 0);
   body.castShadow = true;
   body.receiveShadow = true;
@@ -1279,24 +1483,36 @@ export function createIceCreamRushObstacle(
   iceCreamVisual.add(body);
 
   // Crisp mint lower stripe & cream top awning
-  const trim = new THREE.Mesh(new THREE.BoxGeometry(1.30, 0.24, 1.60), mintMat);
+  const trim = new THREE.Mesh(
+    getSharedGeometry('obs:icecream_trim', () => new THREE.BoxGeometry(1.30, 0.24, 1.60)),
+    mintMat
+  );
   trim.position.set(0, 0.42, 0);
   iceCreamVisual.add(trim);
 
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.14, 1.68), creamMat);
+  const roof = new THREE.Mesh(
+    getSharedGeometry('obs:icecream_roof', () => new THREE.BoxGeometry(1.38, 0.14, 1.68)),
+    creamMat
+  );
   roof.position.set(0, 1.28, 0);
   roof.castShadow = true;
   addCartoonOutline(roof, 1.04);
   iceCreamVisual.add(roof);
 
   // Windshield facing Totoro (+Z)
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.38, 0.08), glassMat);
+  const windshield = new THREE.Mesh(
+    getSharedGeometry('obs:icecream_windshield', () => new THREE.BoxGeometry(0.98, 0.38, 0.08)),
+    glassMat
+  );
   windshield.position.set(0, 0.96, 0.79);
   addCartoonOutline(windshield, 1.06);
   iceCreamVisual.add(windshield);
 
   // Front brass bell dome
-  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), goldMat);
+  const bell = new THREE.Mesh(
+    getSharedGeometry('obs:icecream_bell', () => new THREE.SphereGeometry(0.12, 10, 8)),
+    goldMat
+  );
   bell.position.set(0.42, 1.40, 0.56);
   addCartoonOutline(bell, 1.1);
   iceCreamVisual.add(bell);
@@ -1304,37 +1520,54 @@ export function createIceCreamRushObstacle(
   // Giant strawberry & vanilla swirled ice-cream cone on roof
   const iceCreamCone = new THREE.Group();
   iceCreamCone.position.set(0, 1.36, -0.05);
-  const waffle = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.58, 10), coneMat);
+  const waffle = new THREE.Mesh(
+    getSharedGeometry('obs:icecream_waffle', () => new THREE.ConeGeometry(0.26, 0.58, 10)),
+    coneMat
+  );
   waffle.rotation.x = Math.PI;
   waffle.position.y = 0.28;
   waffle.castShadow = true;
   addCartoonOutline(waffle, 1.06);
-  const scoop1 = new THREE.Mesh(new THREE.SphereGeometry(0.30, 12, 10), creamMat);
+  const scoop1 = new THREE.Mesh(
+    getSharedGeometry('obs:icecream_scoop1', () => new THREE.SphereGeometry(0.30, 12, 10)),
+    creamMat
+  );
   scoop1.position.y = 0.62;
   addCartoonOutline(scoop1, 1.06);
-  const scoop2 = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), pinkMat);
+  const scoop2 = new THREE.Mesh(
+    getSharedGeometry('obs:icecream_scoop2', () => new THREE.SphereGeometry(0.24, 12, 10)),
+    pinkMat
+  );
   scoop2.position.y = 0.92;
   addCartoonOutline(scoop2, 1.07);
-  const cherry = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), getToonMaterial(0xe63946));
+  const cherry = new THREE.Mesh(
+    getSharedGeometry('obs:icecream_cherry', () => new THREE.SphereGeometry(0.08, 8, 8)),
+    getToonMaterial(0xe63946)
+  );
   cherry.position.y = 1.16;
   addCartoonOutline(cherry, 1.1);
   iceCreamCone.add(waffle, scoop1, scoop2, cherry);
   iceCreamVisual.add(iceCreamCone);
 
   // Bright headlights & forward light cones (+Z)
-  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff59d });
-  const coneLightMat = new THREE.MeshBasicMaterial({
+  const bulbMat = getSharedBasicMaterial({ color: 0xfff59d });
+  const coneLightMat = getSharedBasicMaterial({
     color: 0xffe066,
     transparent: true,
     opacity: 0.24,
     depthWrite: false,
   });
+  const bulbGeo = getSharedGeometry('obs:icecream_bulb', () => new THREE.SphereGeometry(0.12, 8, 8));
+  const beamGeo = getSharedGeometry(
+    'obs:icecream_beam',
+    () => new THREE.ConeGeometry(0.35, 1.35, 10, 1, true)
+  );
   for (const hx of [-0.40, 0.40]) {
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), bulbMat);
+    const bulb = new THREE.Mesh(bulbGeo, bulbMat);
     bulb.position.set(hx, 0.50, 0.79);
     iceCreamVisual.add(bulb);
 
-    const beam = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.35, 10, 1, true), coneLightMat);
+    const beam = new THREE.Mesh(beamGeo, coneLightMat);
     beam.rotation.x = -Math.PI / 2;
     beam.position.set(hx, 0.44, 1.45);
     iceCreamVisual.add(beam);
@@ -1342,6 +1575,14 @@ export function createIceCreamRushObstacle(
 
   // 4 chunky wheels with mint hubcaps
   const iceCreamWheels: THREE.Object3D[] = [];
+  const tireGeo = getSharedGeometry(
+    'obs:icecream_tire',
+    () => new THREE.CylinderGeometry(0.22, 0.22, 0.16, 12)
+  );
+  const hubGeo = getSharedGeometry(
+    'obs:icecream_hub',
+    () => new THREE.CylinderGeometry(0.11, 0.11, 0.17, 10)
+  );
   for (const [wx, wz] of [
     [-0.64, 0.46],
     [0.64, 0.46],
@@ -1350,11 +1591,11 @@ export function createIceCreamRushObstacle(
   ] as [number, number][]) {
     const pivot = new THREE.Group();
     pivot.position.set(wx, 0.22, wz);
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 12), tireMat);
+    const tire = new THREE.Mesh(tireGeo, tireMat);
     tire.rotation.z = Math.PI / 2;
     tire.castShadow = true;
     addCartoonOutline(tire, 1.08);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.17, 10), mintMat);
+    const hub = new THREE.Mesh(hubGeo, mintMat);
     hub.rotation.z = Math.PI / 2;
     pivot.add(tire, hub);
     iceCreamVisual.add(pivot);

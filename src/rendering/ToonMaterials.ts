@@ -1,6 +1,27 @@
 import * as THREE from 'three';
 import type { BiomeId } from '../game/types';
 
+export function markSharedGeometry<T extends THREE.BufferGeometry>(geo: T): T {
+  geo.userData.shared = true;
+  return geo;
+}
+
+export function markSharedMaterial<T extends THREE.Material>(mat: T): T {
+  mat.userData.shared = true;
+  return mat;
+}
+
+export function markSharedTexture<T extends THREE.Texture>(tex: T): T {
+  tex.userData.shared = true;
+  return tex;
+}
+
+export function isSharedResource(
+  res: THREE.BufferGeometry | THREE.Material | THREE.Texture | null | undefined
+): boolean {
+  return Boolean(res?.userData?.shared);
+}
+
 let cachedGradientMap: THREE.DataTexture | null = null;
 let textureMaxAnisotropy = 4;
 const managedTextures = new Set<THREE.Texture>();
@@ -18,6 +39,7 @@ function registerCrispTexture(tex: THREE.CanvasTexture): THREE.CanvasTexture {
   tex.anisotropy = textureMaxAnisotropy;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  markSharedTexture(tex);
   managedTextures.add(tex);
   return tex;
 }
@@ -35,14 +57,17 @@ export function getToonGradientMap(): THREE.DataTexture {
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.needsUpdate = true;
+  markSharedTexture(tex);
   cachedGradientMap = tex;
   return tex;
 }
 
-export const OUTLINE_MATERIAL = new THREE.MeshBasicMaterial({
-  color: 0x161221,
-  side: THREE.BackSide,
-});
+export const OUTLINE_MATERIAL = markSharedMaterial(
+  new THREE.MeshBasicMaterial({
+    color: 0x161221,
+    side: THREE.BackSide,
+  })
+);
 
 export interface ToonMaterialOptions {
   emissive?: number;
@@ -72,19 +97,176 @@ export function getToonMaterial(
   const existing = toonCache.get(key);
   if (existing) return existing;
 
-  const mat = new THREE.MeshToonMaterial({
-    color,
-    gradientMap: getToonGradientMap(),
-    emissive: options.emissive !== undefined ? new THREE.Color(options.emissive) : new THREE.Color(0x000000),
-    emissiveIntensity: options.emissiveIntensity ?? 0,
-    transparent: options.transparent ?? false,
-    opacity: options.opacity ?? 1,
-    side: options.side ?? THREE.FrontSide,
-    map: options.map ?? null,
-  });
+  const mat = markSharedMaterial(
+    new THREE.MeshToonMaterial({
+      color,
+      gradientMap: getToonGradientMap(),
+      emissive: options.emissive !== undefined ? new THREE.Color(options.emissive) : new THREE.Color(0x000000),
+      emissiveIntensity: options.emissiveIntensity ?? 0,
+      transparent: options.transparent ?? false,
+      opacity: options.opacity ?? 1,
+      side: options.side ?? THREE.FrontSide,
+      map: options.map ?? null,
+    })
+  );
 
   toonCache.set(key, mat);
   return mat;
+}
+
+const sharedGeometryCache = new Map<string, THREE.BufferGeometry>();
+
+export function getSharedGeometry<T extends THREE.BufferGeometry>(
+  key: string,
+  factory: () => T
+): T {
+  const existing = sharedGeometryCache.get(key);
+  if (existing) return existing as T;
+  const geo = markSharedGeometry(factory());
+  sharedGeometryCache.set(key, geo);
+  return geo;
+}
+
+export interface SharedBasicMaterialOptions {
+  color?: number;
+  transparent?: boolean;
+  opacity?: number;
+  side?: THREE.Side;
+  depthWrite?: boolean;
+  visible?: boolean;
+  fog?: boolean;
+  map?: THREE.Texture | null;
+}
+
+const sharedBasicCache = new Map<string, THREE.MeshBasicMaterial>();
+
+export function getSharedBasicMaterial(
+  options: SharedBasicMaterialOptions = {}
+): THREE.MeshBasicMaterial {
+  const color = options.color ?? 0xffffff;
+  const transparent = options.transparent ?? false;
+  const opacity = options.opacity ?? 1;
+  const side = options.side ?? THREE.FrontSide;
+  const depthWrite = options.depthWrite ?? true;
+  const visible = options.visible ?? true;
+  const fog = options.fog ?? true;
+  const map = options.map ?? null;
+
+  const key = [
+    color,
+    transparent ? 1 : 0,
+    opacity,
+    side,
+    depthWrite ? 1 : 0,
+    visible ? 1 : 0,
+    fog ? 1 : 0,
+    map ? map.uuid : 'none',
+  ].join(':');
+
+  const existing = sharedBasicCache.get(key);
+  if (existing) return existing;
+
+  const mat = markSharedMaterial(
+    new THREE.MeshBasicMaterial({
+      color,
+      transparent,
+      opacity,
+      side,
+      depthWrite,
+      visible,
+      fog,
+      map,
+    })
+  );
+  sharedBasicCache.set(key, mat);
+  return mat;
+}
+
+export function refreshManagedTextures(): void {
+  if (cachedGradientMap) {
+    cachedGradientMap.needsUpdate = true;
+  }
+  for (const tex of managedTextures) {
+    tex.needsUpdate = true;
+  }
+  for (const mat of toonCache.values()) {
+    mat.needsUpdate = true;
+  }
+  for (const mat of sharedBasicCache.values()) {
+    mat.needsUpdate = true;
+  }
+}
+
+export function getSharedCacheStats(): {
+  geometries: number;
+  toonMaterials: number;
+  basicMaterials: number;
+  textures: number;
+} {
+  return {
+    geometries: sharedGeometryCache.size,
+    toonMaterials: toonCache.size,
+    basicMaterials: sharedBasicCache.size,
+    textures: managedTextures.size,
+  };
+}
+
+export function disposeObject3DResources(root: THREE.Object3D): {
+  geometries: number;
+  materials: number;
+  textures: number;
+} {
+  const geosToDispose = new Set<THREE.BufferGeometry>();
+  const matsToDispose = new Set<THREE.Material>();
+  const texsToDispose = new Set<THREE.Texture>();
+
+  root.traverse((obj) => {
+    if (
+      obj instanceof THREE.Mesh ||
+      obj instanceof THREE.Line ||
+      obj instanceof THREE.LineSegments ||
+      obj instanceof THREE.Points
+    ) {
+      const geo = obj.geometry;
+      if (geo instanceof THREE.BufferGeometry && !isSharedResource(geo)) {
+        geosToDispose.add(geo);
+      }
+      const rawMat = obj.material;
+      const matList = Array.isArray(rawMat) ? rawMat : [rawMat];
+      for (const mat of matList) {
+        if (mat instanceof THREE.Material && !isSharedResource(mat)) {
+          matsToDispose.add(mat);
+          const m = mat as THREE.MeshBasicMaterial | THREE.MeshToonMaterial;
+          const texs = [
+            m.map,
+            m.alphaMap,
+            (mat as THREE.MeshToonMaterial).emissiveMap,
+          ];
+          for (const tex of texs) {
+            if (tex instanceof THREE.Texture && !isSharedResource(tex)) {
+              texsToDispose.add(tex);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  for (const tex of texsToDispose) {
+    tex.dispose();
+  }
+  for (const mat of matsToDispose) {
+    mat.dispose();
+  }
+  for (const geo of geosToDispose) {
+    geo.dispose();
+  }
+
+  return {
+    geometries: geosToDispose.size,
+    materials: matsToDispose.size,
+    textures: texsToDispose.size,
+  };
 }
 
 export function addCartoonOutline(

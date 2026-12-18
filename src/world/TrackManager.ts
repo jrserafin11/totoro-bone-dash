@@ -61,7 +61,9 @@ import {
   createPaintedTunnelTexture,
   createSidewalkTexture,
   createSignArrowTexture,
-  getToonGradientMap,
+  disposeObject3DResources,
+  getSharedBasicMaterial,
+  getSharedGeometry,
   getToonMaterial,
 } from '../rendering/ToonMaterials';
 import {
@@ -279,6 +281,7 @@ export class TrackManager {
   private readonly scene: THREE.Scene;
   private nextSegmentId = 1;
   private nextCollectibleId = 1;
+  private simTime = 0;
   private segments: TrackSegment[] = [];
   private retiredSegments: TrackSegment[] = [];
   private pace: PaceMode = 'classic';
@@ -289,10 +292,6 @@ export class TrackManager {
   private segmentPathDist = new Map<number, number>();
   private segmentOrder = new Map<number, number>();
   private segmentPlans = new Map<number, SegmentPlan>();
-  private segmentDisposables = new Map<
-    number,
-    { textures: THREE.Texture[]; materials: THREE.Material[] }
-  >();
 
   public static isGrassLawnSegment(segment: TrackSegment): boolean {
     return segment.biome === 'park' && segment.parkZone === 'meadow';
@@ -302,8 +301,21 @@ export class TrackManager {
     this.scene = scene;
   }
 
+  public getActiveSegmentStats(): {
+    activeSegments: number;
+    retiredSegments: number;
+    stubs: number;
+  } {
+    return {
+      activeSegments: this.segments.length,
+      retiredSegments: this.retiredSegments.length,
+      stubs: this.stubGroups.length,
+    };
+  }
+
   public reset(pace: PaceMode, stage: BiomeId = 'park'): TrackSegment {
     this.clearAll();
+    this.simTime = 0;
     this.pace = pace;
     this.stage = stage;
     this.currentSpeed = PACE_PRESETS[pace].startSpeed;
@@ -347,13 +359,26 @@ export class TrackManager {
     }
   }
 
-  private retireBranchChain(branch: TrackSegment): void {
-    let cur: TrackSegment | null = branch;
-    while (cur) {
-      this.retireIncomingHazards(cur);
-      cur.passedAt = performance.now() - 1200;
-      this.retiredSegments.push(cur);
-      cur = cur.straightBranch;
+  private retireBranchChain(branch: TrackSegment, visited = new Set<number>()): void {
+    if (visited.has(branch.id)) return;
+    visited.add(branch.id);
+
+    this.retireIncomingHazards(branch);
+    if (branch.passedAt === undefined) {
+      branch.passedAt = this.simTime - 1.2;
+    }
+    if (!this.retiredSegments.includes(branch)) {
+      this.retiredSegments.push(branch);
+    }
+
+    const children = [branch.straightBranch, branch.leftBranch, branch.rightBranch];
+    branch.straightBranch = null;
+    branch.leftBranch = null;
+    branch.rightBranch = null;
+    for (const child of children) {
+      if (child) {
+        this.retireBranchChain(child, visited);
+      }
     }
   }
 
@@ -369,9 +394,21 @@ export class TrackManager {
     }
 
     this.retireIncomingHazards(segment);
-    segment.passedAt = performance.now();
-    this.retiredSegments.push(segment);
+    if (segment.passedAt === undefined) {
+      segment.passedAt = this.simTime;
+    }
+    if (!this.retiredSegments.includes(segment)) {
+      this.retiredSegments.push(segment);
+    }
 
+    const straight = segment.straightBranch;
+    segment.leftBranch = null;
+    segment.rightBranch = null;
+    segment.straightBranch = null;
+
+    if (straight) {
+      this.retireBranchChain(straight);
+    }
     if (unchosen) {
       this.retireBranchChain(unchosen);
     }
@@ -391,8 +428,25 @@ export class TrackManager {
     }
 
     this.retireIncomingHazards(segment);
-    segment.passedAt = performance.now();
-    this.retiredSegments.push(segment);
+    if (segment.passedAt === undefined) {
+      segment.passedAt = this.simTime;
+    }
+    if (!this.retiredSegments.includes(segment)) {
+      this.retiredSegments.push(segment);
+    }
+
+    const left = segment.leftBranch;
+    const right = segment.rightBranch;
+    segment.straightBranch = null;
+    segment.leftBranch = null;
+    segment.rightBranch = null;
+
+    if (left) {
+      this.retireBranchChain(left);
+    }
+    if (right) {
+      this.retireBranchChain(right);
+    }
 
     this.ensureOutgoingBranches(next, STRAIGHT_LOOKAHEAD_DEPTH);
     this.cleanupStaleStubs(next);
@@ -421,6 +475,7 @@ export class TrackManager {
     baseRunnerSpeed = currentSpeed,
     isPlaying = true
   ): TrackHazardEvent[] {
+    this.simTime += dt;
     this.currentSpeed = currentSpeed;
     const events: TrackHazardEvent[] = [];
 
@@ -821,10 +876,9 @@ export class TrackManager {
       }
     }
 
-    const now = performance.now();
     for (let i = this.retiredSegments.length - 1; i >= 0; i--) {
       const seg = this.retiredSegments[i];
-      if (now - (seg.passedAt ?? now) > 1900) {
+      if (this.simTime - (seg.passedAt ?? this.simTime) > 1.9) {
         this.disposeSegment(seg);
         this.retiredSegments.splice(i, 1);
       }
@@ -849,29 +903,23 @@ export class TrackManager {
   }
 
   public clearAll(): void {
+    const seenGroups = new Set<THREE.Group>();
     for (const seg of this.segments) {
+      if (seenGroups.has(seg.group)) continue;
+      seenGroups.add(seg.group);
       this.scene.remove(seg.group);
+      disposeObject3DResources(seg.group);
     }
     for (const seg of this.retiredSegments) {
+      if (seenGroups.has(seg.group)) continue;
+      seenGroups.add(seg.group);
       this.scene.remove(seg.group);
+      disposeObject3DResources(seg.group);
     }
     for (const stub of this.stubGroups) {
       this.scene.remove(stub);
-      stub.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
-        }
-      });
+      disposeObject3DResources(stub);
     }
-    for (const owned of this.segmentDisposables.values()) {
-      for (const tex of owned.textures) {
-        tex.dispose();
-      }
-      for (const mat of owned.materials) {
-        mat.dispose();
-      }
-    }
-    this.segmentDisposables.clear();
     this.segments = [];
     this.retiredSegments = [];
     this.stubGroups = [];
@@ -879,6 +927,7 @@ export class TrackManager {
     this.segmentPathDist.clear();
     this.segmentOrder.clear();
     this.segmentPlans.clear();
+    this.simTime = 0;
   }
 
   private computeBiomeAt(): BiomeId {
@@ -903,24 +952,22 @@ export class TrackManager {
     }
   }
 
-  private createOwnedTextureMaterial(
-    baseTex: THREE.CanvasTexture,
+  private createTiledBoxGeometry(
+    width: number,
+    height: number,
+    depth: number,
     repeatX: number,
-    repeatY: number,
-    ownedTextures: THREE.Texture[],
-    ownedMaterials: THREE.Material[]
-  ): THREE.MeshToonMaterial {
-    const tex = baseTex.clone();
-    tex.needsUpdate = true;
-    tex.repeat.set(repeatX, repeatY);
-    const mat = new THREE.MeshToonMaterial({
-      color: 0xffffff,
-      gradientMap: getToonGradientMap(),
-      map: tex,
-    });
-    ownedTextures.push(tex);
-    ownedMaterials.push(mat);
-    return mat;
+    repeatY: number
+  ): THREE.BoxGeometry {
+    const geo = new THREE.BoxGeometry(width, height, depth);
+    const uv = geo.attributes.uv;
+    if (uv && (repeatX !== 1 || repeatY !== 1)) {
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, uv.getX(i) * repeatX, uv.getY(i) * repeatY);
+      }
+      uv.needsUpdate = true;
+    }
+    return geo;
   }
 
   private ensureOutgoingBranches(
@@ -1073,7 +1120,10 @@ export class TrackManager {
       stub.userData.ownerSegId = branch.id;
 
       const deckMat = getToonMaterial(0xffffff, { map: baseDeckTex });
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(TRACK_WIDTH, 0.22, 16), deckMat);
+      const deck = new THREE.Mesh(
+        getSharedGeometry('trk:stub_deck', () => new THREE.BoxGeometry(TRACK_WIDTH, 0.22, 16)),
+        deckMat
+      );
       deck.position.set(0, -0.11, -8);
       deck.receiveShadow = true;
       stub.add(deck);
@@ -1112,11 +1162,7 @@ export class TrackManager {
       } else {
         this.scene.remove(stub);
         this.stubbedSegIds.delete(ownerId);
-        stub.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
-            obj.geometry.dispose();
-          }
-        });
+        disposeObject3DResources(stub);
       }
     }
     this.stubGroups = kept;
@@ -1124,16 +1170,7 @@ export class TrackManager {
 
   private disposeSegment(seg: TrackSegment): void {
     this.scene.remove(seg.group);
-    const owned = this.segmentDisposables.get(seg.id);
-    if (owned) {
-      for (const tex of owned.textures) {
-        tex.dispose();
-      }
-      for (const mat of owned.materials) {
-        mat.dispose();
-      }
-      this.segmentDisposables.delete(seg.id);
-    }
+    disposeObject3DResources(seg.group);
     this.segmentPathDist.delete(seg.id);
     this.segmentOrder.delete(seg.id);
     this.segmentPlans.delete(seg.id);
@@ -1163,20 +1200,20 @@ export class TrackManager {
     group.position.copy(origin);
     group.rotation.y = dirYaw(dirIndex);
 
-    const ownedTextures: THREE.Texture[] = [];
-    const ownedMaterials: THREE.Material[] = [];
-
     // 1. Road / Park Section deck
     const baseDeckTex = this.getDeckTexture(biome, parkZone);
-    const deckMat = this.createOwnedTextureMaterial(
-      baseDeckTex,
-      1,
-      Math.max(1, Math.round(length / 7.5)),
-      ownedTextures,
-      ownedMaterials
-    );
+    const deckMat = getToonMaterial(0xffffff, { map: baseDeckTex });
 
-    const boardwalk = new THREE.Mesh(new THREE.BoxGeometry(TRACK_WIDTH, 0.24, length), deckMat);
+    const boardwalk = new THREE.Mesh(
+      this.createTiledBoxGeometry(
+        TRACK_WIDTH,
+        0.24,
+        length,
+        1,
+        Math.max(1, Math.round(length / 7.5))
+      ),
+      deckMat
+    );
     boardwalk.position.set(0, -0.12, -length / 2);
     boardwalk.receiveShadow = true;
     group.add(boardwalk);
@@ -1186,7 +1223,10 @@ export class TrackManager {
       // 2. Junction square at the end
       const jMat = getToonMaterial(0xffffff, { map: baseDeckTex });
       const junctionDeck = new THREE.Mesh(
-        new THREE.BoxGeometry(TRACK_WIDTH, 0.24, TRACK_WIDTH),
+        getSharedGeometry(
+          'trk:junction_deck',
+          () => new THREE.BoxGeometry(TRACK_WIDTH, 0.24, TRACK_WIDTH)
+        ),
         jMat
       );
       junctionDeck.position.set(0, -0.12, -(length + TRACK_WIDTH / 2));
@@ -1196,7 +1236,7 @@ export class TrackManager {
       // 3. Yellow/black striped Turn Approach Crosswalk mat
       const crosswalkMat = getToonMaterial(0xffffff, { map: createCrosswalkTexture() });
       const crosswalk = new THREE.Mesh(
-        new THREE.PlaneGeometry(TRACK_WIDTH - 0.55, 8.2),
+        getSharedGeometry('trk:crosswalk', () => new THREE.PlaneGeometry(TRACK_WIDTH - 0.55, 8.2)),
         crosswalkMat
       );
       crosswalk.rotation.x = -Math.PI / 2;
@@ -1208,7 +1248,7 @@ export class TrackManager {
       const wallMat = getToonMaterial(0xffffff, { map: createPaintedTunnelTexture() });
       const wallBackingMat = getToonMaterial(biome === 'park' ? 0xa43429 : 0xb6341a);
       const brickWall = new THREE.Mesh(
-        new THREE.BoxGeometry(TRACK_WIDTH + 0.6, 4.3, 0.75),
+        getSharedGeometry('trk:brick_wall', () => new THREE.BoxGeometry(TRACK_WIDTH + 0.6, 4.3, 0.75)),
         [wallBackingMat, wallBackingMat, wallBackingMat, wallBackingMat, wallMat, wallBackingMat]
       );
       brickWall.position.set(0, 2.15, -(length + TRACK_WIDTH + 0.36));
@@ -1221,14 +1261,24 @@ export class TrackManager {
         const rockMat = getToonMaterial(0xffffff, {
           map: createMesaRockTexture(),
         });
+        const cliffGeo = getSharedGeometry(
+          'trk:junction_cliff',
+          () => new THREE.BoxGeometry(4.4, 8.2, 3.6)
+        );
         for (const side of [-1, 1]) {
-          const cliff = new THREE.Mesh(new THREE.BoxGeometry(4.4, 8.2, 3.6), rockMat);
+          const cliff = new THREE.Mesh(cliffGeo, rockMat);
           cliff.position.set(side * (TRACK_WIDTH / 2 + 2.2), 4.1, -(length + TRACK_WIDTH + 1.6));
           cliff.castShadow = true;
           addCartoonOutline(cliff, 1.03);
           group.add(cliff);
         }
-        const capCliff = new THREE.Mesh(new THREE.BoxGeometry(TRACK_WIDTH + 6.4, 2.8, 3.2), rockMat);
+        const capCliff = new THREE.Mesh(
+          getSharedGeometry(
+            'trk:junction_cap_cliff',
+            () => new THREE.BoxGeometry(TRACK_WIDTH + 6.4, 2.8, 3.2)
+          ),
+          rockMat
+        );
         capCliff.position.set(0, 5.7, -(length + TRACK_WIDTH + 1.4));
         addCartoonOutline(capCliff, 1.02);
         group.add(capCliff);
@@ -1252,9 +1302,7 @@ export class TrackManager {
         isFirst,
         isQuickTurn,
         parkZone ?? 'sidewalk',
-        animatedProps,
-        ownedTextures,
-        ownedMaterials
+        animatedProps
       );
     } else {
       this.buildCanyonScenery(
@@ -1263,9 +1311,7 @@ export class TrackManager {
         junctionKind,
         isFirst,
         isQuickTurn,
-        tumbleweeds,
-        ownedTextures,
-        ownedMaterials
+        tumbleweeds
       );
     }
 
@@ -1289,10 +1335,6 @@ export class TrackManager {
       signMesh,
     };
 
-    this.segmentDisposables.set(segment.id, {
-      textures: ownedTextures,
-      materials: ownedMaterials,
-    });
     this.segmentPathDist.set(segment.id, pathDist);
     this.segmentOrder.set(segment.id, segOrder);
     this.populateGameplayItems(segment, isFirst, pathDist, isStraightContinuation);
@@ -1308,13 +1350,16 @@ export class TrackManager {
     const boardMat = getToonMaterial(0xffffff, { map: createSignArrowTexture(kind) });
     const frameMat = getToonMaterial(0xffd43b);
 
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.5, 8), poleMat);
+    const post = new THREE.Mesh(
+      getSharedGeometry('trk:sign_post', () => new THREE.CylinderGeometry(0.11, 0.13, 1.5, 8)),
+      poleMat
+    );
     post.position.y = 0.2;
     addCartoonOutline(post, 1.08);
     g.add(post);
 
     const signBox = new THREE.Mesh(
-      new THREE.BoxGeometry(3.2, 1.55, 0.24),
+      getSharedGeometry('trk:sign_box', () => new THREE.BoxGeometry(3.2, 1.55, 0.24)),
       [frameMat, frameMat, frameMat, frameMat, boardMat, frameMat]
     );
     signBox.position.y = 1.05;
@@ -1332,21 +1377,20 @@ export class TrackManager {
     isFirst: boolean,
     isQuickTurn: boolean,
     parkZone: ParkZoneId,
-    animatedProps: AnimatedSceneryProp[],
-    ownedTextures: THREE.Texture[],
-    ownedMaterials: THREE.Material[]
+    animatedProps: AnimatedSceneryProp[]
   ): void {
     const isStraight = junctionKind === 'straight';
     const grassWidth = isQuickTurn ? 16 : 24;
+    const grassMat = getToonMaterial(0xffffff, { map: createGrassTexture() });
     const makeGrassPatch = (w: number, d: number, x: number, z: number) => {
-      const mat = this.createOwnedTextureMaterial(
-        createGrassTexture(),
+      const geo = this.createTiledBoxGeometry(
+        w,
+        0.24,
+        d,
         Math.max(1, Math.round(w / 6)),
-        Math.max(1, Math.round(d / 6)),
-        ownedTextures,
-        ownedMaterials
+        Math.max(1, Math.round(d / 6))
       );
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), mat);
+      const mesh = new THREE.Mesh(geo, grassMat);
       mesh.position.set(x, -0.22, z);
       mesh.receiveShadow = true;
       group.add(mesh);
@@ -1358,7 +1402,7 @@ export class TrackManager {
     if (isFirst) {
       makeGrassPatch(TRACK_WIDTH + grassWidth * 2, 18, 0, 9);
       const startDeck = new THREE.Mesh(
-        new THREE.BoxGeometry(TRACK_WIDTH, 0.24, 14),
+        getSharedGeometry('trk:park_start_deck', () => new THREE.BoxGeometry(TRACK_WIDTH, 0.24, 14)),
         getToonMaterial(0xffffff, { map: this.getDeckTexture('park', parkZone) })
       );
       startDeck.position.set(0, -0.12, 7);
@@ -1599,9 +1643,10 @@ export class TrackManager {
     group.add(curb);
 
     const jointCount = Math.max(4, Math.floor(runLen / 3.5));
+    const capGeo = getSharedGeometry('trk:curb_cap', () => new THREE.BoxGeometry(0.30, 0.05, 0.14));
     for (let i = 0; i < jointCount; i++) {
       const offset = -runLen / 2 + 0.5 + (i * (runLen - 1)) / Math.max(1, jointCount - 1);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.05, 0.14), topMat);
+      const cap = new THREE.Mesh(capGeo, topMat);
       cap.position.set(x, 0.19, centerZ + offset);
       group.add(cap);
     }
@@ -1625,9 +1670,15 @@ export class TrackManager {
     const turfMat = getToonMaterial(0x47b438);
     const flowerColors = [0xffd43b, 0xff85a1, 0xfff9db, 0xa5f3fc];
     const tuftCount = Math.max(5, Math.floor(runLen / 2.6));
+    const flowerGeo = getSharedGeometry('trk:grass_flower', () => new THREE.SphereGeometry(0.11, 6, 5));
     for (let i = 0; i < tuftCount; i++) {
       const offset = -runLen / 2 + 0.8 + (i * (runLen - 1.6)) / Math.max(1, tuftCount - 1);
-      const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.42 + (i % 3) * 0.08, 8, 6), turfMat);
+      const variant = i % 3;
+      const tuftGeo = getSharedGeometry(
+        `trk:grass_tuft_${variant}`,
+        () => new THREE.SphereGeometry(0.42 + variant * 0.08, 8, 6)
+      );
+      const tuft = new THREE.Mesh(tuftGeo, turfMat);
       tuft.scale.set(1.1, 0.55, 1.25);
       tuft.position.set(turfX + (i % 2 === 0 ? 0.10 : -0.04) * sideSign, 0.12, centerZ + offset);
       addCartoonOutline(tuft, 1.07);
@@ -1635,7 +1686,7 @@ export class TrackManager {
 
       if (i % 2 === 0) {
         const fl = new THREE.Mesh(
-          new THREE.SphereGeometry(0.11, 6, 5),
+          flowerGeo,
           getToonMaterial(flowerColors[i % flowerColors.length])
         );
         fl.position.set(turfX + 0.06 * sideSign, 0.34, centerZ + offset + 0.3);
@@ -1658,9 +1709,13 @@ export class TrackManager {
     group.add(curb);
 
     const postCount = Math.max(4, Math.floor(runLen / 4.2));
+    const bollardGeo = getSharedGeometry(
+      'trk:fitness_bollard',
+      () => new THREE.CylinderGeometry(0.09, 0.11, 0.44, 8)
+    );
     for (let i = 0; i < postCount; i++) {
       const offset = -runLen / 2 + 0.8 + (i * (runLen - 1.6)) / Math.max(1, postCount - 1);
-      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.44, 8), whiteMat);
+      const bollard = new THREE.Mesh(bollardGeo, whiteMat);
       bollard.position.set(x, 0.22, centerZ + offset);
       bollard.castShadow = true;
       addCartoonOutline(bollard, 1.08);
@@ -1671,23 +1726,35 @@ export class TrackManager {
   private buildLamppost(): THREE.Group {
     const g = new THREE.Group();
     const poleMat = getToonMaterial(0x252734);
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0xfff3a0 });
+    const glowMat = getSharedBasicMaterial({ color: 0xfff3a0 });
     const capMat = getToonMaterial(0xffd43b);
 
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.26, 0.48, 8), poleMat);
+    const base = new THREE.Mesh(
+      getSharedGeometry('trk:lamp_base', () => new THREE.CylinderGeometry(0.20, 0.26, 0.48, 8)),
+      poleMat
+    );
     base.position.y = 0.24;
     addCartoonOutline(base, 1.08);
 
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 3.4, 8), poleMat);
+    const pole = new THREE.Mesh(
+      getSharedGeometry('trk:lamp_pole', () => new THREE.CylinderGeometry(0.08, 0.11, 3.4, 8)),
+      poleMat
+    );
     pole.position.y = 2.0;
     pole.castShadow = true;
     addCartoonOutline(pole, 1.08);
 
-    const globe = new THREE.Mesh(new THREE.SphereGeometry(0.30, 10, 8), glowMat);
+    const globe = new THREE.Mesh(
+      getSharedGeometry('trk:lamp_globe', () => new THREE.SphereGeometry(0.30, 10, 8)),
+      glowMat
+    );
     globe.position.y = 3.85;
     addCartoonOutline(globe, 1.08);
 
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.24, 8), capMat);
+    const cap = new THREE.Mesh(
+      getSharedGeometry('trk:lamp_cap', () => new THREE.ConeGeometry(0.32, 0.24, 8)),
+      capMat
+    );
     cap.position.y = 4.18;
     addCartoonOutline(cap, 1.08);
 
@@ -1701,17 +1768,24 @@ export class TrackManager {
     const woodMat = getToonMaterial(0xe5a451);
     const ironMat = getToonMaterial(0x252734);
 
+    const legGeo = getSharedGeometry('trk:bench_leg', () => new THREE.BoxGeometry(0.10, 0.65, 0.45));
     for (const sx of [-0.72, 0.72]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.65, 0.45), ironMat);
+      const leg = new THREE.Mesh(legGeo, ironMat);
       leg.position.set(sx, 0.32, 0);
       addCartoonOutline(leg, 1.08);
       g.add(leg);
     }
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.10, 0.46), woodMat);
+    const seat = new THREE.Mesh(
+      getSharedGeometry('trk:bench_seat', () => new THREE.BoxGeometry(1.72, 0.10, 0.46)),
+      woodMat
+    );
     seat.position.set(0, 0.46, 0.05);
     seat.castShadow = true;
     addCartoonOutline(seat, 1.05);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.42, 0.10), woodMat);
+    const back = new THREE.Mesh(
+      getSharedGeometry('trk:bench_back', () => new THREE.BoxGeometry(1.72, 0.42, 0.10)),
+      woodMat
+    );
     back.position.set(0, 0.76, -0.18);
     back.castShadow = true;
     addCartoonOutline(back, 1.05);
@@ -1725,17 +1799,22 @@ export class TrackManager {
     const leafMat = getToonMaterial(0x38b000);
     const flMat = getToonMaterial(seed % 2 === 0 ? 0xff85a1 : 0xffd43b);
 
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.42, 1.25), brickMat);
+    const box = new THREE.Mesh(
+      getSharedGeometry('trk:planter_box', () => new THREE.BoxGeometry(0.92, 0.42, 1.25)),
+      brickMat
+    );
     box.position.y = 0.21;
     box.castShadow = true;
     addCartoonOutline(box, 1.06);
     g.add(box);
 
+    const bushGeo = getSharedGeometry('trk:planter_bush', () => new THREE.SphereGeometry(0.28, 8, 6));
+    const flGeo = getSharedGeometry('trk:planter_fl', () => new THREE.SphereGeometry(0.12, 6, 5));
     for (const fz of [-0.3, 0, 0.3]) {
-      const bush = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), leafMat);
+      const bush = new THREE.Mesh(bushGeo, leafMat);
       bush.position.set(0, 0.52, fz);
       addCartoonOutline(bush, 1.07);
-      const fl = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 5), flMat);
+      const fl = new THREE.Mesh(flGeo, flMat);
       fl.position.set(0.08, 0.75, fz);
       g.add(bush, fl);
     }
@@ -1748,7 +1827,10 @@ export class TrackManager {
     const pineMat = getToonMaterial(0x2b8a3e);
     const pineHiMat = getToonMaterial(0x40c057);
 
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 1.8, 8), trunkMat);
+    const trunk = new THREE.Mesh(
+      getSharedGeometry('trk:pine_trunk', () => new THREE.CylinderGeometry(0.24, 0.34, 1.8, 8)),
+      trunkMat
+    );
     trunk.position.y = 0.9;
     trunk.castShadow = true;
     addCartoonOutline(trunk, 1.07);
@@ -1759,8 +1841,12 @@ export class TrackManager {
       [1.15, 1.8, 3.15, pineHiMat],
       [0.82, 1.5, 4.1, pineMat],
     ];
-    for (const [r, h, y, mat] of tiers) {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), mat);
+    for (let tIdx = 0; tIdx < tiers.length; tIdx++) {
+      const [r, h, y, mat] = tiers[tIdx];
+      const cone = new THREE.Mesh(
+        getSharedGeometry(`trk:pine_tier_${tIdx}`, () => new THREE.ConeGeometry(r, h, 8)),
+        mat
+      );
       cone.position.y = y;
       cone.castShadow = true;
       addCartoonOutline(cone, 1.05);
@@ -1776,12 +1862,21 @@ export class TrackManager {
     const creamMat = getToonMaterial(0xfff8e7);
     const basketMat = getToonMaterial(0xd99342);
 
-    const blanket = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.04, 2.4), clothMat);
+    const blanket = new THREE.Mesh(
+      getSharedGeometry('trk:picnic_blanket', () => new THREE.BoxGeometry(2.4, 0.04, 2.4)),
+      clothMat
+    );
     blanket.position.y = 0.02;
     addCartoonOutline(blanket, 1.03);
-    const inner = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.05, 1.5), creamMat);
+    const inner = new THREE.Mesh(
+      getSharedGeometry('trk:picnic_inner', () => new THREE.BoxGeometry(1.5, 0.05, 1.5)),
+      creamMat
+    );
     inner.position.y = 0.025;
-    const basket = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.42, 0.52), basketMat);
+    const basket = new THREE.Mesh(
+      getSharedGeometry('trk:picnic_basket', () => new THREE.BoxGeometry(0.68, 0.42, 0.52)),
+      basketMat
+    );
     basket.position.set(0.2, 0.25, -0.1);
     basket.castShadow = true;
     addCartoonOutline(basket, 1.06);
@@ -1791,7 +1886,10 @@ export class TrackManager {
 
   private buildFitnessPad(): THREE.Mesh {
     const padMat = getToonMaterial(0x4a6fa5);
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.14, 7.8), padMat);
+    const pad = new THREE.Mesh(
+      getSharedGeometry('trk:fitness_pad', () => new THREE.BoxGeometry(6.4, 0.14, 7.8)),
+      padMat
+    );
     pad.receiveShadow = true;
     addCartoonOutline(pad, 1.02);
     return pad;
@@ -1802,29 +1900,41 @@ export class TrackManager {
     const tealMat = getToonMaterial(0x00b4d8);
     const barMat = getToonMaterial(0xffd43b);
 
+    const postGeo = getSharedGeometry(
+      'trk:pullup_post',
+      () => new THREE.CylinderGeometry(0.08, 0.09, 2.7, 8)
+    );
     for (const [px, pz] of [
       [-1.0, -1.0],
       [1.0, -1.0],
       [-1.0, 1.0],
       [1.0, 1.0],
     ]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.7, 8), tealMat);
+      const post = new THREE.Mesh(postGeo, tealMat);
       post.position.set(px, 1.35, pz);
       post.castShadow = true;
       addCartoonOutline(post, 1.08);
       g.add(post);
     }
 
+    const sideBarGeo = getSharedGeometry(
+      'trk:pullup_side',
+      () => new THREE.CylinderGeometry(0.06, 0.06, 2.08, 8)
+    );
     for (const sx of [-1.0, 1.0]) {
-      const sideBar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.08, 8), tealMat);
+      const sideBar = new THREE.Mesh(sideBarGeo, tealMat);
       sideBar.rotation.x = Math.PI / 2;
       sideBar.position.set(sx, 2.65, 0);
       addCartoonOutline(sideBar, 1.08);
       g.add(sideBar);
     }
 
+    const rungGeo = getSharedGeometry(
+      'trk:pullup_rung',
+      () => new THREE.CylinderGeometry(0.055, 0.055, 2.06, 8)
+    );
     for (const bz of [-0.9, -0.3, 0.3, 0.9]) {
-      const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.06, 8), barMat);
+      const rung = new THREE.Mesh(rungGeo, barMat);
       rung.rotation.z = Math.PI / 2;
       rung.position.set(0, 2.65, bz);
       addCartoonOutline(rung, 1.08);
@@ -1839,27 +1949,41 @@ export class TrackManager {
     const padMat = getToonMaterial(0xe63946);
     const chromeMat = getToonMaterial(0xdbe4ee);
 
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 1.5), padMat);
+    const seat = new THREE.Mesh(
+      getSharedGeometry('trk:wbench_seat', () => new THREE.BoxGeometry(0.55, 0.16, 1.5)),
+      padMat
+    );
     seat.position.set(0, 0.48, 0);
     seat.castShadow = true;
     addCartoonOutline(seat, 1.06);
     g.add(seat);
 
+    const uprightGeo = getSharedGeometry(
+      'trk:wbench_upright',
+      () => new THREE.BoxGeometry(0.10, 1.15, 0.12)
+    );
     for (const sx of [-0.45, 0.45]) {
-      const upright = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.15, 0.12), frameMat);
+      const upright = new THREE.Mesh(uprightGeo, frameMat);
       upright.position.set(sx, 0.58, -0.52);
       upright.castShadow = true;
       addCartoonOutline(upright, 1.08);
       g.add(upright);
     }
 
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.75, 8), chromeMat);
+    const bar = new THREE.Mesh(
+      getSharedGeometry('trk:wbench_bar', () => new THREE.CylinderGeometry(0.04, 0.04, 1.75, 8)),
+      chromeMat
+    );
     bar.rotation.z = Math.PI / 2;
     bar.position.set(0, 1.12, -0.52);
     g.add(bar);
 
+    const plateGeo = getSharedGeometry(
+      'trk:wbench_plate',
+      () => new THREE.CylinderGeometry(0.28, 0.28, 0.12, 12)
+    );
     for (const px of [-0.78, 0.78]) {
-      const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 12), padMat);
+      const plate = new THREE.Mesh(plateGeo, padMat);
       plate.rotation.z = Math.PI / 2;
       plate.position.set(px, 1.12, -0.52);
       addCartoonOutline(plate, 1.08);
@@ -1873,15 +1997,23 @@ export class TrackManager {
     const frameMat = getToonMaterial(0x00b4d8);
     const barMat = getToonMaterial(0xffd43b);
 
+    const postGeo = getSharedGeometry(
+      'trk:dip_post',
+      () => new THREE.CylinderGeometry(0.07, 0.08, 1.25, 8)
+    );
+    const railGeo = getSharedGeometry(
+      'trk:dip_rail',
+      () => new THREE.CylinderGeometry(0.07, 0.07, 1.82, 8)
+    );
     for (const sx of [-0.46, 0.46]) {
       for (const sz of [-0.85, 0.85]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 1.25, 8), frameMat);
+        const post = new THREE.Mesh(postGeo, frameMat);
         post.position.set(sx, 0.625, sz);
         post.castShadow = true;
         addCartoonOutline(post, 1.08);
         g.add(post);
       }
-      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.82, 8), barMat);
+      const rail = new THREE.Mesh(railGeo, barMat);
       rail.rotation.x = Math.PI / 2;
       rail.position.set(sx, 1.26, 0);
       addCartoonOutline(rail, 1.08);
@@ -1903,22 +2035,34 @@ export class TrackManager {
     const shortMat = getToonMaterial(0x3a4776);
     const capMat = getToonMaterial(capHex);
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.26), shirtMat);
+    const torso = new THREE.Mesh(
+      getSharedGeometry('trk:kid_torso', () => new THREE.BoxGeometry(0.42, 0.48, 0.26)),
+      shirtMat
+    );
     torso.position.y = 0.88;
     torso.castShadow = true;
     addCartoonOutline(torso, 1.06);
 
-    const shorts = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.24, 0.26), shortMat);
+    const shorts = new THREE.Mesh(
+      getSharedGeometry('trk:kid_shorts', () => new THREE.BoxGeometry(0.40, 0.24, 0.26)),
+      shortMat
+    );
     shorts.position.y = 0.54;
     addCartoonOutline(shorts, 1.06);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), skinMat);
+    const head = new THREE.Mesh(
+      getSharedGeometry('trk:kid_head', () => new THREE.SphereGeometry(0.22, 10, 8)),
+      skinMat
+    );
     head.position.y = 1.32;
     head.castShadow = true;
     addCartoonOutline(head, 1.07);
 
     const cap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.225, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      getSharedGeometry(
+        'trk:kid_cap',
+        () => new THREE.SphereGeometry(0.225, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.52)
+      ),
       capMat
     );
     cap.position.y = 1.37;
@@ -1927,7 +2071,10 @@ export class TrackManager {
     const makeLimb = (x: number, y: number, w: number, h: number, mat: THREE.Material) => {
       const pivot = new THREE.Group();
       pivot.position.set(x, y, 0);
-      const limb = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), mat);
+      const limb = new THREE.Mesh(
+        getSharedGeometry(`trk:kid_limb_${w}_${h}`, () => new THREE.BoxGeometry(w, h, w)),
+        mat
+      );
       limb.position.y = -h / 2;
       limb.castShadow = true;
       addCartoonOutline(limb, 1.09);
@@ -1980,7 +2127,7 @@ export class TrackManager {
     ropePivot.position.y = 0.88;
     const ropeMat = getToonMaterial(0xffd43b);
     const rope = new THREE.Mesh(
-      new THREE.TorusGeometry(0.84, 0.032, 6, 16, Math.PI * 1.3),
+      getSharedGeometry('trk:kid_rope', () => new THREE.TorusGeometry(0.84, 0.032, 6, 16, Math.PI * 1.3)),
       ropeMat
     );
     rope.rotation.z = -Math.PI * 0.15;
@@ -2015,10 +2162,16 @@ export class TrackManager {
 
     const ballMat = getToonMaterial(0xffffff);
     const stripeMat = getToonMaterial(0x161221);
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), ballMat);
+    const ball = new THREE.Mesh(
+      getSharedGeometry('trk:soccer_ball', () => new THREE.SphereGeometry(0.24, 10, 8)),
+      ballMat
+    );
     ball.castShadow = true;
     addCartoonOutline(ball, 1.08);
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.045, 5, 10), stripeMat);
+    const band = new THREE.Mesh(
+      getSharedGeometry('trk:soccer_band', () => new THREE.TorusGeometry(0.22, 0.045, 5, 10)),
+      stripeMat
+    );
     ball.add(band);
     g.add(ball);
 
@@ -2042,22 +2195,21 @@ export class TrackManager {
     junctionKind: JunctionKind,
     isFirst: boolean,
     isQuickTurn: boolean,
-    tumbleweeds: TumbleweedProp[],
-    ownedTextures: THREE.Texture[],
-    ownedMaterials: THREE.Material[]
+    tumbleweeds: TumbleweedProp[]
   ): void {
     const isStraight = junctionKind === 'straight';
     const desertWidth = isQuickTurn ? 18 : 34;
+    const sandMat = getToonMaterial(0xffffff, { map: createDesertSandTexture() });
 
     const makeSandPatch = (w: number, d: number, x: number, z: number) => {
-      const mat = this.createOwnedTextureMaterial(
-        createDesertSandTexture(),
+      const geo = this.createTiledBoxGeometry(
+        w,
+        0.24,
+        d,
         Math.max(1, Math.round(w / 8)),
-        Math.max(1, Math.round(d / 8)),
-        ownedTextures,
-        ownedMaterials
+        Math.max(1, Math.round(d / 8))
       );
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), mat);
+      const mesh = new THREE.Mesh(geo, sandMat);
       mesh.position.set(x, -0.22, z);
       mesh.receiveShadow = true;
       group.add(mesh);
@@ -2069,7 +2221,7 @@ export class TrackManager {
     if (isFirst) {
       makeSandPatch(TRACK_WIDTH + desertWidth * 2, 18, 0, 9);
       const startRoad = new THREE.Mesh(
-        new THREE.BoxGeometry(TRACK_WIDTH, 0.24, 14),
+        getSharedGeometry('trk:canyon_start_road', () => new THREE.BoxGeometry(TRACK_WIDTH, 0.24, 14)),
         getToonMaterial(0xffffff, { map: createDesertRoadTexture() })
       );
       startRoad.position.set(0, -0.12, 7);
@@ -2236,9 +2388,10 @@ export class TrackManager {
     group.add(rail);
 
     const postCount = Math.max(3, Math.floor(runLen / 2.8));
+    const postGeo = getSharedGeometry('trk:canyon_rail_post', () => new THREE.BoxGeometry(0.18, 0.62, 0.22));
     for (let i = 0; i < postCount; i++) {
       const offset = -runLen / 2 + 0.5 + (i * (runLen - 1.0)) / Math.max(1, postCount - 1);
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.62, 0.22), woodMat);
+      const post = new THREE.Mesh(postGeo, woodMat);
       post.position.set(x, 0.31, centerZ + offset);
       post.castShadow = true;
       addCartoonOutline(post, 1.06);
@@ -2315,14 +2468,20 @@ export class TrackManager {
     const anvilMat = getToonMaterial(0x161221);
 
     // Tall cliff base
-    const base = new THREE.Mesh(new THREE.BoxGeometry(5.6, 8.8, 4.8), rockMat);
+    const base = new THREE.Mesh(
+      getSharedGeometry('trk:cliff_base', () => new THREE.BoxGeometry(5.6, 8.8, 4.8)),
+      rockMat
+    );
     base.position.set(side * 1.4, 4.4, 0);
     base.castShadow = true;
     addCartoonOutline(base, 1.03);
     g.add(base);
 
     // Dramatic cantilevered overhang shelf extending toward highway (image_3.png!)
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(5.4, 1.6, 4.2), rockMat);
+    const shelf = new THREE.Mesh(
+      getSharedGeometry('trk:cliff_shelf', () => new THREE.BoxGeometry(5.4, 1.6, 4.2)),
+      rockMat
+    );
     shelf.position.set(-side * 1.8, 8.3, 0);
     shelf.rotation.z = side * 0.08;
     shelf.castShadow = true;
@@ -2334,13 +2493,25 @@ export class TrackManager {
     anvil.position.set(-side * 3.8, 9.25, 0);
     anvil.rotation.y = side > 0 ? Math.PI : 0;
 
-    const aBase = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.28, 0.72), anvilMat);
+    const aBase = new THREE.Mesh(
+      getSharedGeometry('trk:cliff_anvil_base', () => new THREE.BoxGeometry(1.15, 0.28, 0.72)),
+      anvilMat
+    );
     aBase.position.y = 0.14;
-    const aWaist = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.48, 0.48), anvilMat);
+    const aWaist = new THREE.Mesh(
+      getSharedGeometry('trk:cliff_anvil_waist', () => new THREE.BoxGeometry(0.62, 0.48, 0.48)),
+      anvilMat
+    );
     aWaist.position.y = 0.50;
-    const aTop = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.36, 0.68), anvilMat);
+    const aTop = new THREE.Mesh(
+      getSharedGeometry('trk:cliff_anvil_top', () => new THREE.BoxGeometry(1.22, 0.36, 0.68)),
+      anvilMat
+    );
     aTop.position.set(0.12, 0.90, 0);
-    const aHorn = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.72, 6), anvilMat);
+    const aHorn = new THREE.Mesh(
+      getSharedGeometry('trk:cliff_anvil_horn', () => new THREE.ConeGeometry(0.24, 0.72, 6)),
+      anvilMat
+    );
     aHorn.rotation.z = -Math.PI / 2;
     aHorn.position.set(0.92, 0.92, 0);
     anvil.add(aBase, aWaist, aTop, aHorn);
@@ -2353,23 +2524,36 @@ export class TrackManager {
     const g = new THREE.Group();
     const cactusMat = getToonMaterial(0x41a636);
 
-    const trunk = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.9, 6, 10), cactusMat);
+    const trunk = new THREE.Mesh(
+      getSharedGeometry('trk:cactus_trunk', () => new THREE.CapsuleGeometry(0.24, 1.9, 6, 10)),
+      cactusMat
+    );
     trunk.position.y = 1.15;
     trunk.castShadow = true;
     addCartoonOutline(trunk, 1.07);
     g.add(trunk);
 
+    const horizGeo = getSharedGeometry(
+      'trk:cactus_horiz',
+      () => new THREE.CapsuleGeometry(0.15, 0.42, 5, 8)
+    );
     for (const [side, h, len] of [
       [-1, 1.25, 0.75],
       [1, 1.55, 0.65],
     ] as [number, number, number][]) {
-      const horiz = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.42, 5, 8), cactusMat);
+      const horiz = new THREE.Mesh(horizGeo, cactusMat);
       horiz.rotation.z = Math.PI / 2;
       horiz.position.set(side * 0.38, h, 0);
       addCartoonOutline(horiz, 1.08);
       g.add(horiz);
 
-      const vert = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, len, 5, 8), cactusMat);
+      const vert = new THREE.Mesh(
+        getSharedGeometry(
+          `trk:cactus_vert_${side}`,
+          () => new THREE.CapsuleGeometry(0.15, len, 5, 8)
+        ),
+        cactusMat
+      );
       vert.position.set(side * 0.60, h + len * 0.52, 0);
       vert.castShadow = true;
       addCartoonOutline(vert, 1.08);
@@ -2385,7 +2569,10 @@ export class TrackManager {
     const rockMat = getToonMaterial(0xffffff, {
       map: createMesaRockTexture(),
     });
-    const b1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 0), rockMat);
+    const b1 = new THREE.Mesh(
+      getSharedGeometry('trk:desert_boulder', () => new THREE.DodecahedronGeometry(0.85, 0)),
+      rockMat
+    );
     b1.scale.set(1.2, 0.75, 1.0);
     b1.position.y = 0.45;
     b1.castShadow = true;
@@ -2398,10 +2585,16 @@ export class TrackManager {
   private buildDesertScrub(scale: number): THREE.Group {
     const g = new THREE.Group();
     const scrubMat = getToonMaterial(0x7ca644);
-    const p1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 0), scrubMat);
+    const p1 = new THREE.Mesh(
+      getSharedGeometry('trk:scrub_p1', () => new THREE.DodecahedronGeometry(0.65, 0)),
+      scrubMat
+    );
     p1.position.set(0, 0.42, 0);
     addCartoonOutline(p1, 1.06);
-    const p2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.48, 0), scrubMat);
+    const p2 = new THREE.Mesh(
+      getSharedGeometry('trk:scrub_p2', () => new THREE.DodecahedronGeometry(0.48, 0)),
+      scrubMat
+    );
     p2.position.set(0.48, 0.32, 0.2);
     addCartoonOutline(p2, 1.06);
     g.add(p1, p2);
@@ -2416,27 +2609,37 @@ export class TrackManager {
     const winMat = getToonMaterial(0x9bf6ff);
     const doorMat = getToonMaterial(0x8d5524);
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(5.2, 3.8, 4.6), wallMat);
+    const body = new THREE.Mesh(
+      getSharedGeometry('trk:house_body', () => new THREE.BoxGeometry(5.2, 3.8, 4.6)),
+      wallMat
+    );
     body.position.y = 1.9;
     body.castShadow = true;
     body.receiveShadow = true;
     addCartoonOutline(body, 1.03);
     g.add(body);
 
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(4.3, 2.5, 4), roofMat);
+    const roof = new THREE.Mesh(
+      getSharedGeometry('trk:house_roof', () => new THREE.ConeGeometry(4.3, 2.5, 4)),
+      roofMat
+    );
     roof.rotation.y = Math.PI / 4;
     roof.position.y = 5.0;
     roof.castShadow = true;
     addCartoonOutline(roof, 1.03);
     g.add(roof);
 
-    const door = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.8, 0.18), doorMat);
+    const door = new THREE.Mesh(
+      getSharedGeometry('trk:house_door', () => new THREE.BoxGeometry(1.05, 1.8, 0.18)),
+      doorMat
+    );
     door.position.set(0, 0.9, 2.32);
     addCartoonOutline(door, 1.05);
     g.add(door);
 
+    const winGeo = getSharedGeometry('trk:house_win', () => new THREE.BoxGeometry(0.92, 0.92, 0.18));
     for (const wx of [-1.5, 1.5]) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.92, 0.18), winMat);
+      const win = new THREE.Mesh(winGeo, winMat);
       win.position.set(wx, 2.3, 2.32);
       addCartoonOutline(win, 1.06);
       g.add(win);
@@ -2451,19 +2654,28 @@ export class TrackManager {
     const leafMat = getToonMaterial(0x38b000);
     const leafHighlight = getToonMaterial(0x70e000);
 
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 2.2, 8), trunkMat);
+    const trunk = new THREE.Mesh(
+      getSharedGeometry('trk:tree_trunk', () => new THREE.CylinderGeometry(0.28, 0.38, 2.2, 8)),
+      trunkMat
+    );
     trunk.position.y = 1.1;
     trunk.castShadow = true;
     addCartoonOutline(trunk, 1.06);
     g.add(trunk);
 
-    const canopy1 = new THREE.Mesh(new THREE.SphereGeometry(1.45, 12, 10), leafMat);
+    const canopy1 = new THREE.Mesh(
+      getSharedGeometry('trk:tree_canopy1', () => new THREE.SphereGeometry(1.45, 12, 10)),
+      leafMat
+    );
     canopy1.position.y = 3.1;
     canopy1.castShadow = true;
     addCartoonOutline(canopy1, 1.05);
     g.add(canopy1);
 
-    const canopy2 = new THREE.Mesh(new THREE.SphereGeometry(1.05, 10, 8), leafHighlight);
+    const canopy2 = new THREE.Mesh(
+      getSharedGeometry('trk:tree_canopy2', () => new THREE.SphereGeometry(1.05, 10, 8)),
+      leafHighlight
+    );
     canopy2.position.set(0.5, 3.85, 0.3);
     addCartoonOutline(canopy2, 1.05);
     g.add(canopy2);
@@ -2475,13 +2687,22 @@ export class TrackManager {
   private buildBush(scale: number): THREE.Group {
     const g = new THREE.Group();
     const bushMat = getToonMaterial(0x40b833);
-    const puff1 = new THREE.Mesh(new THREE.SphereGeometry(0.85, 10, 8), bushMat);
+    const puff1 = new THREE.Mesh(
+      getSharedGeometry('trk:bush_p1', () => new THREE.SphereGeometry(0.85, 10, 8)),
+      bushMat
+    );
     puff1.position.set(0, 0.6, 0);
     addCartoonOutline(puff1, 1.06);
-    const puff2 = new THREE.Mesh(new THREE.SphereGeometry(0.65, 10, 8), bushMat);
+    const puff2 = new THREE.Mesh(
+      getSharedGeometry('trk:bush_p2', () => new THREE.SphereGeometry(0.65, 10, 8)),
+      bushMat
+    );
     puff2.position.set(0.6, 0.45, 0.25);
     addCartoonOutline(puff2, 1.06);
-    const puff3 = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), bushMat);
+    const puff3 = new THREE.Mesh(
+      getSharedGeometry('trk:bush_p3', () => new THREE.SphereGeometry(0.6, 10, 8)),
+      bushMat
+    );
     puff3.position.set(-0.55, 0.42, -0.2);
     addCartoonOutline(puff3, 1.06);
     g.add(puff1, puff2, puff3);
@@ -2492,10 +2713,19 @@ export class TrackManager {
   private buildCloud(): THREE.Group {
     const g = new THREE.Group();
     const cloudMat = getToonMaterial(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.2 });
-    const c1 = new THREE.Mesh(new THREE.SphereGeometry(1.4, 10, 8), cloudMat);
-    const c2 = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8), cloudMat);
+    const c1 = new THREE.Mesh(
+      getSharedGeometry('trk:cloud_c1', () => new THREE.SphereGeometry(1.4, 10, 8)),
+      cloudMat
+    );
+    const c2 = new THREE.Mesh(
+      getSharedGeometry('trk:cloud_c2', () => new THREE.SphereGeometry(1.1, 10, 8)),
+      cloudMat
+    );
     c2.position.set(1.3, -0.2, 0.2);
-    const c3 = new THREE.Mesh(new THREE.SphereGeometry(1.05, 10, 8), cloudMat);
+    const c3 = new THREE.Mesh(
+      getSharedGeometry('trk:cloud_c3', () => new THREE.SphereGeometry(1.05, 10, 8)),
+      cloudMat
+    );
     c3.position.set(-1.25, -0.25, -0.1);
     g.add(c1, c2, c3);
     return g;
@@ -2506,12 +2736,18 @@ export class TrackManager {
     const strawMat = getToonMaterial(0xb68d40);
     const twigMat = getToonMaterial(0x8c6239);
 
-    const core = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), twigMat);
+    const core = new THREE.Mesh(
+      getSharedGeometry('trk:tumbleweed_core', () => new THREE.DodecahedronGeometry(0.28, 0)),
+      twigMat
+    );
     core.castShadow = true;
     addCartoonOutline(core, 1.08);
     g.add(core);
 
-    const ringGeo = new THREE.TorusGeometry(0.48, 0.052, 5, 10);
+    const ringGeo = getSharedGeometry(
+      'trk:tumbleweed_ring',
+      () => new THREE.TorusGeometry(0.48, 0.052, 5, 10)
+    );
     const angles: [number, number, number][] = [
       [0, 0, 0],
       [Math.PI / 2, 0.5, 0.2],
@@ -3077,17 +3313,6 @@ export class TrackManager {
     obs.mesh.position.set(obs.centerX, 0, -obs.s);
     segment.group.add(obs.mesh);
     segment.obstacles.push(obs);
-
-    if (obs.sprinklerRings && obs.sprinklerRings.length > 0) {
-      const owned = this.segmentDisposables.get(segment.id);
-      if (owned) {
-        for (const ring of obs.sprinklerRings) {
-          if (ring.material instanceof THREE.Material) {
-            owned.materials.push(ring.material);
-          }
-        }
-      }
-    }
   }
 
   private addCollectible(
