@@ -4,6 +4,7 @@ import type {
   BiomeId,
   CollectibleKind,
   DirIndex,
+  JunctionKind,
   ObstacleKind,
   OncomingObstacleKind,
   PaceMode,
@@ -39,6 +40,11 @@ export const SLOT_2_UNLOCK_COST = 60;
 export const SUPER_MAGNET_DURATION = 9.0;
 export const SUPER_MAGNET_PULL_DIST_SQ = 180;
 export const ZOOMIES_DURATION = 6.0;
+export const BARK_UNLOCK_COST = 40;
+export const BARK_DURATION = 4.5;
+export const BARK_PULSE_INTERVAL = 1.35;
+export const BARK_BLAST_RANGE = 28;
+export const BARK_BLAST_SCORE_BONUS = 50;
 export const SALMON_MULT_DURATION = 7.0;
 
 export const POWER_UPS: PowerUpDef[] = [
@@ -63,6 +69,17 @@ export const POWER_UPS: PowerUpDef[] = [
     duration: ZOOMIES_DURATION,
     unlockCost: 0,
     accentColor: '#38bdf8',
+  },
+  {
+    id: 'bark',
+    name: 'Sonic WOOF!',
+    shortName: 'WOOF!',
+    icon: '🔊',
+    desc: 'Clears danger & blasts obstacles ahead with sonic waves!',
+    chargeBones: DEFAULT_POWER_CHARGE_BONES,
+    duration: BARK_DURATION,
+    unlockCost: BARK_UNLOCK_COST,
+    accentColor: '#a855f7',
   },
 ];
 
@@ -525,5 +542,40 @@ export function computeTreatRewards(
     scoreGain: baseScore * scoreMultiplier,
     bankBoneGain: kind === 'bone' ? bankMultiplier : 0,
   };
+}
+
+export function collectForwardBlastTargets<
+  TSeg extends {
+    length: number;
+    junctionKind: JunctionKind;
+    obstacles: Array<{ s: number; hit: boolean }>;
+    straightBranch: TSeg | null;
+  },
+>(
+  activeSegment: TSeg,
+  totoroS: number,
+  range = BARK_BLAST_RANGE
+): Array<{ segment: TSeg; obstacle: TSeg['obstacles'][number]; distAhead: number }> {
+  const hits: Array<{ segment: TSeg; obstacle: TSeg['obstacles'][number]; distAhead: number }> = [];
+  let seg: TSeg | null = activeSegment;
+  let baseOffset = 0;
+
+  while (seg !== null && baseOffset - totoroS <= range) {
+    for (const obs of seg.obstacles) {
+      if (obs.hit) continue;
+      const distAhead = baseOffset + obs.s - totoroS;
+      if (distAhead >= -1.0 && distAhead <= range) {
+        hits.push({ segment: seg, obstacle: obs, distAhead });
+      }
+    }
+    if (seg.junctionKind === 'straight' && seg.straightBranch !== null) {
+      baseOffset += seg.length;
+      seg = seg.straightBranch;
+    } else {
+      break;
+    }
+  }
+
+  return hits;
 }
 

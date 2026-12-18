@@ -309,6 +309,10 @@ body {
   background: #bae6fd;
 }
 
+.rail-btn.is-bark .rail-power {
+  background: #d8b4fe;
+}
+
 #rail-power-icon {
   width: 100%;
   height: 100%;
@@ -663,6 +667,10 @@ body {
 
 .loadout-slot-chip.is-zoomies {
   background: #bae6fd;
+}
+
+.loadout-slot-chip.is-bark {
+  background: #e9d5ff;
 }
 
 .loadout-slot-chip.is-editing {
@@ -1348,6 +1356,10 @@ body {
   background: linear-gradient(90deg, #38bdf8, #a5f3fc);
 }
 
+.bark-pill .perk-fill {
+  background: linear-gradient(90deg, #a855f7, #2dd4bf);
+}
+
 /* Bone-Charged Power-Up Dock (Bottom-Center HUD) */
 .power-dock {
   position: absolute;
@@ -1380,6 +1392,10 @@ body {
 
 .power-swap-btn.is-zoomies {
   background: #bae6fd;
+}
+
+.power-swap-btn.is-bark {
+  background: #d8b4fe;
 }
 
 .power-swap-btn:hover {
@@ -1462,6 +1478,10 @@ body {
 
 .power-activate-btn.is-zoomies .power-activate-fill {
   background: linear-gradient(90deg, #38bdf8, #818cf8);
+}
+
+.power-activate-btn.is-bark .power-activate-fill {
+  background: linear-gradient(90deg, #a855f7, #2dd4bf);
 }
 
 .power-activate-content {

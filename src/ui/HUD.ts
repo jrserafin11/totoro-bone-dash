@@ -124,6 +124,9 @@ export class HUD {
   private readonly zoomiesPill: HTMLDivElement;
   private readonly zoomiesBar: HTMLDivElement;
   private readonly zoomiesText: HTMLSpanElement;
+  private readonly barkPill: HTMLDivElement;
+  private readonly barkBar: HTMLDivElement;
+  private readonly barkText: HTMLSpanElement;
   private readonly magnetPill: HTMLDivElement;
   private readonly magnetLabelPrefix: HTMLSpanElement;
   private readonly magnetBar: HTMLDivElement;
@@ -612,11 +615,21 @@ export class HUD {
     this.zoomiesBar = this.zoomiesPill.querySelector('.perk-fill')!;
     this.zoomiesText = this.zoomiesPill.querySelector('.perk-sec')!;
 
+    this.barkPill = document.createElement('div');
+    this.barkPill.className = 'perk-pill bark-pill hidden';
+    this.barkPill.innerHTML = `
+      <span class="perk-label"><span class="perk-title">${renderPowerIcon('bark', 'power-badge-pill')}<span>WOOF!</span></span> <b class="perk-sec">0.0s</b></span>
+      <div class="perk-track"><div class="perk-fill"></div></div>
+    `;
+    this.barkBar = this.barkPill.querySelector('.perk-fill')!;
+    this.barkText = this.barkPill.querySelector('.perk-sec')!;
+
     statusStack.append(
       this.zoneBanner,
       this.missionToast,
       this.dangerBanner,
       this.zoomiesPill,
+      this.barkPill,
       this.salmonPill,
       this.magnetPill
     );
@@ -888,6 +901,7 @@ export class HUD {
         this.powerRailIcon.innerHTML = renderPowerIcon(slot1Power, 'power-badge-rail');
       }
       this.powerRailBtn.classList.toggle('is-zoomies', slot1Power === 'zoomies');
+      this.powerRailBtn.classList.toggle('is-bark', slot1Power === 'bark');
 
       this.paceRailBadge.textContent =
         snapshot.pace === 'turbo' ? 'Turbo' : snapshot.pace === 'chill' ? 'Chill' : 'Classic';
@@ -991,6 +1005,14 @@ export class HUD {
         this.zoomiesPill.classList.add('hidden');
       }
 
+      if (snapshot.barkTimer > 0) {
+        this.barkPill.classList.remove('hidden');
+        this.barkText.textContent = `${snapshot.barkTimer.toFixed(1)}s`;
+        this.barkBar.style.width = `${clamp((snapshot.barkTimer / Math.max(0.01, snapshot.barkMax)) * 100, 0, 100)}%`;
+      } else {
+        this.barkPill.classList.add('hidden');
+      }
+
       const isSuperMagnetActive = snapshot.superMagnetTimer > 0;
       if (isSuperMagnetActive || snapshot.magnetTimer > 0) {
         this.magnetPill.classList.remove('hidden');
@@ -1032,24 +1054,28 @@ export class HUD {
         }
         const standbyDef = getPowerUpDef(standbySlotPower);
         this.powerSwapBtn.classList.toggle('is-zoomies', standbySlotPower === 'zoomies');
+        this.powerSwapBtn.classList.toggle('is-bark', standbySlotPower === 'bark');
         this.powerSwapBtn.title = `Swap to ${standbyDef.name}`;
         this.powerSwapBtn.setAttribute('aria-label', `Swap to ${standbyDef.name}`);
       }
 
       const isZoomActive = snapshot.zoomiesTimer > 0;
-      const isAnySuperActive = isZoomActive || isSuperMagnetActive;
+      const isBarkActive = snapshot.barkTimer > 0;
+      const isAnySuperActive = isZoomActive || isSuperMagnetActive || isBarkActive;
       const activeDef = getPowerUpDef(activeSlotPower);
       const chargeState = getPowerChargeDisplay(snapshot.powerCharge, activeSlotPower);
       const isPowerReady = !isAnySuperActive && chargeState.ready;
       const powerPct = isZoomActive
         ? clamp((snapshot.zoomiesTimer / Math.max(0.01, snapshot.zoomiesMax)) * 100, 0, 100)
-        : isSuperMagnetActive
-          ? clamp(
-              (snapshot.superMagnetTimer / Math.max(0.01, snapshot.superMagnetMax)) * 100,
-              0,
-              100
-            )
-          : chargeState.pct;
+        : isBarkActive
+          ? clamp((snapshot.barkTimer / Math.max(0.01, snapshot.barkMax)) * 100, 0, 100)
+          : isSuperMagnetActive
+            ? clamp(
+                (snapshot.superMagnetTimer / Math.max(0.01, snapshot.superMagnetMax)) * 100,
+                0,
+                100
+              )
+            : chargeState.pct;
 
       this.powerActivateBtn.title = `${activeDef.name} (${activeDef.chargeBones} bones) — ${activeDef.desc}`;
       if (this.renderedDockPowerId !== activeSlotPower) {
@@ -1061,12 +1087,18 @@ export class HUD {
       this.powerActivateBtn.classList.toggle('is-ready', isPowerReady);
       this.powerActivateBtn.classList.toggle('is-active', isAnySuperActive);
       this.powerActivateBtn.classList.toggle('is-zoomies', activeSlotPower === 'zoomies');
+      this.powerActivateBtn.classList.toggle('is-bark', activeSlotPower === 'bark');
       this.powerActivateBtn.disabled = !isPowerReady;
 
-      const activeTimerIcon = isZoomActive ? '⚡' : '🧲';
-      const activeTimerSec = isZoomActive ? snapshot.zoomiesTimer : snapshot.superMagnetTimer;
+      const activeTimerIcon = isZoomActive ? '⚡' : isBarkActive ? '🔊' : '🧲';
+      const activeTimerSec = isZoomActive
+        ? snapshot.zoomiesTimer
+        : isBarkActive
+          ? snapshot.barkTimer
+          : snapshot.superMagnetTimer;
       const sameAsRunning =
         (isZoomActive && activeSlotPower === 'zoomies') ||
+        (isBarkActive && activeSlotPower === 'bark') ||
         (isSuperMagnetActive && activeSlotPower === 'magnet');
       this.powerActivateText.textContent = isAnySuperActive
         ? sameAsRunning
@@ -1493,7 +1525,7 @@ export class HUD {
     const slot1Btn = document.createElement('button');
     slot1Btn.type = 'button';
     slot1Btn.id = 'btn-loadout-slot-1';
-    slot1Btn.className = `loadout-slot-chip${this.editingPowerSlot === 0 ? ' is-editing' : ''}${slot1Def.id === 'zoomies' ? ' is-zoomies' : ''}`;
+    slot1Btn.className = `loadout-slot-chip${this.editingPowerSlot === 0 ? ' is-editing' : ''}${slot1Def.id === 'zoomies' ? ' is-zoomies' : slot1Def.id === 'bark' ? ' is-bark' : ''}`;
     slot1Btn.innerHTML = `
       <div class="slot-chip-top">
         <span class="slot-chip-tag">SLOT 1</span>
@@ -1514,7 +1546,7 @@ export class HUD {
       const slot2Btn = document.createElement('button');
       slot2Btn.type = 'button';
       slot2Btn.id = 'btn-loadout-slot-2';
-      slot2Btn.className = `loadout-slot-chip${this.editingPowerSlot === 1 ? ' is-editing' : ''}${slot2Def.id === 'zoomies' ? ' is-zoomies' : ''}`;
+      slot2Btn.className = `loadout-slot-chip${this.editingPowerSlot === 1 ? ' is-editing' : ''}${slot2Def.id === 'zoomies' ? ' is-zoomies' : slot2Def.id === 'bark' ? ' is-bark' : ''}`;
       slot2Btn.innerHTML = `
         <div class="slot-chip-top">
           <span class="slot-chip-tag">SLOT 2</span>
@@ -1626,6 +1658,7 @@ export class HUD {
 
         const buyBtn = document.createElement('button');
         buyBtn.type = 'button';
+        buyBtn.id = `btn-unlock-power-${def.id}-bones`;
         buyBtn.className = `ci-btn ${canAffordPower ? 'buy' : 'locked'}`;
         buyBtn.textContent = `${cost} 🦴 UNLOCK`;
         buyBtn.disabled = !canAffordPower;
@@ -1636,6 +1669,7 @@ export class HUD {
 
         const testBtn = document.createElement('button');
         testBtn.type = 'button';
+        testBtn.id = `btn-unlock-power-${def.id}-test`;
         testBtn.className = 'stage-test-btn slot-test-btn';
         testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
         testBtn.addEventListener('click', () => {

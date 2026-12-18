@@ -11,8 +11,22 @@ interface Particle {
   active: boolean;
 }
 
+interface SonicWave {
+  group: THREE.Group;
+  outerMat: THREE.MeshBasicMaterial;
+  innerMat: THREE.MeshBasicMaterial;
+  inkMat: THREE.MeshBasicMaterial;
+  vel: THREE.Vector3;
+  age: number;
+  life: number;
+  baseY: number;
+  active: boolean;
+}
+
 export class ParticleSystem {
   private readonly particles: Particle[] = [];
+  private readonly sonicWaves: SonicWave[] = [];
+  private readonly tmpDir = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, poolSize = 116) {
     const sphereGeo = new THREE.SphereGeometry(0.18, 6, 6);
@@ -31,6 +45,97 @@ export class ParticleSystem {
         gravity: 0,
         active: false,
       });
+    }
+
+    // Shared geometries across pre-allocated shockwave pool (zero per-cast GPU leaks)
+    const outerGeo = new THREE.TorusGeometry(0.95, 0.13, 8, 28);
+    const innerGeo = new THREE.TorusGeometry(0.68, 0.085, 8, 24);
+    const inkGeo = new THREE.TorusGeometry(0.95, 0.175, 8, 28);
+
+    for (let i = 0; i < 6; i++) {
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: 0x2dd4bf,
+        transparent: true,
+        opacity: 0.94,
+        depthWrite: false,
+      });
+      const innerMat = new THREE.MeshBasicMaterial({
+        color: 0xffd43b,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+      });
+      const inkMat = new THREE.MeshBasicMaterial({
+        color: 0x18181b,
+        side: THREE.BackSide,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+      });
+
+      const group = new THREE.Group();
+      const inkRing = new THREE.Mesh(inkGeo, inkMat);
+      const outerRing = new THREE.Mesh(outerGeo, outerMat);
+      const innerRing = new THREE.Mesh(innerGeo, innerMat);
+      group.add(inkRing, outerRing, innerRing);
+      group.visible = false;
+      scene.add(group);
+
+      this.sonicWaves.push({
+        group,
+        outerMat,
+        innerMat,
+        inkMat,
+        vel: new THREE.Vector3(),
+        age: 0,
+        life: 0.62,
+        baseY: 0.9,
+        active: false,
+      });
+    }
+  }
+
+  public spawnSonicWave(origin: THREE.Vector3, forwardDir: THREE.Vector3, yaw: number): void {
+    const slot = this.sonicWaves.find((w) => !w.active) ?? this.sonicWaves[0];
+    this.tmpDir.copy(forwardDir);
+    if (this.tmpDir.lengthSq() < 1e-6) {
+      this.tmpDir.set(0, 0, -1);
+    } else {
+      this.tmpDir.normalize();
+    }
+
+    slot.active = true;
+    slot.age = 0;
+    slot.life = 0.62;
+    slot.baseY = Math.max(0.85, origin.y);
+    slot.vel.copy(this.tmpDir).multiplyScalar(45);
+    slot.group.position.set(origin.x, slot.baseY, origin.z);
+    slot.group.rotation.set(0, yaw, 0);
+    slot.group.scale.set(0.55, 0.55, 1);
+    slot.outerMat.opacity = 0.94;
+    slot.innerMat.opacity = 0.92;
+    slot.inkMat.opacity = 0.88;
+    slot.group.visible = true;
+  }
+
+  public spawnSonicBlastBurst(pos: THREE.Vector3): void {
+    const palette = [0x2dd4bf, 0xa855f7, 0xffd43b] as const;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const spd = 4.0 + Math.random() * 2.8;
+      this.spawnOne(
+        pos.x,
+        pos.y + 0.15,
+        pos.z,
+        Math.cos(a) * spd,
+        2.6 + Math.random() * 3.0,
+        Math.sin(a) * spd,
+        palette[i % palette.length],
+        0.52,
+        0.88,
+        0.08,
+        -11
+      );
     }
   }
 
@@ -164,12 +269,35 @@ export class ParticleSystem {
       const scale = p.startScale + (p.endScale - p.startScale) * t;
       p.mesh.scale.setScalar(Math.max(0.01, scale));
     }
+
+    for (const w of this.sonicWaves) {
+      if (!w.active) continue;
+      w.age += dt;
+      if (w.age >= w.life) {
+        w.active = false;
+        w.group.visible = false;
+        continue;
+      }
+
+      w.group.position.addScaledVector(w.vel, dt);
+      const t = w.age / w.life;
+      w.group.position.y = w.baseY + (1.45 - w.baseY) * t;
+      w.group.scale.set(0.55 + (3.9 - 0.55) * t, 0.55 + (2.4 - 0.55) * t, 1 + 0.35 * t);
+      const fade = t > 0.6 ? Math.max(0, 1 - (t - 0.6) / 0.4) : 1;
+      w.outerMat.opacity = 0.94 * fade;
+      w.innerMat.opacity = 0.92 * fade;
+      w.inkMat.opacity = 0.88 * fade;
+    }
   }
 
   public clear(): void {
     for (const p of this.particles) {
       p.active = false;
       p.mesh.visible = false;
+    }
+    for (const w of this.sonicWaves) {
+      w.active = false;
+      w.group.visible = false;
     }
   }
 

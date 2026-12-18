@@ -1,4 +1,5 @@
 import { STORAGE_KEYS } from '../game/config';
+import type { PowerUpId } from '../game/types';
 
 export class SoundManager {
   private ctx: AudioContext | null = null;
@@ -230,16 +231,52 @@ export class SoundManager {
     });
   }
 
-  public playPowerActivate(power: 'magnet' | 'zoomies'): void {
+  public playPowerActivate(power: PowerUpId): void {
     if (power === 'magnet') {
       this.playTone(220, 660, 0.28, 'triangle', 0.16);
       setTimeout(() => this.playTone(440, 880, 0.22, 'sine', 0.15), 90);
+    } else if (power === 'bark') {
+      this.playBarkShockwave(true);
     } else {
       // Rising Looney turbo zoomies swoosh + bright power chord
       this.playTone(280, 1480, 0.36, 'sawtooth', 0.12);
       this.playNoise(0.26, 1500, 0.13);
       setTimeout(() => this.playTone(784, 1568, 0.24, 'triangle', 0.15), 120);
     }
+  }
+
+  public playBarkShockwave(isInitial = true): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const scale = isInitial ? 1.0 : 0.72;
+
+    // Punchy Looney Tunes cartoon dog bark: formant-filtered sawtooth snap
+    const barkOsc = ctx.createOscillator();
+    const barkFilter = ctx.createBiquadFilter();
+    const barkGain = ctx.createGain();
+    barkOsc.type = 'sawtooth';
+    barkOsc.frequency.setValueAtTime(290, now);
+    barkOsc.frequency.exponentialRampToValueAtTime(460, now + 0.045);
+    barkOsc.frequency.exponentialRampToValueAtTime(185, now + 0.17);
+
+    barkFilter.type = 'bandpass';
+    barkFilter.frequency.setValueAtTime(720, now);
+    barkFilter.frequency.exponentialRampToValueAtTime(360, now + 0.17);
+    barkFilter.Q.value = 2.6;
+
+    barkGain.gain.setValueAtTime(0.001, now);
+    barkGain.gain.linearRampToValueAtTime(0.24 * scale, now + 0.018);
+    barkGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+
+    barkOsc.connect(barkFilter).connect(barkGain).connect(ctx.destination);
+    barkOsc.start(now);
+    barkOsc.stop(now + 0.21);
+
+    this.playNoise(0.06, 1300, 0.12 * scale);
+    this.playTone(160, 52, 0.22, 'triangle', 0.22 * scale);
+    this.playTone(680, 1240, 0.24, 'sine', 0.11 * scale);
   }
 
   public playSmashObstacle(): void {

@@ -741,7 +741,7 @@ export class TrackManager {
           }
         }
 
-        if (obs.kind === 'anvil') {
+        if (obs.kind === 'anvil' && !obs.hit) {
           const distAhead =
             seg === activeSegment ? obs.s - totoroS : obs.s + (activeSegment.length - totoroS);
           const triggerDist = Math.max(24, currentSpeed * 2.15);

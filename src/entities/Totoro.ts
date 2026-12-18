@@ -750,7 +750,9 @@ export class Totoro {
     magnetActive: boolean,
     multiplierActive: boolean,
     goldenTrailActive = false,
-    zoomiesActive = false
+    zoomiesActive = false,
+    barkActive = false,
+    barkPulseStrength = 0
   ): void {
     this.exclamationGroup.visible = false;
 
@@ -758,11 +760,15 @@ export class Totoro {
       ? 1.38
       : mood === 'panicked'
         ? 1.24
-        : mood === 'excited'
+        : mood === 'excited' || barkActive
           ? 1.12
           : 1.0;
     this.runPhase += dt * (speed * 0.95 * phaseMult);
-    this.applyFacialExpression(zoomiesActive ? 'excited' : mood, this.runPhase * 0.25);
+    this.applyFacialExpression(
+      zoomiesActive || barkActive ? 'excited' : mood,
+      this.runPhase * 0.25,
+      barkPulseStrength > 0.05
+    );
 
     if (this.currentAccessory === 'propeller') {
       this.propellerRotor.rotation.y += dt * (8 + speed * 0.75);
@@ -824,8 +830,10 @@ export class Totoro {
         0,
         -laneVelocity * 0.035
       );
-      const headBob = mood === 'excited' || zoomiesActive ? Math.sin(this.runPhase * 0.8) * 0.08 : 0;
-      const headGlance = mood === 'nervous' && !zoomiesActive ? Math.sin(this.runPhase * 0.28) * 0.22 : 0;
+      const headBob =
+        mood === 'excited' || zoomiesActive || barkActive ? Math.sin(this.runPhase * 0.8) * 0.08 : 0;
+      const headGlance =
+        mood === 'nervous' && !zoomiesActive ? Math.sin(this.runPhase * 0.28) * 0.22 : 0;
       this.headGroup.position.set(0, 0.69 + bounce * 0.35, -0.54);
       this.headGroup.rotation.set(
         -Math.cos(this.runPhase) * 0.06 + headBob,
@@ -849,12 +857,20 @@ export class Totoro {
       this.leftEarPivot.rotation.set(sweepPitch, 0, -0.26 - this.earLag);
       this.rightEarPivot.rotation.set(sweepPitch, 0, 0.26 + this.earLag);
 
-      const wagSpeed = zoomiesActive ? 2.2 : mood === 'excited' ? 1.9 : mood === 'happy' ? 1.45 : 0.9;
-      const wagAmp = zoomiesActive ? 0.72 : mood === 'excited' ? 0.65 : mood === 'happy' ? 0.48 : 0.14;
+      const wagSpeed = zoomiesActive ? 2.2 : mood === 'excited' || barkActive ? 1.9 : mood === 'happy' ? 1.45 : 0.9;
+      const wagAmp = zoomiesActive ? 0.72 : mood === 'excited' || barkActive ? 0.65 : mood === 'happy' ? 0.48 : 0.14;
       const tailPitch = mood === 'panicked' && !zoomiesActive ? -0.45 : -0.15;
       const wag = Math.sin(this.runPhase * wagSpeed) * wagAmp;
       this.tailPivot.rotation.set(tailPitch, wag, 0);
       this.tailTipPivot.rotation.set(0, wag * 0.55, 0);
+    }
+
+    if (barkPulseStrength > 0.01) {
+      this.headGroup.rotation.x += barkPulseStrength * 0.36;
+      this.leftEarPivot.rotation.x += barkPulseStrength * 0.45;
+      this.leftEarPivot.rotation.z -= barkPulseStrength * 0.25;
+      this.rightEarPivot.rotation.x += barkPulseStrength * 0.45;
+      this.rightEarPivot.rotation.z += barkPulseStrength * 0.25;
     }
 
     this.starHaloGroup.visible = mood === 'panicked' && !zoomiesActive;
@@ -863,17 +879,20 @@ export class Totoro {
       this.bodyGroup.rotation.z += Math.sin(this.runPhase * 1.5) * 0.14;
     }
 
-    if (zoomiesActive || multiplierActive || magnetActive || goldenTrailActive) {
+    if (zoomiesActive || barkActive || multiplierActive || magnetActive || goldenTrailActive) {
       this.auraRing.visible = true;
       const mat = this.auraRing.material as THREE.MeshBasicMaterial;
       mat.color.setHex(
         zoomiesActive
           ? 0x38bdf8
-          : multiplierActive || goldenTrailActive
-            ? 0xffd43b
-            : 0xff7b54
+          : barkActive
+            ? 0xa855f7
+            : multiplierActive || goldenTrailActive
+              ? 0xffd43b
+              : 0xff7b54
       );
-      const pulse = 1 + Math.sin(this.runPhase * (zoomiesActive ? 1.4 : 0.8)) * (zoomiesActive ? 0.18 : 0.12);
+      const fastAura = zoomiesActive || barkActive;
+      const pulse = 1 + Math.sin(this.runPhase * (fastAura ? 1.4 : 0.8)) * (fastAura ? 0.18 : 0.12);
       this.auraRing.scale.setScalar(pulse);
     } else {
       this.auraRing.visible = false;
@@ -925,7 +944,7 @@ export class Totoro {
     this.tailTipPivot.rotation.set(0, squirm * 0.2, 0);
   }
 
-  private applyFacialExpression(mood: TotoroMood, animTime: number): void {
+  private applyFacialExpression(mood: TotoroMood, animTime: number, isBarking = false): void {
     const isShocked = mood === 'panicked';
     const isNervous = mood === 'nervous';
 
@@ -941,12 +960,20 @@ export class Totoro {
     this.leftBrow.position.y = 0.175 + browLift;
     this.rightBrow.position.y = 0.175 + browLift;
 
-    this.happyMouthGroup.visible = !isShocked;
-    this.shockedMouthGroup.visible = isShocked;
+    const showOpenMouth = isShocked || isBarking;
+    this.happyMouthGroup.visible = !showOpenMouth;
+    this.shockedMouthGroup.visible = showOpenMouth;
+    if (isBarking && !isShocked) {
+      const barkPulse = 1.05 + Math.sin(animTime * 28) * 0.14;
+      this.shockedMouthGroup.scale.set(1.12, barkPulse, 1.12);
+    } else {
+      this.shockedMouthGroup.scale.set(1, 1, 1);
+    }
+
     this.leftBlush.visible = !isShocked && !isNervous;
     this.rightBlush.visible = !isShocked && !isNervous;
 
-    if (!isShocked) {
+    if (!showOpenMouth) {
       const tongueBounce =
         mood === 'excited' ? Math.sin(animTime * 16) * 0.25 : Math.sin(animTime * 8) * 0.1;
       this.happyTongue.rotation.x = 0.85 + tongueBounce;

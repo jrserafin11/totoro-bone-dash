@@ -54,7 +54,7 @@ export type JunctionKind = 'left' | 'right' | 'tee' | 'straight';
 
 export type ParkZoneId = 'sidewalk' | 'meadow' | 'fitness';
 
-export type PowerUpId = 'magnet' | 'zoomies';
+export type PowerUpId = 'magnet' | 'zoomies' | 'bark';
 
 export interface PowerUpDef {
   id: PowerUpId;
@@ -313,6 +313,8 @@ export interface HudSnapshot {
   powerChargeMax: number;
   zoomiesTimer: number;
   zoomiesMax: number;
+  barkTimer: number;
+  barkMax: number;
   junctionPrompt: {
     active: boolean;
     canLeft: boolean;
