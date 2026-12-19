@@ -345,6 +345,13 @@ export class SoundManager {
     setTimeout(() => this.playTone(520, 880, 0.09, 'sine', 0.09), 30);
   }
 
+  public playGlideDrop(): void {
+    if (this.muted || !this.getReadyContext()) return;
+    // Quick cartoon downward dive swoop
+    this.playTone(620, 190, 0.13, 'triangle', 0.14);
+    this.playNoise(0.10, 1300, 0.10);
+  }
+
   public playSmashObstacle(): void {
     // Punchy Looney Tunes obstacle bash
     this.playTone(320, 120, 0.14, 'square', 0.16);

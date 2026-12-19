@@ -41,9 +41,10 @@ import {
   dirYaw,
   FAST_DROP_VELOCITY,
   getPowerUpDef,
-  GLIDE_DOUBLE_JUMP_VELOCITY,
+  GLIDE_ASCEND_SPEED,
+  GLIDE_DESCEND_SPEED,
   GLIDE_DURATION,
-  GLIDE_LIFT_VELOCITY,
+  GLIDE_EXPIRY_GRACE_SEC,
   GLIDE_SKY_HOP_SCORE_BONUS,
   isWithinGlideUnderScoop,
   JUMP_BUFFER_WINDOW,
@@ -306,8 +307,10 @@ export class GameEngine {
   private slowmoTrailAccum = 0;
   private timeScale = 1.0;
   private glideTimer = 0;
-  private airFlapAvailable = false;
-  private glideFastDropping = false;
+  private glideHovering = false;
+  private glideDiveSlidePending = false;
+  private glideLandingGraceTimer = 0;
+  private glideHoverPhase = 0;
   private glideFlapVisualTimer = 0;
   private glideTrailAccum = 0;
   private boneStreak = 0;
@@ -837,7 +840,34 @@ export class GameEngine {
     }
   }
 
+  private setGlideHover(hover: boolean, autoSlideOnLand: boolean): void {
+    if (hover) {
+      this.glideHovering = true;
+      this.glideDiveSlidePending = false;
+      this.glideLandingGraceTimer = 0;
+      this.slideTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.glideFlapVisualTimer = 0.36;
+      this.velY = Math.max(this.velY, GLIDE_ASCEND_SPEED);
+      this.posY = Math.max(this.posY, 0.02);
+      this.sound.playGlideFlap();
+      this.totoro.triggerSquash(0.84, 1.24, 0.94);
+      this.particles.spawnWindPuff(this.totoroWorldPos, 9);
+    } else {
+      this.glideHovering = false;
+      this.glideDiveSlidePending = autoSlideOnLand;
+      this.velY = Math.min(this.velY, -GLIDE_DESCEND_SPEED);
+      this.sound.playGlideDrop();
+      this.totoro.triggerSquash(1.16, 0.76, 1.14);
+    }
+  }
+
   private activatePowerUp(): void {
+    if (this.state === 'PLAYING' && this.glideTimer > 0) {
+      this.sound.unlock();
+      this.setGlideHover(!this.glideHovering, false);
+      return;
+    }
     const selectedId = this.getSelectedPowerId();
     const def = getPowerUpDef(selectedId);
     if (
@@ -918,21 +948,22 @@ export class GameEngine {
       );
     } else if (selectedId === 'glide') {
       this.glideTimer = def.duration;
-      this.airFlapAvailable = true;
-      this.glideFastDropping = false;
+      this.glideHovering = true;
+      this.glideDiveSlidePending = false;
+      this.glideLandingGraceTimer = 0;
+      this.glideHoverPhase = 0;
       this.slideTimer = 0;
-      this.glideFlapVisualTimer = 0.36;
+      this.jumpBufferTimer = 0;
+      this.glideFlapVisualTimer = 0.4;
       this.glideTrailAccum = 0;
-      if (this.posY <= 0.05 || this.velY < GLIDE_LIFT_VELOCITY * 0.55) {
-        this.velY = Math.max(this.velY, GLIDE_LIFT_VELOCITY);
-        this.posY = Math.max(this.posY, 0.02);
-      }
+      this.velY = Math.max(this.velY, GLIDE_ASCEND_SPEED);
+      this.posY = Math.max(this.posY, 0.02);
       this.excitedTimer = Math.max(this.excitedTimer, 2.5);
       this.cameraShake = Math.max(this.cameraShake, 0.14);
       this.totoro.triggerSquash(0.88, 1.22, 0.94);
       this.particles.spawnWindPuff(this.totoroWorldPos, 10);
       this.hud.spawnPopup(
-        '🪽 FLOPPY GLIDE!',
+        '🪽 HOVER FLIGHT!',
         '#38bdf8',
         this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
         1.22
@@ -1185,8 +1216,10 @@ export class GameEngine {
     this.timeScale = 1.0;
     this.worldElapsed = 0;
     this.glideTimer = 0;
-    this.airFlapAvailable = false;
-    this.glideFastDropping = false;
+    this.glideHovering = false;
+    this.glideDiveSlidePending = false;
+    this.glideLandingGraceTimer = 0;
+    this.glideHoverPhase = 0;
     this.glideFlapVisualTimer = 0;
     this.glideTrailAccum = 0;
     this.boneStreak = 0;
@@ -1324,16 +1357,12 @@ export class GameEngine {
 
   private requestJump(): void {
     if (this.state !== 'PLAYING') return;
-    if (this.posY > 0.08 && this.glideTimer > 0 && this.airFlapAvailable) {
-      this.velY = GLIDE_DOUBLE_JUMP_VELOCITY;
-      this.airFlapAvailable = false;
-      this.glideFastDropping = false;
-      this.slideTimer = 0;
-      this.jumpBufferTimer = 0;
-      this.glideFlapVisualTimer = 0.36;
-      this.sound.playGlideFlap();
-      this.totoro.triggerSquash(0.84, 1.24, 0.94);
-      this.particles.spawnWindPuff(this.totoroWorldPos, 9);
+    if (this.glideTimer > 0) {
+      if (!this.glideHovering) {
+        this.setGlideHover(true, false);
+      } else {
+        this.glideFlapVisualTimer = Math.max(this.glideFlapVisualTimer, 0.24);
+      }
       return;
     }
     this.jumpBufferTimer = JUMP_BUFFER_WINDOW;
@@ -1341,9 +1370,12 @@ export class GameEngine {
 
   private requestSlide(): void {
     if (this.state !== 'PLAYING') return;
+    if (this.glideTimer > 0 && (this.glideHovering || this.posY > 0.08)) {
+      this.setGlideHover(false, true);
+      return;
+    }
     if (this.posY > 0.08) {
       this.velY = Math.min(this.velY, FAST_DROP_VELOCITY);
-      this.glideFastDropping = true;
       this.slideTimer = SLIDE_DURATION;
     } else {
       this.slideTimer = SLIDE_DURATION;
@@ -1616,11 +1648,20 @@ export class GameEngine {
         this.sound.playSlowmoEnd();
       }
     }
+    if (this.glideLandingGraceTimer > 0) {
+      this.glideLandingGraceTimer = Math.max(0, this.glideLandingGraceTimer - realDt);
+    }
     if (this.glideTimer > 0) {
       this.glideTimer = Math.max(0, this.glideTimer - realDt);
       if (this.glideTimer === 0) {
-        this.airFlapAvailable = false;
+        const wasAirborne = this.posY > 0.15;
+        this.glideHovering = false;
+        this.glideDiveSlidePending = false;
         this.glideTrailAccum = 0;
+        if (wasAirborne) {
+          this.glideLandingGraceTimer = GLIDE_EXPIRY_GRACE_SEC;
+          this.velY = Math.max(this.velY, -4.5);
+        }
       }
     }
     if (this.glideFlapVisualTimer > 0) {
@@ -1739,34 +1780,36 @@ export class GameEngine {
         this.posY = 0.01;
         this.slideTimer = 0;
         this.jumpBufferTimer = 0;
-        this.glideFastDropping = false;
-        if (this.glideTimer > 0) {
-          this.airFlapAvailable = true;
-        }
         this.sound.playJump();
         this.totoro.triggerSquash(0.84, 1.26, 0.94);
         this.particles.spawnDustPuff(this.totoroWorldPos, 5);
       }
     }
 
-    if (this.posY > 0 || this.velY > 0) {
+    if (this.posY > 0 || this.velY > 0 || (this.glideTimer > 0 && this.glideHovering)) {
       const vert = stepGlideVerticalPhysics({
         posY: this.posY,
         velY: this.velY,
         worldDt,
         glideActive: this.glideTimer > 0,
-        isFastDropping: this.glideFastDropping,
+        glideHovering: this.glideHovering,
+        hoverPhase: this.glideHoverPhase,
       });
       this.posY = vert.posY;
       this.velY = vert.velY;
+      this.glideHoverPhase = vert.hoverPhase;
       if (vert.landed) {
-        this.glideFastDropping = false;
-        if (this.glideTimer > 0) {
-          this.airFlapAvailable = true;
+        if (this.glideDiveSlidePending) {
+          this.glideDiveSlidePending = false;
+          this.slideTimer = SLIDE_DURATION;
+          this.sound.playSlide();
+          this.totoro.triggerSquash(1.24, 0.62, 1.18);
+          this.particles.spawnDustPuff(this.totoroWorldPos, 5);
+        } else {
+          this.sound.playLand();
+          this.totoro.triggerSquash(1.18, 0.78, 1.12);
+          this.particles.spawnDustPuff(this.totoroWorldPos, 4);
         }
-        this.sound.playLand();
-        this.totoro.triggerSquash(1.18, 0.78, 1.12);
-        this.particles.spawnDustPuff(this.totoroWorldPos, 4);
       }
     }
 
@@ -1872,7 +1915,8 @@ export class GameEngine {
       clamp(this.barkPoseTimer / 0.42, 0, 1),
       this.isBubbleActive() ? this.bubbleHitsLeft : 0,
       this.slowmoTimer > 0,
-      this.glideTimer > 0,
+      (this.glideTimer > 0 && this.glideHovering) ||
+        (this.glideLandingGraceTimer > 0 && isJumping),
       clamp(this.glideFlapVisualTimer / 0.36, 0, 1)
     );
     this.totoro.setBubbleShieldVisual(
@@ -1899,7 +1943,7 @@ export class GameEngine {
       }
     }
 
-    if (this.glideTimer > 0 && isJumping && !this.glideFastDropping) {
+    if (this.glideTimer > 0 && this.glideHovering) {
       this.glideTrailAccum += realDt;
       if (this.glideTrailAccum >= 0.18) {
         this.glideTrailAccum = 0;
@@ -2247,6 +2291,7 @@ export class GameEngine {
       if (!swept.overlapsS) continue;
       if (Math.abs(latAtHit - obs.centerX) > obs.halfWidth + 0.36) continue;
       if (tMaxYAtHit <= obs.minY || tMinYAtHit >= obs.maxY) continue;
+      if (this.glideLandingGraceTimer > 0 && obs.minY <= 0.05) continue;
 
       if (this.zoomiesTimer > 0) {
         obs.hit = true;
@@ -2418,6 +2463,7 @@ export class GameEngine {
     for (const col of this.activeSegment.collectibles) {
       if (col.collected) continue;
 
+      let isUnderScooped = false;
       if (pullDistSq > 0) {
         const ds = col.s - this.totoroS;
         const dx = col.x - this.lateralX;
@@ -2441,7 +2487,8 @@ export class GameEngine {
           this.glideTimer > 0
         )
       ) {
-        const pullRate = Math.min(1, dt * 18);
+        isUnderScooped = true;
+        const pullRate = Math.min(1, dt * 24);
         col.s = lerp(col.s, this.totoroS, pullRate);
         col.x = lerp(col.x, this.lateralX, pullRate);
         col.y = lerp(col.y, this.posY + 0.55, pullRate);
@@ -2449,9 +2496,12 @@ export class GameEngine {
       }
 
       if (
-        Math.abs(this.totoroS - col.s) < 1.15 &&
-        Math.abs(this.lateralX - col.x) < 1.15 &&
-        Math.abs(this.posY + 0.55 - col.y) < 1.35
+        (Math.abs(this.totoroS - col.s) < 1.15 &&
+          Math.abs(this.lateralX - col.x) < 1.15 &&
+          Math.abs(this.posY + 0.55 - col.y) < 1.35) ||
+        (isUnderScooped &&
+          Math.abs(this.totoroS - col.s) < 1.35 &&
+          Math.abs(this.lateralX - col.x) < 1.35)
       ) {
         col.collected = true;
         col.mesh.visible = false;
@@ -2534,8 +2584,10 @@ export class GameEngine {
     this.slowmoTrailAccum = 0;
     this.timeScale = 1.0;
     this.glideTimer = 0;
-    this.airFlapAvailable = false;
-    this.glideFastDropping = false;
+    this.glideHovering = false;
+    this.glideDiveSlidePending = false;
+    this.glideLandingGraceTimer = 0;
+    this.glideHoverPhase = 0;
     this.glideFlapVisualTimer = 0;
     this.glideTrailAccum = 0;
     this.cameraShake = 0.65;
@@ -2888,6 +2940,7 @@ export class GameEngine {
       slowmoMax: SLOWMO_DURATION,
       glideTimer: this.glideTimer,
       glideMax: GLIDE_DURATION,
+      glideHovering: this.glideTimer > 0 && this.glideHovering,
       score: this.score,
       bestScore: this.bestScore,
       distance: this.distance,

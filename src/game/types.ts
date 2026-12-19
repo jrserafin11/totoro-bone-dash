@@ -323,6 +323,7 @@ export interface HudSnapshot {
   slowmoMax: number;
   glideTimer: number;
   glideMax: number;
+  glideHovering: boolean;
   junctionPrompt: {
     active: boolean;
     canLeft: boolean;

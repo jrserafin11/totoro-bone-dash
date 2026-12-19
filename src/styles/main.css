@@ -1582,6 +1582,10 @@ body {
   background: linear-gradient(90deg, #0ea5e9, #7dd3fc);
 }
 
+.power-activate-btn.is-glide-toggle {
+  cursor: pointer;
+}
+
 .power-activate-content {
   position: relative;
   z-index: 1;

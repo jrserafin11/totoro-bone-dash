@@ -153,13 +153,16 @@ export const SLOWMO_RAMP_IN_SEC = 0.18;
 export const SLOWMO_RAMP_OUT_SEC = 0.25;
 export const SLOWMO_SCORE_MULT_BONUS = 2;
 export const GLIDE_UNLOCK_COST = 100;
-export const GLIDE_DURATION = 8.5;
-export const GLIDE_LIFT_VELOCITY = 15.2;
-export const GLIDE_DOUBLE_JUMP_VELOCITY = 15.0;
-export const GLIDE_MAX_FALL_SPEED = -4.2;
+export const GLIDE_DURATION = 9.0;
+export const GLIDE_HOVER_Y = 2.68;
+export const GLIDE_HOVER_BOB_AMP = 0.08;
+export const GLIDE_HOVER_BOB_SPEED = 6.5;
+export const GLIDE_ASCEND_SPEED = 18.0;
+export const GLIDE_DESCEND_SPEED = 28.0;
+export const GLIDE_EXPIRY_GRACE_SEC = 0.85;
 export const GLIDE_UNDER_PULL_RANGE_S = 2.6;
 export const GLIDE_UNDER_PULL_RANGE_X = 1.65;
-export const GLIDE_SKY_HOP_SCORE_BONUS = 45;
+export const GLIDE_SKY_HOP_SCORE_BONUS = 60;
 export const SALMON_MULT_DURATION = 7.0;
 
 export const POWER_UPS: PowerUpDef[] = [
@@ -223,7 +226,7 @@ export const POWER_UPS: PowerUpDef[] = [
     name: 'Floppy-Ear Glide',
     shortName: 'Glide',
     icon: '🪽',
-    desc: '8.5s ear-flap double-jump, floaty glide & +45× Sky Hop bonuses!',
+    desc: '9.0s toggleable Hover Flight — soar over ground hazards, dive under overheads & +60× Sky Hops!',
     chargeBones: DEFAULT_POWER_CHARGE_BONES,
     duration: GLIDE_DURATION,
     unlockCost: GLIDE_UNLOCK_COST,
@@ -860,17 +863,68 @@ export function stepGlideVerticalPhysics(input: {
   velY: number;
   worldDt: number;
   glideActive: boolean;
-  isFastDropping: boolean;
-}): { posY: number; velY: number; landed: boolean } {
-  let nextVelY = input.velY + GRAVITY * input.worldDt;
-  if (input.glideActive && !input.isFastDropping && nextVelY < GLIDE_MAX_FALL_SPEED) {
-    nextVelY = GLIDE_MAX_FALL_SPEED;
+  glideHovering: boolean;
+  hoverPhase: number;
+}): {
+  posY: number;
+  velY: number;
+  hoverPhase: number;
+  landed: boolean;
+  isHoverCruise: boolean;
+} {
+  if (input.glideActive && input.glideHovering) {
+    const nextHoverPhase = input.hoverPhase + input.worldDt * GLIDE_HOVER_BOB_SPEED;
+    const targetY = GLIDE_HOVER_Y + Math.sin(nextHoverPhase) * GLIDE_HOVER_BOB_AMP;
+    const diff = targetY - input.posY;
+    const rate = diff >= 0 ? GLIDE_ASCEND_SPEED : Math.max(8, GLIDE_ASCEND_SPEED * 0.6);
+    const maxStep = rate * input.worldDt;
+    const nextPosY = Math.abs(diff) <= maxStep ? targetY : input.posY + Math.sign(diff) * maxStep;
+    const nextVelY = input.worldDt > 0 ? (nextPosY - input.posY) / input.worldDt : 0;
+    return {
+      posY: nextPosY,
+      velY: nextVelY,
+      hoverPhase: nextHoverPhase,
+      landed: false,
+      isHoverCruise: nextPosY >= GLIDE_HOVER_Y - 0.25,
+    };
   }
+
+  if (input.glideActive && !input.glideHovering) {
+    if (input.posY <= 0 && input.velY <= 0) {
+      return {
+        posY: 0,
+        velY: 0,
+        hoverPhase: input.hoverPhase,
+        landed: false,
+        isHoverCruise: false,
+      };
+    }
+    const nextVelY = Math.min(input.velY + GRAVITY * input.worldDt, -GLIDE_DESCEND_SPEED);
+    const nextPosY = input.posY + nextVelY * input.worldDt;
+    if (nextPosY <= 0) {
+      return {
+        posY: 0,
+        velY: 0,
+        hoverPhase: input.hoverPhase,
+        landed: true,
+        isHoverCruise: false,
+      };
+    }
+    return {
+      posY: nextPosY,
+      velY: nextVelY,
+      hoverPhase: input.hoverPhase,
+      landed: false,
+      isHoverCruise: false,
+    };
+  }
+
+  const nextVelY = input.velY + GRAVITY * input.worldDt;
   const nextPosY = input.posY + nextVelY * input.worldDt;
   if (nextPosY <= 0) {
-    return { posY: 0, velY: 0, landed: true };
+    return { posY: 0, velY: 0, hoverPhase: 0, landed: true, isHoverCruise: false };
   }
-  return { posY: nextPosY, velY: nextVelY, landed: false };
+  return { posY: nextPosY, velY: nextVelY, hoverPhase: 0, landed: false, isHoverCruise: false };
 }
 
 export function isWithinGlideUnderScoop(

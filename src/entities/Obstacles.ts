@@ -157,26 +157,47 @@ export function createClotheslineObstacle(
 
   const postGeo = getSharedGeometry(
     'obs:clothesline_post',
-    () => new THREE.CylinderGeometry(0.09, 0.11, 2.35, 8)
+    () => new THREE.CylinderGeometry(0.09, 0.11, 3.60, 8)
   );
   for (const side of [-1, 1]) {
     const post = new THREE.Mesh(postGeo, woodMat);
-    post.position.set(side * (width / 2), 1.175, 0);
+    post.position.set(side * (width / 2), 1.80, 0);
     post.castShadow = true;
     addCartoonOutline(post, 1.07);
     group.add(post);
   }
 
-  const rope = new THREE.Mesh(
-    getSharedGeometry(
-      `obs:clothesline_rope_${spanLanes}`,
-      () => new THREE.CylinderGeometry(0.03, 0.03, width, 6)
-    ),
-    ropeMat
+  const ropeGeo = getSharedGeometry(
+    `obs:clothesline_rope_${spanLanes}`,
+    () => new THREE.CylinderGeometry(0.03, 0.03, width, 6)
   );
+  const rope = new THREE.Mesh(ropeGeo, ropeMat);
   rope.rotation.z = Math.PI / 2;
   rope.position.set(0, 1.96, 0);
   group.add(rope);
+
+  // Upper clothesline rope + festive banners clearly intersecting hover altitude y=2.68
+  const upperRope = new THREE.Mesh(ropeGeo, ropeMat);
+  upperRope.rotation.z = Math.PI / 2;
+  upperRope.position.set(0, 3.16, 0);
+  group.add(upperRope);
+
+  const bannerGeo = getSharedGeometry(
+    'obs:clothesline_banner',
+    () => new THREE.BoxGeometry(0.52, 0.56, 0.08)
+  );
+  const bannerCount = spanLanes === 2 ? 5 : 3;
+  for (let i = 0; i < bannerCount; i++) {
+    const bx = -width / 2 + 0.42 + (i * (width - 0.84)) / Math.max(1, bannerCount - 1);
+    const banner = new THREE.Mesh(
+      bannerGeo,
+      getToonMaterial(clothColors[(i + 2 + nextObstacleId) % clothColors.length])
+    );
+    banner.position.set(bx, 2.80, 0);
+    banner.castShadow = true;
+    addCartoonOutline(banner, 1.07);
+    group.add(banner);
+  }
 
   const laundryItems: THREE.Object3D[] = [];
   const itemCount = spanLanes === 2 ? 4 : 2;
@@ -217,7 +238,7 @@ export function createClotheslineObstacle(
     halfWidth: width / 2 - 0.16,
     halfDepth: 0.36,
     minY: 0.74,
-    maxY: 2.55,
+    maxY: 3.65,
     severity: 'stumble',
     action: 'slide',
     speed: 0,
@@ -239,23 +260,38 @@ export function createGateObstacle(
   const redMat = getToonMaterial(0xe63946);
   const postMat = getToonMaterial(0x3a86ff);
 
-  const postGeo = getSharedGeometry('obs:gate_post', () => new THREE.BoxGeometry(0.22, 2.25, 0.22));
+  const postGeo = getSharedGeometry('obs:gate_post', () => new THREE.BoxGeometry(0.22, 3.55, 0.22));
+  const strutGeo = getSharedGeometry('obs:gate_strut', () => new THREE.BoxGeometry(0.14, 1.35, 0.16));
   for (const side of [-1, 1]) {
     const post = new THREE.Mesh(postGeo, postMat);
-    post.position.set(side * (width / 2), 1.125, 0);
+    post.position.set(side * (width / 2), 1.775, 0);
     post.castShadow = true;
     addCartoonOutline(post, 1.06);
     group.add(post);
+
+    const strut = new THREE.Mesh(strutGeo, postMat);
+    strut.position.set(side * (width / 2 - 0.32), 2.05, 0);
+    strut.castShadow = true;
+    addCartoonOutline(strut, 1.06);
+    group.add(strut);
   }
 
-  const beam = new THREE.Mesh(
-    getSharedGeometry(`obs:gate_beam_${spanLanes}`, () => new THREE.BoxGeometry(width + 0.2, 0.62, 0.26)),
-    whiteMat
+  const beamGeo = getSharedGeometry(
+    `obs:gate_beam_${spanLanes}`,
+    () => new THREE.BoxGeometry(width + 0.2, 0.62, 0.26)
   );
+  const beam = new THREE.Mesh(beamGeo, whiteMat);
   beam.position.set(0, 1.24, 0);
   beam.castShadow = true;
   addCartoonOutline(beam, 1.04);
   group.add(beam);
+
+  // Upper red-and-white overhead beam intersecting hover altitude y=2.68
+  const upperBeam = new THREE.Mesh(beamGeo, whiteMat);
+  upperBeam.position.set(0, 2.86, 0);
+  upperBeam.castShadow = true;
+  addCartoonOutline(upperBeam, 1.04);
+  group.add(upperBeam);
 
   const stripes = spanLanes === 2 ? 5 : 3;
   const stripeGeo = getSharedGeometry('obs:gate_stripe', () => new THREE.BoxGeometry(0.32, 0.64, 0.28));
@@ -264,6 +300,10 @@ export function createGateObstacle(
     const bar = new THREE.Mesh(stripeGeo, redMat);
     bar.position.set(rx, 1.24, 0);
     group.add(bar);
+
+    const upperBar = new THREE.Mesh(stripeGeo, redMat);
+    upperBar.position.set(rx, 2.86, 0);
+    group.add(upperBar);
   }
 
   return {
@@ -276,7 +316,7 @@ export function createGateObstacle(
     halfWidth: width / 2 - 0.14,
     halfDepth: 0.38,
     minY: 0.76,
-    maxY: 2.35,
+    maxY: 3.60,
     severity: 'stumble',
     action: 'slide',
     speed: 0,
@@ -704,31 +744,37 @@ export function createParkBranchObstacle(
 
   const postGeo = getSharedGeometry(
     'obs:branch_post',
-    () => new THREE.CylinderGeometry(0.11, 0.15, 2.35, 8)
+    () => new THREE.CylinderGeometry(0.11, 0.15, 3.60, 8)
   );
   for (const side of [-1, 1]) {
     const post = new THREE.Mesh(postGeo, trunkMat);
-    post.position.set(side * (width / 2), 1.175, 0);
+    post.position.set(side * (width / 2), 1.80, 0);
     post.castShadow = true;
     addCartoonOutline(post, 1.07);
     group.add(post);
   }
 
   // Horizontal gnarled bough high above slide corridor
-  const limb = new THREE.Mesh(
-    getSharedGeometry(
-      `obs:branch_limb_${spanLanes}`,
-      () => new THREE.CylinderGeometry(0.13, 0.16, width + 0.3, 8)
-    ),
-    trunkMat
+  const limbGeo = getSharedGeometry(
+    `obs:branch_limb_${spanLanes}`,
+    () => new THREE.CylinderGeometry(0.13, 0.16, width + 0.3, 8)
   );
+  const limb = new THREE.Mesh(limbGeo, trunkMat);
   limb.rotation.z = Math.PI / 2;
   limb.position.set(0, 1.92, 0);
   limb.castShadow = true;
   addCartoonOutline(limb, 1.06);
   group.add(limb);
 
-  // Leafy hanging clusters down to ~0.78m clearance
+  // Upper leafy archway limb & canopy intersecting hover altitude y=2.68
+  const upperLimb = new THREE.Mesh(limbGeo, trunkMat);
+  upperLimb.rotation.z = Math.PI / 2;
+  upperLimb.position.set(0, 3.05, 0);
+  upperLimb.castShadow = true;
+  addCartoonOutline(upperLimb, 1.06);
+  group.add(upperLimb);
+
+  // Leafy hanging clusters down to ~0.78m clearance + upper canopy across y=2.70..3.15
   const clusterCount = spanLanes === 2 ? 6 : 4;
   const puffGeo0 = getSharedGeometry('obs:branch_puff_0', () => new THREE.SphereGeometry(0.46, 10, 8));
   const puffGeo1 = getSharedGeometry('obs:branch_puff_1', () => new THREE.SphereGeometry(0.54, 10, 8));
@@ -741,6 +787,13 @@ export function createParkBranchObstacle(
     puff.castShadow = true;
     addCartoonOutline(puff, 1.06);
     group.add(puff);
+
+    const upperPuff = new THREE.Mesh(i % 2 === 0 ? puffGeo1 : puffGeo0, i % 2 === 0 ? leafHiMat : leafMat);
+    upperPuff.scale.set(1.02, 1.08, 0.88);
+    upperPuff.position.set(lx, 2.78 + (i % 2) * 0.18, (i % 2 === 0 ? -1 : 1) * 0.06);
+    upperPuff.castShadow = true;
+    addCartoonOutline(upperPuff, 1.06);
+    group.add(upperPuff);
 
     const blossom = new THREE.Mesh(blossomGeo, blossomMat);
     blossom.position.set(lx + 0.15, 1.24, 0.36);
@@ -758,7 +811,7 @@ export function createParkBranchObstacle(
     halfWidth: width / 2 - 0.16,
     halfDepth: 0.40,
     minY: 0.76,
-    maxY: 2.55,
+    maxY: 3.65,
     severity: 'stumble',
     action: 'slide',
     speed: 0,

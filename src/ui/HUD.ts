@@ -1080,7 +1080,7 @@ export class HUD {
 
       if (snapshot.glideTimer > 0) {
         this.glidePill.classList.remove('hidden');
-        this.glideText.textContent = `${snapshot.glideTimer.toFixed(1)}s`;
+        this.glideText.textContent = `${snapshot.glideHovering ? 'HOVER' : 'GROUND'} · ${snapshot.glideTimer.toFixed(1)}s`;
         this.glideBar.style.width = `${clamp((snapshot.glideTimer / Math.max(0.01, snapshot.glideMax)) * 100, 0, 100)}%`;
       } else {
         this.glidePill.classList.add('hidden');
@@ -1147,7 +1147,8 @@ export class HUD {
         isBubbleActive ||
         isSlowmoActive ||
         isGlideActive;
-      const activeDef = getPowerUpDef(activeSlotPower);
+      const displayDockPower: PowerUpId = isGlideActive ? 'glide' : activeSlotPower;
+      const activeDef = getPowerUpDef(displayDockPower);
       const chargeState = getPowerChargeDisplay(snapshot.powerCharge, activeSlotPower);
       const isPowerReady = !isAnySuperActive && chargeState.ready;
       const powerPct = isZoomActive
@@ -1168,21 +1169,30 @@ export class HUD {
                     )
                   : chargeState.pct;
 
-      this.powerActivateBtn.title = `${activeDef.name} (${activeDef.chargeBones} bones) — ${activeDef.desc}`;
-      if (this.renderedDockPowerId !== activeSlotPower) {
-        this.renderedDockPowerId = activeSlotPower;
-        this.powerActivateIcon.innerHTML = renderPowerIcon(activeSlotPower, 'power-badge-dock');
+      this.powerActivateBtn.title = isGlideActive
+        ? snapshot.glideHovering
+          ? 'Tap or press F / Swipe Down to drop & slide'
+          : 'Tap or press F / Swipe Up to fly back up'
+        : `${activeDef.name} (${activeDef.chargeBones} bones) — ${activeDef.desc}`;
+      if (this.renderedDockPowerId !== displayDockPower) {
+        this.renderedDockPowerId = displayDockPower;
+        this.powerActivateIcon.innerHTML = renderPowerIcon(displayDockPower, 'power-badge-dock');
       }
-      this.powerActivateLabel.textContent = activeDef.shortName;
+      this.powerActivateLabel.textContent = isGlideActive
+        ? snapshot.glideHovering
+          ? 'FLYING'
+          : 'GROUND'
+        : activeDef.shortName;
       this.powerActivateFill.style.width = `${powerPct}%`;
       this.powerActivateBtn.classList.toggle('is-ready', isPowerReady);
       this.powerActivateBtn.classList.toggle('is-active', isAnySuperActive);
-      this.powerActivateBtn.classList.toggle('is-zoomies', activeSlotPower === 'zoomies');
-      this.powerActivateBtn.classList.toggle('is-bark', activeSlotPower === 'bark');
-      this.powerActivateBtn.classList.toggle('is-bubble', activeSlotPower === 'bubble');
-      this.powerActivateBtn.classList.toggle('is-slowmo', activeSlotPower === 'slowmo');
-      this.powerActivateBtn.classList.toggle('is-glide', activeSlotPower === 'glide');
-      this.powerActivateBtn.disabled = !isPowerReady;
+      this.powerActivateBtn.classList.toggle('is-glide-toggle', isGlideActive);
+      this.powerActivateBtn.classList.toggle('is-zoomies', displayDockPower === 'zoomies');
+      this.powerActivateBtn.classList.toggle('is-bark', displayDockPower === 'bark');
+      this.powerActivateBtn.classList.toggle('is-bubble', displayDockPower === 'bubble');
+      this.powerActivateBtn.classList.toggle('is-slowmo', displayDockPower === 'slowmo');
+      this.powerActivateBtn.classList.toggle('is-glide', displayDockPower === 'glide');
+      this.powerActivateBtn.disabled = !(isPowerReady || isGlideActive);
 
       const activeTimerIcon = isZoomActive
         ? '⚡'
@@ -1213,14 +1223,18 @@ export class HUD {
         (isSlowmoActive && activeSlotPower === 'slowmo') ||
         (isGlideActive && activeSlotPower === 'glide') ||
         (isSuperMagnetActive && activeSlotPower === 'magnet');
-      this.powerActivateText.textContent = isAnySuperActive
-        ? sameAsRunning
-          ? `${activeTimerSec.toFixed(1)}s`
-          : `${activeTimerIcon} ${activeTimerSec.toFixed(1)}s`
-        : isPowerReady
-          ? `${chargeState.current}/${chargeState.max} TAP!`
-          : `🦴 ${chargeState.current}/${chargeState.max}`;
-      this.powerKeyHint.classList.toggle('hidden', !isPowerReady);
+      this.powerActivateText.textContent = isGlideActive
+        ? snapshot.glideHovering
+          ? 'TAP DROP'
+          : 'TAP FLY'
+        : isAnySuperActive
+          ? sameAsRunning
+            ? `${activeTimerSec.toFixed(1)}s`
+            : `${activeTimerIcon} ${activeTimerSec.toFixed(1)}s`
+          : isPowerReady
+            ? `${chargeState.current}/${chargeState.max} TAP!`
+            : `🦴 ${chargeState.current}/${chargeState.max}`;
+      this.powerKeyHint.classList.toggle('hidden', !(isPowerReady || isGlideActive));
 
       const jp = snapshot.junctionPrompt;
       this.turnLeftBtn.classList.toggle('hidden', !(jp.active && jp.canLeft));
