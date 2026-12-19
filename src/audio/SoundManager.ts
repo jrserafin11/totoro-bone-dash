@@ -241,6 +241,8 @@ export class SoundManager {
       this.playBubbleCast();
     } else if (power === 'slowmo') {
       this.playSlowmoCast();
+    } else if (power === 'glide') {
+      this.playGlideCast();
     } else {
       // Rising Looney turbo zoomies swoosh + bright power chord
       this.playTone(280, 1480, 0.36, 'sawtooth', 0.12);
@@ -325,6 +327,22 @@ export class SoundManager {
     // Crisp time-resume snap-back sweep
     this.playTone(260, 880, 0.18, 'triangle', 0.14);
     setTimeout(() => this.playTone(988, 1318, 0.12, 'sine', 0.11), 65);
+  }
+
+  public playGlideCast(): void {
+    if (this.muted || !this.getReadyContext()) return;
+    // Cartoon airy ear-flap lift swoosh + bright sunny sky chime
+    this.playNoise(0.18, 1650, 0.13);
+    this.playTone(280, 760, 0.24, 'triangle', 0.15);
+    setTimeout(() => this.playTone(659, 1046, 0.16, 'sine', 0.11), 75);
+  }
+
+  public playGlideFlap(): void {
+    if (this.muted || !this.getReadyContext()) return;
+    // Crisp mid-air double-jump ear-flap thump + short rising whoosh
+    this.playTone(180, 420, 0.11, 'triangle', 0.16);
+    this.playNoise(0.12, 1900, 0.11);
+    setTimeout(() => this.playTone(520, 880, 0.09, 'sine', 0.09), 30);
   }
 
   public playSmashObstacle(): void {

@@ -41,7 +41,11 @@ import {
   dirYaw,
   FAST_DROP_VELOCITY,
   getPowerUpDef,
-  GRAVITY,
+  GLIDE_DOUBLE_JUMP_VELOCITY,
+  GLIDE_DURATION,
+  GLIDE_LIFT_VELOCITY,
+  GLIDE_SKY_HOP_SCORE_BONUS,
+  isWithinGlideUnderScoop,
   JUMP_BUFFER_WINDOW,
   JUMP_VELOCITY,
   LANE_SWITCH_SPEED,
@@ -54,10 +58,12 @@ import {
   SALMON_MULT_DURATION,
   SCENE_FOG_FAR,
   SCENE_FOG_NEAR,
+  shouldAwardGlideSkyHop,
   SKYDOME_RADIUS,
   SLIDE_DURATION,
   SLOWMO_DURATION,
   STAGES,
+  stepGlideVerticalPhysics,
   STORAGE_KEYS,
   SUPER_MAGNET_DURATION,
   SUPER_MAGNET_PULL_DIST_SQ,
@@ -299,6 +305,11 @@ export class GameEngine {
   private slowmoTimer = 0;
   private slowmoTrailAccum = 0;
   private timeScale = 1.0;
+  private glideTimer = 0;
+  private airFlapAvailable = false;
+  private glideFastDropping = false;
+  private glideFlapVisualTimer = 0;
+  private glideTrailAccum = 0;
   private boneStreak = 0;
   private footstepAccum = 0;
   private zoneBannerTimer = 0;
@@ -725,7 +736,8 @@ export class GameEngine {
       this.superMagnetTimer > 0 ||
       this.barkTimer > 0 ||
       this.isBubbleActive() ||
-      this.slowmoTimer > 0
+      this.slowmoTimer > 0 ||
+      this.glideTimer > 0
     );
   }
 
@@ -902,6 +914,27 @@ export class GameEngine {
         '⏱️ SLOW-MO! +2×',
         '#818cf8',
         this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.0, 0)),
+        1.22
+      );
+    } else if (selectedId === 'glide') {
+      this.glideTimer = def.duration;
+      this.airFlapAvailable = true;
+      this.glideFastDropping = false;
+      this.slideTimer = 0;
+      this.glideFlapVisualTimer = 0.36;
+      this.glideTrailAccum = 0;
+      if (this.posY <= 0.05 || this.velY < GLIDE_LIFT_VELOCITY * 0.55) {
+        this.velY = Math.max(this.velY, GLIDE_LIFT_VELOCITY);
+        this.posY = Math.max(this.posY, 0.02);
+      }
+      this.excitedTimer = Math.max(this.excitedTimer, 2.5);
+      this.cameraShake = Math.max(this.cameraShake, 0.14);
+      this.totoro.triggerSquash(0.88, 1.22, 0.94);
+      this.particles.spawnWindPuff(this.totoroWorldPos, 10);
+      this.hud.spawnPopup(
+        '🪽 FLOPPY GLIDE!',
+        '#38bdf8',
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
         1.22
       );
     } else {
@@ -1151,6 +1184,11 @@ export class GameEngine {
     this.slowmoTrailAccum = 0;
     this.timeScale = 1.0;
     this.worldElapsed = 0;
+    this.glideTimer = 0;
+    this.airFlapAvailable = false;
+    this.glideFastDropping = false;
+    this.glideFlapVisualTimer = 0;
+    this.glideTrailAccum = 0;
     this.boneStreak = 0;
     this.footstepAccum = 0;
     this.zoneBannerTimer = 0;
@@ -1286,6 +1324,18 @@ export class GameEngine {
 
   private requestJump(): void {
     if (this.state !== 'PLAYING') return;
+    if (this.posY > 0.08 && this.glideTimer > 0 && this.airFlapAvailable) {
+      this.velY = GLIDE_DOUBLE_JUMP_VELOCITY;
+      this.airFlapAvailable = false;
+      this.glideFastDropping = false;
+      this.slideTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.glideFlapVisualTimer = 0.36;
+      this.sound.playGlideFlap();
+      this.totoro.triggerSquash(0.84, 1.24, 0.94);
+      this.particles.spawnWindPuff(this.totoroWorldPos, 9);
+      return;
+    }
     this.jumpBufferTimer = JUMP_BUFFER_WINDOW;
   }
 
@@ -1293,6 +1343,7 @@ export class GameEngine {
     if (this.state !== 'PLAYING') return;
     if (this.posY > 0.08) {
       this.velY = Math.min(this.velY, FAST_DROP_VELOCITY);
+      this.glideFastDropping = true;
       this.slideTimer = SLIDE_DURATION;
     } else {
       this.slideTimer = SLIDE_DURATION;
@@ -1565,6 +1616,16 @@ export class GameEngine {
         this.sound.playSlowmoEnd();
       }
     }
+    if (this.glideTimer > 0) {
+      this.glideTimer = Math.max(0, this.glideTimer - realDt);
+      if (this.glideTimer === 0) {
+        this.airFlapAvailable = false;
+        this.glideTrailAccum = 0;
+      }
+    }
+    if (this.glideFlapVisualTimer > 0) {
+      this.glideFlapVisualTimer = Math.max(0, this.glideFlapVisualTimer - realDt);
+    }
     this.timeScale = computeSlowmoTimeScale(this.slowmoTimer, SLOWMO_DURATION);
     const worldDt = realDt * this.timeScale;
     this.worldElapsed += worldDt;
@@ -1678,6 +1739,10 @@ export class GameEngine {
         this.posY = 0.01;
         this.slideTimer = 0;
         this.jumpBufferTimer = 0;
+        this.glideFastDropping = false;
+        if (this.glideTimer > 0) {
+          this.airFlapAvailable = true;
+        }
         this.sound.playJump();
         this.totoro.triggerSquash(0.84, 1.26, 0.94);
         this.particles.spawnDustPuff(this.totoroWorldPos, 5);
@@ -1685,11 +1750,20 @@ export class GameEngine {
     }
 
     if (this.posY > 0 || this.velY > 0) {
-      this.velY += GRAVITY * worldDt;
-      this.posY += this.velY * worldDt;
-      if (this.posY <= 0) {
-        this.posY = 0;
-        this.velY = 0;
+      const vert = stepGlideVerticalPhysics({
+        posY: this.posY,
+        velY: this.velY,
+        worldDt,
+        glideActive: this.glideTimer > 0,
+        isFastDropping: this.glideFastDropping,
+      });
+      this.posY = vert.posY;
+      this.velY = vert.velY;
+      if (vert.landed) {
+        this.glideFastDropping = false;
+        if (this.glideTimer > 0) {
+          this.airFlapAvailable = true;
+        }
         this.sound.playLand();
         this.totoro.triggerSquash(1.18, 0.78, 1.12);
         this.particles.spawnDustPuff(this.totoroWorldPos, 4);
@@ -1778,7 +1852,8 @@ export class GameEngine {
               this.zoomiesTimer > 0 ||
               this.barkTimer > 0 ||
               this.isBubbleActive() ||
-              this.slowmoTimer > 0
+              this.slowmoTimer > 0 ||
+              this.glideTimer > 0
             ? 'excited'
             : 'happy';
 
@@ -1796,7 +1871,9 @@ export class GameEngine {
       this.barkTimer > 0,
       clamp(this.barkPoseTimer / 0.42, 0, 1),
       this.isBubbleActive() ? this.bubbleHitsLeft : 0,
-      this.slowmoTimer > 0
+      this.slowmoTimer > 0,
+      this.glideTimer > 0,
+      clamp(this.glideFlapVisualTimer / 0.36, 0, 1)
     );
     this.totoro.setBubbleShieldVisual(
       this.isBubbleActive() ? this.bubbleHitsLeft : 0,
@@ -1819,6 +1896,14 @@ export class GameEngine {
         this.particles.spawnGoldenSparkle(
           this.totoroWorldPos.clone().add(new THREE.Vector3(0, 0.52, 0))
         );
+      }
+    }
+
+    if (this.glideTimer > 0 && isJumping && !this.glideFastDropping) {
+      this.glideTrailAccum += realDt;
+      if (this.glideTrailAccum >= 0.18) {
+        this.glideTrailAccum = 0;
+        this.particles.spawnWindPuff(this.totoroWorldPos, 2);
       }
     }
 
@@ -2001,7 +2086,11 @@ export class GameEngine {
     this.score += 25 * mult;
 
     this.sound.playTurn();
-    this.particles.spawnDustPuff(worldPoint, 8);
+    if (this.posY > 0.15) {
+      this.particles.spawnWindPuff(this.totoroWorldPos, 6);
+    } else {
+      this.particles.spawnDustPuff(worldPoint, 8);
+    }
     if (wasAutoTurn) {
       this.particles.spawnTreatBurst(worldPoint, 0x38bdf8);
     }
@@ -2052,6 +2141,19 @@ export class GameEngine {
         ) {
           obs.cleared = true;
           this.recordMissionProgress('jump_hydrants', 1);
+          if (this.glideTimer > 0 && Math.max(yAtHit, this.posY) >= obs.maxY) {
+            this.score += GLIDE_SKY_HOP_SCORE_BONUS * this.getScoreMultiplier();
+            if (this.score > this.bestScore) {
+              this.bestScore = Math.floor(this.score);
+              this.isNewBest = true;
+            }
+            this.hud.spawnPopup(
+              '🪽 SKY HOP!',
+              '#38bdf8',
+              this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.9, 0)),
+              1.08
+            );
+          }
         } else if (obs.kind === 'rccar') {
           const d0 = prevTotoroS - prevObsS;
           const d1 = this.totoroS - obs.s;
@@ -2097,6 +2199,41 @@ export class GameEngine {
         ) {
           obs.cleared = true;
           this.recordMissionProgress('slide_obstacles', 1);
+        } else if (
+          shouldAwardGlideSkyHop({
+            glideActive: this.glideTimer > 0,
+            obsKind: obs.kind,
+            obsCleared: Boolean(obs.cleared),
+            obsHit: Boolean(obs.hit),
+            prevTotoroS,
+            currTotoroS: this.totoroS,
+            prevObsS,
+            currObsS: obs.s,
+            latAtHit,
+            obsCenterX: obs.centerX,
+            obsHalfWidth: obs.halfWidth,
+            yAtHit,
+            currPosY: this.posY,
+            obsMaxY: obs.maxY,
+            obsSprinklerState: obs.sprinklerState,
+            obsActivated: obs.activated,
+          })
+        ) {
+          obs.cleared = true;
+          if (obs.kind === 'anvil') {
+            this.recordMissionProgress('dodge_anvils', 1);
+          }
+          this.score += GLIDE_SKY_HOP_SCORE_BONUS * this.getScoreMultiplier();
+          if (this.score > this.bestScore) {
+            this.bestScore = Math.floor(this.score);
+            this.isNewBest = true;
+          }
+          this.hud.spawnPopup(
+            '🪽 SKY HOP!',
+            '#38bdf8',
+            this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.9, 0)),
+            1.08
+          );
         } else if (
           obs.kind === 'anvil' &&
           obs.activated &&
@@ -2293,6 +2430,22 @@ export class GameEngine {
           col.y = lerp(col.y, this.posY + 0.55, pullRate);
           col.mesh.position.set(col.x, col.y, -col.s);
         }
+      } else if (
+        isWithinGlideUnderScoop(
+          this.totoroS,
+          this.lateralX,
+          this.posY,
+          col.s,
+          col.x,
+          col.y,
+          this.glideTimer > 0
+        )
+      ) {
+        const pullRate = Math.min(1, dt * 18);
+        col.s = lerp(col.s, this.totoroS, pullRate);
+        col.x = lerp(col.x, this.lateralX, pullRate);
+        col.y = lerp(col.y, this.posY + 0.55, pullRate);
+        col.mesh.position.set(col.x, col.y, -col.s);
       }
 
       if (
@@ -2380,6 +2533,11 @@ export class GameEngine {
     this.slowmoTimer = 0;
     this.slowmoTrailAccum = 0;
     this.timeScale = 1.0;
+    this.glideTimer = 0;
+    this.airFlapAvailable = false;
+    this.glideFastDropping = false;
+    this.glideFlapVisualTimer = 0;
+    this.glideTrailAccum = 0;
     this.cameraShake = 0.65;
     this.zoneBannerTimer = 0;
     this.missionToastTimer = 0;
@@ -2728,6 +2886,8 @@ export class GameEngine {
       bubbleHitsLeft: this.isBubbleActive() ? this.bubbleHitsLeft : 0,
       slowmoTimer: this.slowmoTimer,
       slowmoMax: SLOWMO_DURATION,
+      glideTimer: this.glideTimer,
+      glideMax: GLIDE_DURATION,
       score: this.score,
       bestScore: this.bestScore,
       distance: this.distance,

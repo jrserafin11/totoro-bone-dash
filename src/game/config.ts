@@ -152,6 +152,14 @@ export const SLOWMO_TIME_SCALE = 0.52;
 export const SLOWMO_RAMP_IN_SEC = 0.18;
 export const SLOWMO_RAMP_OUT_SEC = 0.25;
 export const SLOWMO_SCORE_MULT_BONUS = 2;
+export const GLIDE_UNLOCK_COST = 100;
+export const GLIDE_DURATION = 8.5;
+export const GLIDE_LIFT_VELOCITY = 15.2;
+export const GLIDE_DOUBLE_JUMP_VELOCITY = 15.0;
+export const GLIDE_MAX_FALL_SPEED = -4.2;
+export const GLIDE_UNDER_PULL_RANGE_S = 2.6;
+export const GLIDE_UNDER_PULL_RANGE_X = 1.65;
+export const GLIDE_SKY_HOP_SCORE_BONUS = 45;
 export const SALMON_MULT_DURATION = 7.0;
 
 export const POWER_UPS: PowerUpDef[] = [
@@ -209,6 +217,17 @@ export const POWER_UPS: PowerUpDef[] = [
     duration: SLOWMO_DURATION,
     unlockCost: SLOWMO_UNLOCK_COST,
     accentColor: '#6366f1',
+  },
+  {
+    id: 'glide',
+    name: 'Floppy-Ear Glide',
+    shortName: 'Glide',
+    icon: '🪽',
+    desc: '8.5s ear-flap double-jump, floaty glide & +45× Sky Hop bonuses!',
+    chargeBones: DEFAULT_POWER_CHARGE_BONES,
+    duration: GLIDE_DURATION,
+    unlockCost: GLIDE_UNLOCK_COST,
+    accentColor: '#38bdf8',
   },
 ];
 
@@ -834,6 +853,71 @@ export function computeSlowmoTimeScale(
   const outFactor = SLOWMO_RAMP_OUT_SEC > 0 ? smooth(slowmoTimer / SLOWMO_RAMP_OUT_SEC) : 1;
   const blend = Math.min(inFactor, outFactor);
   return lerp(1.0, SLOWMO_TIME_SCALE, blend);
+}
+
+export function stepGlideVerticalPhysics(input: {
+  posY: number;
+  velY: number;
+  worldDt: number;
+  glideActive: boolean;
+  isFastDropping: boolean;
+}): { posY: number; velY: number; landed: boolean } {
+  let nextVelY = input.velY + GRAVITY * input.worldDt;
+  if (input.glideActive && !input.isFastDropping && nextVelY < GLIDE_MAX_FALL_SPEED) {
+    nextVelY = GLIDE_MAX_FALL_SPEED;
+  }
+  const nextPosY = input.posY + nextVelY * input.worldDt;
+  if (nextPosY <= 0) {
+    return { posY: 0, velY: 0, landed: true };
+  }
+  return { posY: nextPosY, velY: nextVelY, landed: false };
+}
+
+export function isWithinGlideUnderScoop(
+  totoroS: number,
+  totoroX: number,
+  totoroY: number,
+  colS: number,
+  colX: number,
+  colY: number,
+  glideActive: boolean
+): boolean {
+  if (!glideActive || totoroY <= 0.35) return false;
+  return (
+    Math.abs(colS - totoroS) <= GLIDE_UNDER_PULL_RANGE_S &&
+    Math.abs(colX - totoroX) <= GLIDE_UNDER_PULL_RANGE_X &&
+    colY <= totoroY + 0.8
+  );
+}
+
+export function shouldAwardGlideSkyHop(input: {
+  glideActive: boolean;
+  obsKind: ObstacleKind;
+  obsCleared: boolean;
+  obsHit: boolean;
+  prevTotoroS: number;
+  currTotoroS: number;
+  prevObsS: number;
+  currObsS: number;
+  latAtHit: number;
+  obsCenterX: number;
+  obsHalfWidth: number;
+  yAtHit: number;
+  currPosY: number;
+  obsMaxY: number;
+  obsSprinklerState?: 'idle' | 'warning' | 'spraying';
+  obsActivated?: boolean;
+}): boolean {
+  if (!input.glideActive || input.obsCleared || input.obsHit) return false;
+  if (input.obsKind === 'rccar') return false;
+  if (input.obsKind === 'sprinkler' && input.obsSprinklerState === 'spraying') return false;
+  if (input.obsKind === 'anvil' && (!input.obsActivated || input.obsMaxY > 2.2)) return false;
+
+  const d0 = input.prevTotoroS - input.prevObsS;
+  const d1 = input.currTotoroS - input.currObsS;
+  if (d1 < -0.35 || d0 > 1.6) return false;
+  if (Math.abs(input.latAtHit - input.obsCenterX) > input.obsHalfWidth + 0.65) return false;
+  return Math.max(input.yAtHit, input.currPosY) >= input.obsMaxY;
 }
 
 export interface BubbleHitResolution {

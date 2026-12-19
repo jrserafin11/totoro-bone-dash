@@ -58,6 +58,7 @@ export class Totoro {
   private runPhase = 0;
   private earLag = 0;
   private sniffPhase = 0;
+  private glideFlapPhase = 0;
   private squashScale = new THREE.Vector3(1, 1, 1);
 
   constructor() {
@@ -865,7 +866,9 @@ export class Totoro {
     barkActive = false,
     barkPulseStrength = 0,
     bubbleHitsLeft = 0,
-    slowmoActive = false
+    slowmoActive = false,
+    glideActive = false,
+    glideFlapBoost = 0
   ): void {
     this.exclamationGroup.visible = false;
 
@@ -873,12 +876,12 @@ export class Totoro {
       ? 1.38
       : mood === 'panicked'
         ? 1.24
-        : mood === 'excited' || barkActive || slowmoActive
+        : mood === 'excited' || barkActive || slowmoActive || glideActive
           ? 1.12
           : 1.0;
     this.runPhase += dt * (speed * 0.95 * phaseMult);
     this.applyFacialExpression(
-      zoomiesActive || barkActive || slowmoActive ? 'excited' : mood,
+      zoomiesActive || barkActive || slowmoActive || glideActive ? 'excited' : mood,
       this.runPhase * 0.25,
       barkActive || barkPulseStrength > 0.05
     );
@@ -915,23 +918,46 @@ export class Totoro {
       this.tailPivot.rotation.set(-0.35, wag, 0);
       this.tailTipPivot.rotation.set(0, wag * 0.4, 0);
     } else if (isJumping) {
-      this.bodyGroup.position.set(0, 0.06, 0);
-      this.bodyGroup.rotation.set(-0.18, 0, -laneVelocity * 0.03);
-      this.headGroup.position.set(0, 0.70, -0.54);
-      this.headGroup.rotation.set(0.12, 0, 0);
+      if (glideActive) {
+        this.glideFlapPhase += dt * (11 + glideFlapBoost * 16);
+        const flap = Math.sin(this.glideFlapPhase);
+        const flapAmp = 0.42 + glideFlapBoost * 0.35;
+        this.bodyGroup.position.set(0, 0.08 + flap * 0.03, 0);
+        this.bodyGroup.rotation.set(-0.08, 0, -laneVelocity * 0.04);
+        this.headGroup.position.set(0, 0.72, -0.56);
+        this.headGroup.rotation.set(0.06, 0, -laneVelocity * 0.02);
 
-      this.frontLeftLeg.rotation.set(-0.78, 0, 0.08);
-      this.frontRightLeg.rotation.set(-0.64, 0, -0.08);
-      this.backLeftLeg.rotation.set(0.88, 0, 0.08);
-      this.backRightLeg.rotation.set(0.98, 0, -0.08);
+        // Outstretched joyful soaring superdog paws
+        this.frontLeftLeg.rotation.set(-1.12, 0, 0.24);
+        this.frontRightLeg.rotation.set(-1.05, 0, -0.24);
+        this.backLeftLeg.rotation.set(1.12, 0, 0.16);
+        this.backRightLeg.rotation.set(1.16, 0, -0.16);
 
-      const earLift = mood === 'panicked' ? -1.45 : -0.62;
-      const earSweep = mood === 'panicked' ? 0.95 : 0.42;
-      this.leftEarPivot.rotation.set(earSweep, 0, earLift);
-      this.rightEarPivot.rotation.set(earSweep, 0, -earLift);
-      const wag = Math.sin(this.runPhase) * 0.3;
-      this.tailPivot.rotation.set(-0.2, wag, 0);
-      this.tailTipPivot.rotation.set(0, wag * 0.5, 0);
+        // Airplane-wing floppy ear flap
+        this.leftEarPivot.rotation.set(0.22, 0.18, -1.48 - flap * flapAmp);
+        this.rightEarPivot.rotation.set(0.22, -0.18, 1.48 + flap * flapAmp);
+        const wag = Math.sin(this.runPhase * 1.4) * 0.35;
+        this.tailPivot.rotation.set(-0.08, wag, 0);
+        this.tailTipPivot.rotation.set(0, wag * 0.45, 0);
+      } else {
+        this.bodyGroup.position.set(0, 0.06, 0);
+        this.bodyGroup.rotation.set(-0.18, 0, -laneVelocity * 0.03);
+        this.headGroup.position.set(0, 0.70, -0.54);
+        this.headGroup.rotation.set(0.12, 0, 0);
+
+        this.frontLeftLeg.rotation.set(-0.78, 0, 0.08);
+        this.frontRightLeg.rotation.set(-0.64, 0, -0.08);
+        this.backLeftLeg.rotation.set(0.88, 0, 0.08);
+        this.backRightLeg.rotation.set(0.98, 0, -0.08);
+
+        const earLift = mood === 'panicked' ? -1.45 : -0.62;
+        const earSweep = mood === 'panicked' ? 0.95 : 0.42;
+        this.leftEarPivot.rotation.set(earSweep, 0, earLift);
+        this.rightEarPivot.rotation.set(earSweep, 0, -earLift);
+        const wag = Math.sin(this.runPhase) * 0.3;
+        this.tailPivot.rotation.set(-0.2, wag, 0);
+        this.tailTipPivot.rotation.set(0, wag * 0.5, 0);
+      }
     } else {
       const gallop = Math.sin(this.runPhase);
       const gallopOpp = Math.sin(this.runPhase + 0.55);
@@ -1015,6 +1041,7 @@ export class Totoro {
       barkActive ||
       bubbleHitsLeft > 0 ||
       slowmoActive ||
+      glideActive ||
       multiplierActive ||
       magnetActive ||
       goldenTrailActive
@@ -1032,9 +1059,11 @@ export class Totoro {
                 ? 0xfbbf24
                 : slowmoActive
                   ? 0x818cf8
-                  : multiplierActive || goldenTrailActive
-                    ? 0xffd43b
-                    : 0xff7b54
+                  : glideActive
+                    ? 0x38bdf8
+                    : multiplierActive || goldenTrailActive
+                      ? 0xffd43b
+                      : 0xff7b54
       );
       const fastAura = zoomiesActive || barkActive || bubbleHitsLeft === 1;
       const pulse = 1 + Math.sin(this.runPhase * (fastAura ? 1.4 : 0.8)) * (fastAura ? 0.18 : 0.12);
