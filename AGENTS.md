@@ -48,6 +48,9 @@ Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult 
 - **WebGL GPU Stability & Recovery**: Shared geometry/material/texture pooling + `disposeObject3DResources()` cleanup, adaptive mobile DPR (`<=1.75`) / shadow map (`1024×1024`) cap, and `webglcontextlost`/`webglcontextrestored`/`visibilitychange` auto-pause.
 - **Randomized Openings & Treat Scheduling**: Randomized `0–150m` opening lanes/bones/obstacles past safe post-intro runway and per-branch anti-clump/anti-drought `TreatScheduleState` (`chicken`/`salmon` spacing windows).
 - **2-Phase Hybrid Progressive Speed Curve**: Chill (`12→23→27`), Classic (`15→27.5→35`), and Turbo (`19→34→40`), `46 u/s` Zoomies cap, scaled turn windows, and `!segment.isQuickTurn` oncoming hazard hard guard.
+- **Superpower #5 Slow-Mo Sniff (`slowmo`)**: `7.5s`, `0.52×` `worldDt` `timeScale`, `+2×` score mult.
+- **Superpower #6 Floppy-Ear Glide (`glide`)**: `9.0s` high-altitude Sky Cruise at `y=3.65` clearing all 14 road obstacles, restored single-height overheads, Air<->Ground toggle & 1-swipe dive-to-slide, smooth camera elevation, `0.85s` expiry grace.
+- **Superpower #7 Dachshund Burrow (`burrow`)**: `7.5s` Looney Tunes dirt-mound tunnel under all 15 `ObstacleKind`s incl. anvils, `+45×`/`+1` buried bone, `0.85s` Pop-Up Eruption grace.
 
 ---
 
