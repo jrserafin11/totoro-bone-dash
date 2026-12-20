@@ -1171,7 +1171,7 @@ export class HUD {
 
       this.powerActivateBtn.title = isGlideActive
         ? snapshot.glideHovering
-          ? 'Tap or press F / Swipe Down to drop & slide'
+          ? 'Tap or press F / Swipe Down to swoop down for treats'
           : 'Tap or press F / Swipe Up to fly back up'
         : `${activeDef.name} (${activeDef.chargeBones} bones) — ${activeDef.desc}`;
       if (this.renderedDockPowerId !== displayDockPower) {

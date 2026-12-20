@@ -154,14 +154,12 @@ export const SLOWMO_RAMP_OUT_SEC = 0.25;
 export const SLOWMO_SCORE_MULT_BONUS = 2;
 export const GLIDE_UNLOCK_COST = 100;
 export const GLIDE_DURATION = 9.0;
-export const GLIDE_HOVER_Y = 2.68;
+export const GLIDE_HOVER_Y = 3.65;
 export const GLIDE_HOVER_BOB_AMP = 0.08;
 export const GLIDE_HOVER_BOB_SPEED = 6.5;
-export const GLIDE_ASCEND_SPEED = 18.0;
-export const GLIDE_DESCEND_SPEED = 28.0;
+export const GLIDE_ASCEND_SPEED = 22.0;
+export const GLIDE_DESCEND_SPEED = 32.0;
 export const GLIDE_EXPIRY_GRACE_SEC = 0.85;
-export const GLIDE_UNDER_PULL_RANGE_S = 2.6;
-export const GLIDE_UNDER_PULL_RANGE_X = 1.65;
 export const GLIDE_SKY_HOP_SCORE_BONUS = 60;
 export const SALMON_MULT_DURATION = 7.0;
 
@@ -226,7 +224,7 @@ export const POWER_UPS: PowerUpDef[] = [
     name: 'Floppy-Ear Glide',
     shortName: 'Glide',
     icon: '🪽',
-    desc: '9.0s toggleable Hover Flight — soar over ground hazards, dive under overheads & +60× Sky Hops!',
+    desc: '9.0s high-altitude Sky Cruise — soar over ALL road hazards, dive anytime for treats & +60× Sky Hops!',
     chargeBones: DEFAULT_POWER_CHARGE_BONES,
     duration: GLIDE_DURATION,
     unlockCost: GLIDE_UNLOCK_COST,
@@ -925,23 +923,6 @@ export function stepGlideVerticalPhysics(input: {
     return { posY: 0, velY: 0, hoverPhase: 0, landed: true, isHoverCruise: false };
   }
   return { posY: nextPosY, velY: nextVelY, hoverPhase: 0, landed: false, isHoverCruise: false };
-}
-
-export function isWithinGlideUnderScoop(
-  totoroS: number,
-  totoroX: number,
-  totoroY: number,
-  colS: number,
-  colX: number,
-  colY: number,
-  glideActive: boolean
-): boolean {
-  if (!glideActive || totoroY <= 0.35) return false;
-  return (
-    Math.abs(colS - totoroS) <= GLIDE_UNDER_PULL_RANGE_S &&
-    Math.abs(colX - totoroX) <= GLIDE_UNDER_PULL_RANGE_X &&
-    colY <= totoroY + 0.8
-  );
 }
 
 export function shouldAwardGlideSkyHop(input: {

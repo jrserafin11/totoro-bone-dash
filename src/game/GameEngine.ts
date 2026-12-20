@@ -46,7 +46,6 @@ import {
   GLIDE_DURATION,
   GLIDE_EXPIRY_GRACE_SEC,
   GLIDE_SKY_HOP_SCORE_BONUS,
-  isWithinGlideUnderScoop,
   JUMP_BUFFER_WINDOW,
   JUMP_VELOCITY,
   LANE_SWITCH_SPEED,
@@ -313,6 +312,7 @@ export class GameEngine {
   private glideHoverPhase = 0;
   private glideFlapVisualTimer = 0;
   private glideTrailAccum = 0;
+  private skyCamElevation = 0;
   private boneStreak = 0;
   private footstepAccum = 0;
   private zoneBannerTimer = 0;
@@ -1222,6 +1222,7 @@ export class GameEngine {
     this.glideHoverPhase = 0;
     this.glideFlapVisualTimer = 0;
     this.glideTrailAccum = 0;
+    this.skyCamElevation = 0;
     this.boneStreak = 0;
     this.footstepAccum = 0;
     this.zoneBannerTimer = 0;
@@ -2291,7 +2292,7 @@ export class GameEngine {
       if (!swept.overlapsS) continue;
       if (Math.abs(latAtHit - obs.centerX) > obs.halfWidth + 0.36) continue;
       if (tMaxYAtHit <= obs.minY || tMinYAtHit >= obs.maxY) continue;
-      if (this.glideLandingGraceTimer > 0 && obs.minY <= 0.05) continue;
+      if (this.glideLandingGraceTimer > 0 && (obs.kind !== 'anvil' || obs.minY <= 0.05)) continue;
 
       if (this.zoomiesTimer > 0) {
         obs.hit = true;
@@ -2463,7 +2464,6 @@ export class GameEngine {
     for (const col of this.activeSegment.collectibles) {
       if (col.collected) continue;
 
-      let isUnderScooped = false;
       if (pullDistSq > 0) {
         const ds = col.s - this.totoroS;
         const dx = col.x - this.lateralX;
@@ -2476,32 +2476,12 @@ export class GameEngine {
           col.y = lerp(col.y, this.posY + 0.55, pullRate);
           col.mesh.position.set(col.x, col.y, -col.s);
         }
-      } else if (
-        isWithinGlideUnderScoop(
-          this.totoroS,
-          this.lateralX,
-          this.posY,
-          col.s,
-          col.x,
-          col.y,
-          this.glideTimer > 0
-        )
-      ) {
-        isUnderScooped = true;
-        const pullRate = Math.min(1, dt * 24);
-        col.s = lerp(col.s, this.totoroS, pullRate);
-        col.x = lerp(col.x, this.lateralX, pullRate);
-        col.y = lerp(col.y, this.posY + 0.55, pullRate);
-        col.mesh.position.set(col.x, col.y, -col.s);
       }
 
       if (
-        (Math.abs(this.totoroS - col.s) < 1.15 &&
-          Math.abs(this.lateralX - col.x) < 1.15 &&
-          Math.abs(this.posY + 0.55 - col.y) < 1.35) ||
-        (isUnderScooped &&
-          Math.abs(this.totoroS - col.s) < 1.35 &&
-          Math.abs(this.lateralX - col.x) < 1.35)
+        Math.abs(this.totoroS - col.s) < 1.15 &&
+        Math.abs(this.lateralX - col.x) < 1.15 &&
+        Math.abs(this.posY + 0.55 - col.y) < 1.35
       ) {
         col.collected = true;
         col.mesh.visible = false;
@@ -2590,6 +2570,7 @@ export class GameEngine {
     this.glideHoverPhase = 0;
     this.glideFlapVisualTimer = 0;
     this.glideTrailAccum = 0;
+    this.skyCamElevation = 0;
     this.cameraShake = 0.65;
     this.zoneBannerTimer = 0;
     this.missionToastTimer = 0;
@@ -2750,7 +2731,19 @@ export class GameEngine {
 
   private applyChaseCamera(dt: number, snap: boolean): void {
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-    const chaseDist = this.getChaseDist();
+    const targetSkyElev =
+      this.posY > 1.8 && (this.glideTimer > 0 || this.glideLandingGraceTimer > 0) ? 1 : 0;
+    if (snap) {
+      this.skyCamElevation = targetSkyElev;
+    } else {
+      this.skyCamElevation = lerp(
+        this.skyCamElevation,
+        targetSkyElev,
+        1 - Math.exp(-6.5 * dt)
+      );
+    }
+
+    const chaseDist = this.getChaseDist() + this.skyCamElevation * 1.4;
     const chaseHeight = 3.85 * (aspect < 1 ? 1.12 : 1);
 
     if (snap) {
@@ -2767,7 +2760,15 @@ export class GameEngine {
       .clone()
       .addScaledVector(fwd, -chaseDist)
       .addScaledVector(right, -this.lateralX * 0.35)
-      .add(new THREE.Vector3(0, chaseHeight + this.posY * 0.38, 0));
+      .add(
+        new THREE.Vector3(
+          0,
+          chaseHeight +
+            this.posY * (0.38 + this.skyCamElevation * 0.2) +
+            this.skyCamElevation * 0.95,
+          0
+        )
+      );
 
     if (this.cameraShake > 0) {
       desiredCamPos.x += (Math.random() - 0.5) * this.cameraShake;
@@ -2778,7 +2779,15 @@ export class GameEngine {
       .clone()
       .addScaledVector(fwd, 10.5)
       .addScaledVector(right, -this.lateralX * 0.18)
-      .add(new THREE.Vector3(0, 1.15 + this.posY * 0.22, 0));
+      .add(
+        new THREE.Vector3(
+          0,
+          1.15 +
+            this.posY * (0.22 + this.skyCamElevation * 0.1) +
+            this.skyCamElevation * 0.25,
+          0
+        )
+      );
 
     if (snap) {
       this.camPos.copy(desiredCamPos);
