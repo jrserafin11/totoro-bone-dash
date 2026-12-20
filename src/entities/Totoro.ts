@@ -49,6 +49,10 @@ export class Totoro {
   private readonly groundShadow: THREE.Mesh;
   private readonly noseMesh: THREE.Mesh;
   private readonly noseGlint: THREE.Mesh;
+  private readonly burrowMoundGroup: THREE.Group;
+  private readonly burrowLumps: THREE.Mesh[] = [];
+  private readonly burrowClods: THREE.Mesh[] = [];
+  private readonly burrowTailPivot: THREE.Group;
 
   // 3D Cosmetic Accessories
   private readonly accessoryGroups = new Map<AccessoryId, THREE.Group>();
@@ -59,6 +63,7 @@ export class Totoro {
   private earLag = 0;
   private sniffPhase = 0;
   private glideFlapPhase = 0;
+  private burrowPhase = 0;
   private squashScale = new THREE.Vector3(1, 1, 1);
 
   constructor() {
@@ -527,6 +532,58 @@ export class Totoro {
 
     this.bubbleShieldGroup.add(bubbleRim, bubbleShell, pinkSheen, glossBig, glossSmall);
     this.root.add(this.bubbleShieldGroup);
+
+    // Pre-allocated cartoon Looney Tunes underground tunnel mound (zero per-cast GPU allocations)
+    this.burrowMoundGroup = new THREE.Group();
+    this.burrowMoundGroup.visible = false;
+
+    const soilDarkMat = getToonMaterial(0x5c3317);
+    const soilMidMat = getToonMaterial(0x8b5a2b);
+    const soilWarmMat = getToonMaterial(0xc68b59);
+
+    const lumpSpecs: Array<[number, number, number, number, number, number, THREE.Material]> = [
+      [0, 0.14, -0.34, 0.44, 0.34, 0.56, soilDarkMat],
+      [-0.36, 0.10, -0.02, 0.34, 0.25, 0.42, soilMidMat],
+      [0.36, 0.10, 0.02, 0.35, 0.26, 0.40, soilMidMat],
+      [0, 0.16, 0.24, 0.50, 0.36, 0.58, soilMidMat],
+      [-0.24, 0.09, 0.58, 0.32, 0.24, 0.36, soilWarmMat],
+      [0.24, 0.09, 0.62, 0.30, 0.22, 0.36, soilWarmMat],
+    ];
+    const lumpGeo = new THREE.SphereGeometry(1, 10, 8);
+    for (const [lx, ly, lz, sx, sy, sz, mat] of lumpSpecs) {
+      const lump = new THREE.Mesh(lumpGeo, mat);
+      lump.position.set(lx, ly, lz);
+      lump.scale.set(sx, sy, sz);
+      lump.castShadow = true;
+      addCartoonOutline(lump, 1.09);
+      this.burrowMoundGroup.add(lump);
+      this.burrowLumps.push(lump);
+    }
+
+    const clodGeo = new THREE.DodecahedronGeometry(0.11, 0);
+    for (let i = 0; i < 6; i++) {
+      const clod = new THREE.Mesh(clodGeo, i % 2 === 0 ? soilDarkMat : soilWarmMat);
+      clod.scale.set(1.15, 0.85, 0.95);
+      addCartoonOutline(clod, 1.12);
+      this.burrowMoundGroup.add(clod);
+      this.burrowClods.push(clod);
+    }
+
+    // Cute black-and-tan dachshund tail peeking & wagging out of the moving dirt mound
+    this.burrowTailPivot = new THREE.Group();
+    this.burrowTailPivot.position.set(0, 0.38, 0.34);
+    const peekBase = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.24, 6, 8), blackMat);
+    peekBase.position.set(0, 0.14, 0.04);
+    peekBase.rotation.x = -0.24;
+    addCartoonOutline(peekBase, 1.1);
+    const peekTip = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.16, 8), tanMat);
+    peekTip.position.set(0, 0.31, 0.08);
+    peekTip.rotation.x = -0.28;
+    addCartoonOutline(peekTip, 1.1);
+    this.burrowTailPivot.add(peekBase, peekTip);
+    this.burrowMoundGroup.add(this.burrowTailPivot);
+
+    this.root.add(this.burrowMoundGroup);
   }
 
   private buildAccessories(): void {
@@ -742,6 +799,18 @@ export class Totoro {
     };
   }
 
+  public getBurrowVisualState(): {
+    moundVisible: boolean;
+    bodyVisible: boolean;
+    tailRotationZ: number;
+  } {
+    return {
+      moundVisible: this.burrowMoundGroup.visible,
+      bodyVisible: this.squashPivot.visible,
+      tailRotationZ: this.burrowTailPivot.rotation.z,
+    };
+  }
+
   private resetNosePose(): void {
     this.noseMesh.position.set(0, -0.005, -0.47);
     this.noseMesh.scale.set(1.18, 0.86, 0.92);
@@ -751,6 +820,8 @@ export class Totoro {
   public setPoseReady(t: number): void {
     this.applyFacialExpression('happy', t);
     this.resetNosePose();
+    this.squashPivot.visible = true;
+    this.burrowMoundGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -787,6 +858,8 @@ export class Totoro {
   public setPoseIntroDash(t: number): void {
     this.applyFacialExpression('excited', t);
     this.resetNosePose();
+    this.squashPivot.visible = true;
+    this.burrowMoundGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -819,6 +892,8 @@ export class Totoro {
   public setPoseDoubleTake(t: number): void {
     this.applyFacialExpression('panicked', t);
     this.resetNosePose();
+    this.squashPivot.visible = true;
+    this.burrowMoundGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
     this.bubbleShieldGroup.visible = false;
@@ -868,9 +943,52 @@ export class Totoro {
     bubbleHitsLeft = 0,
     slowmoActive = false,
     glideActive = false,
-    glideFlapBoost = 0
+    glideFlapBoost = 0,
+    burrowActive = false
   ): void {
     this.exclamationGroup.visible = false;
+
+    if (burrowActive) {
+      this.squashPivot.visible = false;
+      this.burrowMoundGroup.visible = true;
+      this.burrowPhase += dt * (14 + speed * 0.45);
+      this.starHaloGroup.visible = false;
+
+      // Rumbling cartoon dirt ridge pulsing as Totoro tunnels forward
+      this.burrowMoundGroup.rotation.z = -laneVelocity * 0.018 + Math.sin(this.burrowPhase * 1.1) * 0.03;
+      for (let i = 0; i < this.burrowLumps.length; i++) {
+        const lump = this.burrowLumps[i];
+        const pulse = 1 + Math.sin(this.burrowPhase * 1.35 + i * 1.1) * 0.14;
+        lump.position.y = (i % 3 === 0 ? 0.14 : 0.10) + Math.abs(Math.sin(this.burrowPhase + i)) * 0.055;
+        lump.scale.y = (i === 3 ? 0.36 : i === 0 ? 0.34 : 0.24) * pulse;
+      }
+
+      // Orbiting flying dirt clods above the moving mound
+      for (let i = 0; i < this.burrowClods.length; i++) {
+        const clod = this.burrowClods[i];
+        const a = this.burrowPhase * 0.8 + (i / this.burrowClods.length) * Math.PI * 2;
+        const lift = Math.abs(Math.sin(this.burrowPhase * 0.95 + i * 1.7));
+        clod.position.set(
+          Math.cos(a) * (0.42 + lift * 0.14),
+          0.18 + lift * 0.42,
+          Math.sin(a) * 0.48
+        );
+        clod.rotation.set(a * 1.6, a * 2.1, a * 0.9);
+      }
+
+      // Fast happy wagging tail peeking right out of the dirt!
+      const wag = Math.sin(this.burrowPhase * 1.6) * 0.58;
+      this.burrowTailPivot.rotation.set(Math.sin(this.burrowPhase * 0.8) * 0.14, 0, wag);
+
+      this.auraRing.visible = true;
+      const mat = this.auraRing.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(0xd97706);
+      this.auraRing.scale.setScalar(1.08 + Math.sin(this.burrowPhase * 0.9) * 0.14);
+      return;
+    }
+
+    this.squashPivot.visible = true;
+    this.burrowMoundGroup.visible = false;
 
     const phaseMult = zoomiesActive
       ? 1.38
@@ -1076,6 +1194,8 @@ export class Totoro {
   public setPosePinnedOnFloor(t: number): void {
     this.applyFacialExpression('panicked', t);
     this.resetNosePose();
+    this.squashPivot.visible = true;
+    this.burrowMoundGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = true;
     this.starHaloGroup.rotation.y = t * 9;

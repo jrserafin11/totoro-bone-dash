@@ -23,6 +23,10 @@ import {
   BIOME_LABELS,
   BUBBLE_DURATION,
   BUBBLE_MAX_HITS,
+  BURROW_DURATION,
+  BURROW_POPUP_GRACE_SEC,
+  BURROW_TUNNEL_BONUS_BONES,
+  BURROW_TUNNEL_SCORE_BONUS,
   CAMERA_FAR,
   CHICKEN_MAGNET_DURATION,
   CHICKEN_MAGNET_PULL_DIST_SQ,
@@ -58,6 +62,7 @@ import {
   SALMON_MULT_DURATION,
   SCENE_FOG_FAR,
   SCENE_FOG_NEAR,
+  shouldAwardBurrowTunnelBonus,
   shouldAwardGlideSkyHop,
   SKYDOME_RADIUS,
   SLIDE_DURATION,
@@ -313,6 +318,9 @@ export class GameEngine {
   private glideFlapVisualTimer = 0;
   private glideTrailAccum = 0;
   private skyCamElevation = 0;
+  private burrowTimer = 0;
+  private burrowPopupGraceTimer = 0;
+  private burrowTrailAccum = 0;
   private boneStreak = 0;
   private footstepAccum = 0;
   private zoneBannerTimer = 0;
@@ -740,7 +748,8 @@ export class GameEngine {
       this.barkTimer > 0 ||
       this.isBubbleActive() ||
       this.slowmoTimer > 0 ||
-      this.glideTimer > 0
+      this.glideTimer > 0 ||
+      this.burrowTimer > 0
     );
   }
 
@@ -965,6 +974,28 @@ export class GameEngine {
       this.hud.spawnPopup(
         '🪽 HOVER FLIGHT!',
         '#38bdf8',
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
+        1.22
+      );
+    } else if (selectedId === 'burrow') {
+      this.burrowTimer = def.duration;
+      this.burrowPopupGraceTimer = 0;
+      this.burrowTrailAccum = 0;
+      this.posY = 0;
+      this.velY = 0;
+      this.slideTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.excitedTimer = Math.max(this.excitedTimer, def.duration);
+      this.dangerLevel = 0;
+      this.dangerTimer = 0;
+      this.tripShockTimer = 0;
+      this.dogGap = Math.max(this.dogGap, this.getChaseDist() + 8.5);
+      this.cameraShake = Math.max(this.cameraShake, 0.24);
+      this.totoro.triggerSquash(1.24, 0.56, 1.2);
+      this.particles.spawnDirtBurst(this.totoroWorldPos, 14, 1.1);
+      this.hud.spawnPopup(
+        '🐾 BURROW!',
+        '#d97706',
         this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
         1.22
       );
@@ -1223,6 +1254,9 @@ export class GameEngine {
     this.glideFlapVisualTimer = 0;
     this.glideTrailAccum = 0;
     this.skyCamElevation = 0;
+    this.burrowTimer = 0;
+    this.burrowPopupGraceTimer = 0;
+    this.burrowTrailAccum = 0;
     this.boneStreak = 0;
     this.footstepAccum = 0;
     this.zoneBannerTimer = 0;
@@ -1358,6 +1392,7 @@ export class GameEngine {
 
   private requestJump(): void {
     if (this.state !== 'PLAYING') return;
+    if (this.burrowTimer > 0) return;
     if (this.glideTimer > 0) {
       if (!this.glideHovering) {
         this.setGlideHover(true, false);
@@ -1371,6 +1406,7 @@ export class GameEngine {
 
   private requestSlide(): void {
     if (this.state !== 'PLAYING') return;
+    if (this.burrowTimer > 0) return;
     if (this.glideTimer > 0 && (this.glideHovering || this.posY > 0.08)) {
       this.setGlideHover(false, true);
       return;
@@ -1668,6 +1704,35 @@ export class GameEngine {
     if (this.glideFlapVisualTimer > 0) {
       this.glideFlapVisualTimer = Math.max(0, this.glideFlapVisualTimer - realDt);
     }
+    if (this.burrowPopupGraceTimer > 0) {
+      this.burrowPopupGraceTimer = Math.max(0, this.burrowPopupGraceTimer - realDt);
+    }
+    if (this.burrowTimer > 0) {
+      this.burrowTimer = Math.max(0, this.burrowTimer - realDt);
+      if (this.burrowTimer > 0) {
+        this.dangerLevel = 0;
+        this.dangerTimer = 0;
+        this.posY = 0;
+        this.velY = 0;
+        this.slideTimer = 0;
+        this.jumpBufferTimer = 0;
+      } else {
+        this.burrowTrailAccum = 0;
+        this.burrowPopupGraceTimer = BURROW_POPUP_GRACE_SEC;
+        this.velY = 12.0;
+        this.posY = 0.05;
+        this.totoro.triggerSquash(0.84, 1.32, 0.9);
+        this.cameraShake = Math.max(this.cameraShake, 0.22);
+        this.sound.playBurrowPopUp();
+        this.particles.spawnDirtBurst(this.totoroWorldPos, 16, 1.35);
+        this.hud.spawnPopup(
+          '🐾 POP-UP!',
+          '#f59e0b',
+          this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.0, 0)),
+          1.22
+        );
+      }
+    }
     this.timeScale = computeSlowmoTimeScale(this.slowmoTimer, SLOWMO_DURATION);
     const worldDt = realDt * this.timeScale;
     this.worldElapsed += worldDt;
@@ -1897,7 +1962,8 @@ export class GameEngine {
               this.barkTimer > 0 ||
               this.isBubbleActive() ||
               this.slowmoTimer > 0 ||
-              this.glideTimer > 0
+              this.glideTimer > 0 ||
+              this.burrowTimer > 0
             ? 'excited'
             : 'happy';
 
@@ -1918,7 +1984,8 @@ export class GameEngine {
       this.slowmoTimer > 0,
       (this.glideTimer > 0 && this.glideHovering) ||
         (this.glideLandingGraceTimer > 0 && isJumping),
-      clamp(this.glideFlapVisualTimer / 0.36, 0, 1)
+      clamp(this.glideFlapVisualTimer / 0.36, 0, 1),
+      this.burrowTimer > 0
     );
     this.totoro.setBubbleShieldVisual(
       this.isBubbleActive() ? this.bubbleHitsLeft : 0,
@@ -1952,6 +2019,14 @@ export class GameEngine {
       }
     }
 
+    if (this.burrowTimer > 0) {
+      this.burrowTrailAccum += realDt;
+      if (this.burrowTrailAccum >= 0.085) {
+        this.burrowTrailAccum = 0;
+        this.particles.spawnDirtBurst(this.totoroWorldPos, 3, 0.65);
+      }
+    }
+
     if (this.stampProfile.grandSweepUnlocked) {
       this.goldenTrailAccum += realDt;
       if (this.goldenTrailAccum >= 0.055) {
@@ -1960,7 +2035,7 @@ export class GameEngine {
       }
     }
 
-    if (!isJumping && !isSliding) {
+    if (!isJumping && !isSliding && this.burrowTimer <= 0) {
       this.footstepAccum += ds;
       if (this.footstepAccum >= 3.2) {
         this.footstepAccum = 0;
@@ -2160,6 +2235,10 @@ export class GameEngine {
     prevLateralX: number,
     prevPosY: number
   ): boolean {
+    const mult = this.getScoreMultiplier();
+    const bankMult = this.getTreatBankMultiplier();
+    let burrowBankDirty = false;
+
     for (const obs of this.activeSegment.obstacles) {
       if (obs.hit) continue;
 
@@ -2175,6 +2254,45 @@ export class GameEngine {
       const yAtHit = lerp(prevPosY, this.posY, swept.tClosest);
       const tMinYAtHit = yAtHit;
       const tMaxYAtHit = yAtHit + (this.slideTimer > 0 && yAtHit <= 0.05 ? 0.48 : 1.00);
+
+      if (this.burrowTimer > 0) {
+        if (
+          shouldAwardBurrowTunnelBonus({
+            burrowActive: true,
+            obsCleared: Boolean(obs.cleared),
+            obsHit: Boolean(obs.hit),
+            overlapsS: swept.overlapsS,
+            latAtHit,
+            obsCenterX: obs.centerX,
+            obsHalfWidth: obs.halfWidth,
+          })
+        ) {
+          obs.cleared = true;
+          if (obs.kind === 'anvil' && obs.activated) {
+            this.recordMissionProgress('dodge_anvils', 1);
+          }
+          const runBones = BURROW_TUNNEL_BONUS_BONES;
+          const bankBones = runBones * bankMult;
+          this.bones += runBones;
+          this.bank.bones += bankBones;
+          burrowBankDirty = true;
+          this.recordMissionProgress('grab_bones', runBones);
+          this.score += BURROW_TUNNEL_SCORE_BONUS * mult;
+          if (this.score > this.bestScore) {
+            this.bestScore = Math.floor(this.score);
+            this.isNewBest = true;
+          }
+          const obsWorld = this.segmentPointToWorld(this.activeSegment, obs.s, obs.centerX, 0.25);
+          this.particles.spawnDirtBurst(obsWorld, 7, 0.85);
+          this.hud.spawnPopup(
+            `DUG IT! +${runBones} 🦴`,
+            '#f59e0b',
+            this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.85, 0)),
+            1.1
+          );
+        }
+        continue;
+      }
 
       if (!obs.cleared) {
         if (
@@ -2292,6 +2410,7 @@ export class GameEngine {
       if (!swept.overlapsS) continue;
       if (Math.abs(latAtHit - obs.centerX) > obs.halfWidth + 0.36) continue;
       if (tMaxYAtHit <= obs.minY || tMinYAtHit >= obs.maxY) continue;
+      if (this.burrowPopupGraceTimer > 0) continue;
       if (this.glideLandingGraceTimer > 0 && (obs.kind !== 'anvil' || obs.minY <= 0.05)) continue;
 
       if (this.zoomiesTimer > 0) {
@@ -2410,6 +2529,9 @@ export class GameEngine {
         this.triggerStumble(obs.s, obs.centerX, stumbleType);
         if (this.state === 'CAPTURED') return true;
       }
+    }
+    if (burrowBankDirty) {
+      this.saveBank();
     }
     return false;
   }
@@ -2571,6 +2693,9 @@ export class GameEngine {
     this.glideFlapVisualTimer = 0;
     this.glideTrailAccum = 0;
     this.skyCamElevation = 0;
+    this.burrowTimer = 0;
+    this.burrowPopupGraceTimer = 0;
+    this.burrowTrailAccum = 0;
     this.cameraShake = 0.65;
     this.zoneBannerTimer = 0;
     this.missionToastTimer = 0;
@@ -2950,6 +3075,8 @@ export class GameEngine {
       glideTimer: this.glideTimer,
       glideMax: GLIDE_DURATION,
       glideHovering: this.glideTimer > 0 && this.glideHovering,
+      burrowTimer: this.burrowTimer,
+      burrowMax: BURROW_DURATION,
       score: this.score,
       bestScore: this.bestScore,
       distance: this.distance,

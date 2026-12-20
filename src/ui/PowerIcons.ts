@@ -5,6 +5,7 @@ import barkIconUrl from '../assets/icons/power-bark.webp';
 import bubbleIconUrl from '../assets/icons/power-bubble.webp';
 import slowmoIconUrl from '../assets/icons/power-slowmo.webp';
 import glideIconUrl from '../assets/icons/power-glide.webp';
+import burrowIconUrl from '../assets/icons/power-burrow.webp';
 
 export const POWER_ICON_URLS: Record<PowerUpId, string> = {
   magnet: magnetIconUrl,
@@ -13,6 +14,7 @@ export const POWER_ICON_URLS: Record<PowerUpId, string> = {
   bubble: bubbleIconUrl,
   slowmo: slowmoIconUrl,
   glide: glideIconUrl,
+  burrow: burrowIconUrl,
 };
 
 export function getPowerIconUrl(id: PowerUpId): string {

@@ -346,6 +346,10 @@ body {
   background: #bae6fd;
 }
 
+.rail-btn.is-burrow .rail-power {
+  background: #fde68a;
+}
+
 #rail-power-icon {
   width: 100%;
   height: 100%;
@@ -729,6 +733,10 @@ body {
 
 .loadout-slot-chip.is-glide {
   background: #bae6fd;
+}
+
+.loadout-slot-chip.is-burrow {
+  background: #fde68a;
 }
 
 .loadout-slot-chip.is-editing {
@@ -1434,6 +1442,10 @@ body {
   background: linear-gradient(90deg, #0ea5e9, #7dd3fc);
 }
 
+.burrow-pill .perk-fill {
+  background: linear-gradient(90deg, #b45309, #fbbf24);
+}
+
 /* Bone-Charged Power-Up Dock (Bottom-Center HUD) */
 .power-dock {
   position: absolute;
@@ -1482,6 +1494,10 @@ body {
 
 .power-swap-btn.is-glide {
   background: #bae6fd;
+}
+
+.power-swap-btn.is-burrow {
+  background: #fde68a;
 }
 
 .power-swap-btn:hover {
@@ -1580,6 +1596,10 @@ body {
 
 .power-activate-btn.is-glide .power-activate-fill {
   background: linear-gradient(90deg, #0ea5e9, #7dd3fc);
+}
+
+.power-activate-btn.is-burrow .power-activate-fill {
+  background: linear-gradient(90deg, #b45309, #fbbf24);
 }
 
 .power-activate-btn.is-glide-toggle {

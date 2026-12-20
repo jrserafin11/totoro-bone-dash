@@ -161,6 +161,11 @@ export const GLIDE_ASCEND_SPEED = 22.0;
 export const GLIDE_DESCEND_SPEED = 32.0;
 export const GLIDE_EXPIRY_GRACE_SEC = 0.85;
 export const GLIDE_SKY_HOP_SCORE_BONUS = 60;
+export const BURROW_UNLOCK_COST = 120;
+export const BURROW_DURATION = 7.5;
+export const BURROW_TUNNEL_SCORE_BONUS = 45;
+export const BURROW_TUNNEL_BONUS_BONES = 1;
+export const BURROW_POPUP_GRACE_SEC = 0.85;
 export const SALMON_MULT_DURATION = 7.0;
 
 export const POWER_UPS: PowerUpDef[] = [
@@ -229,6 +234,17 @@ export const POWER_UPS: PowerUpDef[] = [
     duration: GLIDE_DURATION,
     unlockCost: GLIDE_UNLOCK_COST,
     accentColor: '#38bdf8',
+  },
+  {
+    id: 'burrow',
+    name: 'Dachshund Burrow',
+    shortName: 'Burrow',
+    icon: '🐾',
+    desc: '7.5s underground tunnel under ALL hazards & anvils, collecting lane treats & digging up buried 🦴!',
+    chargeBones: DEFAULT_POWER_CHARGE_BONES,
+    duration: BURROW_DURATION,
+    unlockCost: BURROW_UNLOCK_COST,
+    accentColor: '#d97706',
   },
 ];
 
@@ -953,6 +969,20 @@ export function shouldAwardGlideSkyHop(input: {
   if (d1 < -0.35 || d0 > 1.6) return false;
   if (Math.abs(input.latAtHit - input.obsCenterX) > input.obsHalfWidth + 0.65) return false;
   return Math.max(input.yAtHit, input.currPosY) >= input.obsMaxY;
+}
+
+export function shouldAwardBurrowTunnelBonus(input: {
+  burrowActive: boolean;
+  obsCleared: boolean;
+  obsHit: boolean;
+  overlapsS: boolean;
+  latAtHit: number;
+  obsCenterX: number;
+  obsHalfWidth: number;
+}): boolean {
+  if (!input.burrowActive || input.obsCleared || input.obsHit) return false;
+  if (!input.overlapsS) return false;
+  return Math.abs(input.latAtHit - input.obsCenterX) <= input.obsHalfWidth + 0.55;
 }
 
 export interface BubbleHitResolution {

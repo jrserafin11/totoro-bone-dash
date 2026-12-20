@@ -214,6 +214,27 @@ export class ParticleSystem {
     }
   }
 
+  public spawnDirtBurst(pos: THREE.Vector3, count = 10, power = 1): void {
+    const palette = [0x6b3e1b, 0x8b5a2b, 0xc68b59, 0xd97706] as const;
+    for (let i = 0; i < count; i++) {
+      const a = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.45;
+      const spd = (2.4 + Math.random() * 2.8) * power;
+      this.spawnOne(
+        pos.x + Math.cos(a) * 0.36,
+        pos.y + 0.14 + Math.random() * 0.18,
+        pos.z + Math.sin(a) * 0.36,
+        Math.cos(a) * spd,
+        (2.8 + Math.random() * 3.8) * power,
+        Math.sin(a) * spd,
+        palette[i % palette.length],
+        0.48 + Math.random() * 0.24,
+        1.05 + Math.random() * 0.35,
+        0.06,
+        -16.5
+      );
+    }
+  }
+
   public spawnWaterSpray(pos: THREE.Vector3): void {
     for (let i = 0; i < 18; i++) {
       this.spawnOne(

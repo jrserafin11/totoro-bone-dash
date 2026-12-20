@@ -243,6 +243,8 @@ export class SoundManager {
       this.playSlowmoCast();
     } else if (power === 'glide') {
       this.playGlideCast();
+    } else if (power === 'burrow') {
+      this.playBurrowCast();
     } else {
       // Rising Looney turbo zoomies swoosh + bright power chord
       this.playTone(280, 1480, 0.36, 'sawtooth', 0.12);
@@ -350,6 +352,23 @@ export class SoundManager {
     // Quick cartoon downward dive swoop
     this.playTone(620, 190, 0.13, 'triangle', 0.14);
     this.playNoise(0.10, 1300, 0.10);
+  }
+
+  public playBurrowCast(): void {
+    if (this.muted || !this.getReadyContext()) return;
+    // Cartoon digging dive-in thump + earthy dirt scratch burst
+    this.playTone(340, 92, 0.22, 'triangle', 0.18);
+    this.playNoise(0.16, 620, 0.17);
+    setTimeout(() => this.playNoise(0.11, 880, 0.14), 65);
+    setTimeout(() => this.playTone(180, 120, 0.1, 'square', 0.08), 110);
+  }
+
+  public playBurrowPopUp(): void {
+    if (this.muted || !this.getReadyContext()) return;
+    // Joyful cartoon springy pop-up eruption + soil puff
+    this.playNoise(0.14, 760, 0.16);
+    this.playTone(170, 740, 0.19, 'triangle', 0.18);
+    setTimeout(() => this.playTone(587, 988, 0.14, 'sine', 0.12), 70);
   }
 
   public playSmashObstacle(): void {
