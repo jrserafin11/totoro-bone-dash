@@ -1478,5 +1478,135 @@ export function createTrampolinePadTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+const rooftopRunnerTexCache = new Map<'park' | 'canyon', THREE.CanvasTexture>();
+export function createRooftopRunnerTexture(biome: 'park' | 'canyon'): THREE.CanvasTexture {
+  const existing = rooftopRunnerTexCache.get(biome);
+  if (existing) return existing;
 
+  const [canvas, ctx] = makeCanvas(512, 512);
+  if (biome === 'park') {
+    // Crisp warm cream camper/trailer roof with dark ink edges & bright coral/gold runner stripe
+    ctx.fillStyle = '#fff5dc';
+    ctx.fillRect(0, 0, 512, 512);
 
+    // Subtle roof panel seams
+    for (let y = 0; y < 512; y += 128) {
+      ctx.fillStyle = y % 256 === 0 ? '#fff9eb' : '#f8ead0';
+      ctx.fillRect(0, y, 512, 128);
+      ctx.fillStyle = 'rgba(24, 24, 34, 0.22)';
+      ctx.fillRect(0, y + 124, 512, 4);
+    }
+
+    // Thick cartoon outer border trim
+    ctx.fillStyle = '#2ec4b6';
+    ctx.fillRect(0, 0, 44, 512);
+    ctx.fillRect(468, 0, 44, 512);
+    ctx.fillStyle = '#181822';
+    ctx.fillRect(44, 0, 8, 512);
+    ctx.fillRect(460, 0, 8, 512);
+
+    // Bold bright coral/gold center runner guide stripe
+    ctx.fillStyle = '#181822';
+    ctx.fillRect(202, 0, 108, 512);
+    ctx.fillStyle = '#ff6b5b';
+    ctx.fillRect(212, 0, 88, 512);
+    ctx.fillStyle = '#ffd43b';
+    ctx.fillRect(240, 20, 32, 88);
+    ctx.fillRect(240, 148, 32, 88);
+    ctx.fillRect(240, 276, 32, 88);
+    ctx.fillRect(240, 404, 32, 88);
+  } else {
+    // Weathered western boxcar timber planks with iron bolts & bold warm-amber catwalk stripe
+    ctx.fillStyle = '#8b532e';
+    ctx.fillRect(0, 0, 512, 512);
+
+    const plankH = 64;
+    const tones = ['#9c6038', '#7e4927', '#a6693f', '#89512d'];
+    for (let row = 0; row < 8; row++) {
+      const y = row * plankH;
+      ctx.fillStyle = tones[row % tones.length];
+      ctx.fillRect(0, y, 512, plankH);
+      ctx.fillStyle = 'rgba(255, 224, 178, 0.2)';
+      ctx.fillRect(0, y, 512, 5);
+      ctx.fillStyle = '#1f120b';
+      ctx.fillRect(0, y + plankH - 6, 512, 6);
+
+      for (const bx of [36, 476]) {
+        ctx.fillStyle = '#2c2832';
+        ctx.beginPath();
+        ctx.arc(bx, y + 32, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Iron side rail trims
+    ctx.fillStyle = '#3b3342';
+    ctx.fillRect(0, 0, 34, 512);
+    ctx.fillRect(478, 0, 34, 512);
+    ctx.fillStyle = '#18141c';
+    ctx.fillRect(34, 0, 8, 512);
+    ctx.fillRect(470, 0, 8, 512);
+
+    // Warm-amber center catwalk runner stripe
+    ctx.fillStyle = '#1f120b';
+    ctx.fillRect(198, 0, 116, 512);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(208, 0, 96, 512);
+    ctx.fillStyle = '#fde68a';
+    ctx.fillRect(242, 16, 28, 92);
+    ctx.fillRect(242, 144, 28, 92);
+    ctx.fillRect(242, 272, 28, 92);
+    ctx.fillRect(242, 400, 28, 92);
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  rooftopRunnerTexCache.set(biome, tex);
+  return tex;
+}
+
+let rampChevronTex: THREE.CanvasTexture | null = null;
+export function createRampChevronTexture(): THREE.CanvasTexture {
+  if (rampChevronTex) return rampChevronTex;
+  const [canvas, ctx] = makeCanvas(256, 256);
+
+  // Bright yellow warning base with bold black cartoon chevrons pointing up the ramp
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Thick dark ink side borders
+  ctx.fillStyle = '#18181b';
+  ctx.fillRect(0, 0, 18, 256);
+  ctx.fillRect(238, 0, 18, 256);
+
+  // Upward-pointing black chevrons
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = 26;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const baseY of [88, 172, 256]) {
+    ctx.beginPath();
+    ctx.moveTo(46, baseY);
+    ctx.lineTo(128, baseY - 56);
+    ctx.lineTo(210, baseY);
+    ctx.stroke();
+  }
+
+  // White specular highlight strip down chevron centers
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.lineWidth = 6;
+  for (const baseY of [88, 172]) {
+    ctx.beginPath();
+    ctx.moveTo(64, baseY - 12);
+    ctx.lineTo(128, baseY - 56);
+    ctx.lineTo(192, baseY - 12);
+    ctx.stroke();
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  rampChevronTex = tex;
+  return tex;
+}

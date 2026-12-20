@@ -237,6 +237,28 @@ export interface CollectibleInstance {
   phase: number;
 }
 
+export type Layer2PlatformTheme =
+  | 'park_camper'
+  | 'park_trailer'
+  | 'park_deck'
+  | 'canyon_boxcar'
+  | 'canyon_shelf';
+
+export interface LanePlatformInstance {
+  id: number;
+  lane: -1 | 0 | 1;
+  centerX: number;
+  halfWidth: number;
+  startS: number;
+  endS: number;
+  topY: number;
+  hasRamp: boolean;
+  rampLength: number;
+  theme: Layer2PlatformTheme;
+  biome: BiomeId;
+  mesh: THREE.Group;
+}
+
 export interface SkyPlatformInstance {
   id: number;
   startS: number;
@@ -272,6 +294,7 @@ export interface TrackSegment {
   group: THREE.Group;
   obstacles: ObstacleInstance[];
   collectibles: CollectibleInstance[];
+  lanePlatforms: LanePlatformInstance[];
   skyPlatforms: SkyPlatformInstance[];
   trampolines: TrampolineInstance[];
   tumbleweeds: TumbleweedProp[];

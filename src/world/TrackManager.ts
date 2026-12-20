@@ -11,6 +11,10 @@ import {
   isOncomingObstacleKind,
   LANE_OFFSETS,
   LANE_WIDTH,
+  LAYER2_BONE_OFFSET_Y,
+  LAYER2_PLATFORM_Y,
+  LAYER2_RAMP_LENGTH,
+  LAYER2_TURN_END_CLEARANCE,
   ONCOMING_CLEARANCE_PAD,
   ONCOMING_ENGAGE_DIST,
   ONCOMING_LOOKAHEAD_MIN_MEET_S,
@@ -27,11 +31,6 @@ import {
   QUICK_TURN_MIN_UTURN_LEN,
   QUICK_TURN_REACTION_SEC,
   READY_BONE_S,
-  SKY_PLATFORM_BONE_OFFSET_Y,
-  SKY_PLATFORM_END_CLEARANCE,
-  SKY_PLATFORM_MIN_SEG_LEN,
-  SKY_PLATFORM_TRAMPOLINE_LEAD,
-  SKY_PLATFORM_Y,
   STRAIGHT_CHUNK_MAX,
   STRAIGHT_CHUNK_MIN,
   STRAIGHT_LOOKAHEAD_DEPTH,
@@ -49,6 +48,8 @@ import type {
   CollectibleKind,
   DirIndex,
   JunctionKind,
+  LanePlatformInstance,
+  Layer2PlatformTheme,
   ObstacleInstance,
   OncomingObstacleKind,
   PaceMode,
@@ -97,7 +98,7 @@ import {
   createSprinklerObstacle,
   createTennisBallObstacle,
 } from '../entities/Obstacles';
-import { createAcmeTrampoline, createSkyBridge } from './SkyPlatforms';
+import { createLanePlatform } from './SkyPlatforms';
 
 export interface SegmentPlan {
   remainingStraightMeters: number;
@@ -290,10 +291,8 @@ export class TrackManager {
   private readonly scene: THREE.Scene;
   private nextSegmentId = 1;
   private nextCollectibleId = 1;
-  private nextSkyPlatformId = 1;
-  private nextTrampolineId = 1;
-  private skyBridgeCooldown = 0;
-  private skyBridgesSpawnedThisRun = 0;
+  private nextLanePlatformId = 1;
+  private layer2ConvoyCountThisRun = 0;
   private simTime = 0;
   private segments: TrackSegment[] = [];
   private retiredSegments: TrackSegment[] = [];
@@ -330,8 +329,7 @@ export class TrackManager {
   public reset(pace: PaceMode, stage: BiomeId = 'park'): TrackSegment {
     this.clearAll();
     this.simTime = 0;
-    this.skyBridgeCooldown = 0;
-    this.skyBridgesSpawnedThisRun = 0;
+    this.layer2ConvoyCountThisRun = 0;
     this.pace = pace;
     this.stage = stage;
     this.currentSpeed = PACE_PRESETS[pace].startSpeed;
@@ -969,8 +967,7 @@ export class TrackManager {
     this.segmentPlans.clear();
     this.segmentTreatSchedules.clear();
     this.simTime = 0;
-    this.skyBridgeCooldown = 0;
-    this.skyBridgesSpawnedThisRun = 0;
+    this.layer2ConvoyCountThisRun = 0;
   }
 
   private computeBiomeAt(): BiomeId {
@@ -1376,6 +1373,7 @@ export class TrackManager {
       group,
       obstacles: [],
       collectibles: [],
+      lanePlatforms: [],
       skyPlatforms: [],
       trampolines: [],
       tumbleweeds,
@@ -2937,6 +2935,215 @@ export class TrackManager {
     }
   }
 
+  private isLaneBlockedByLayer2(
+    platforms: readonly LanePlatformInstance[],
+    lane: number,
+    s: number,
+    padBefore = 4.5,
+    padAfter = 4.5
+  ): boolean {
+    for (const p of platforms) {
+      if (Math.abs(lane - p.lane) > 0.6) continue;
+      const effStart = p.startS - (p.hasRamp ? p.rampLength : 0) - padBefore;
+      const effEnd = p.endS + padAfter;
+      if (s >= effStart && s <= effEnd) return true;
+    }
+    return false;
+  }
+
+  private canPlaceLayer2Platform(
+    existing: readonly LanePlatformInstance[],
+    lane: -1 | 0 | 1,
+    startS: number,
+    endS: number,
+    hasRamp: boolean,
+    maxEndS: number
+  ): boolean {
+    const rampLen = hasRamp ? LAYER2_RAMP_LENGTH : 0;
+    const effStart = startS - rampLen;
+    if (effStart < 2.5 || endS > maxEndS || endS - startS < 10) return false;
+
+    for (const p of existing) {
+      const pEffStart = p.startS - (p.hasRamp ? p.rampLength : 0);
+      if (p.lane === lane && effStart <= p.endS + 1.5 && endS >= pEffStart - 1.5) {
+        return false;
+      }
+    }
+
+    // Strict visibility invariant: at ANY S coordinate, at most 2 lanes may be occupied
+    for (let s = effStart; s <= endS; s += 1.0) {
+      let occupied = 0;
+      for (const p of existing) {
+        const pEffStart = p.startS - (p.hasRamp ? p.rampLength : 0);
+        if (s >= pEffStart - 0.5 && s <= p.endS + 0.5) occupied++;
+      }
+      if (occupied >= 2) return false;
+    }
+    let endOccupied = 0;
+    for (const p of existing) {
+      const pEffStart = p.startS - (p.hasRamp ? p.rampLength : 0);
+      if (endS >= pEffStart - 0.5 && endS <= p.endS + 0.5) endOccupied++;
+    }
+    return endOccupied < 2;
+  }
+
+  private pickLayer2Theme(biome: BiomeId, parkZone?: ParkZoneId): Layer2PlatformTheme {
+    if (biome === 'park') {
+      if (parkZone === 'meadow') {
+        const r = Math.random();
+        return r < 0.45 ? 'park_deck' : r < 0.78 ? 'park_camper' : 'park_trailer';
+      }
+      const r = Math.random();
+      return r < 0.42 ? 'park_camper' : r < 0.78 ? 'park_trailer' : 'park_deck';
+    }
+    return Math.random() < 0.65 ? 'canyon_boxcar' : 'canyon_shelf';
+  }
+
+  private addLayer2PlatformWithBones(
+    segment: TrackSegment,
+    lane: -1 | 0 | 1,
+    startS: number,
+    endS: number,
+    hasRamp: boolean,
+    maxEndS: number,
+    theme?: Layer2PlatformTheme
+  ): boolean {
+    if (!this.canPlaceLayer2Platform(segment.lanePlatforms, lane, startS, endS, hasRamp, maxEndS)) {
+      return false;
+    }
+    const chosenTheme = theme ?? this.pickLayer2Theme(segment.biome, segment.parkZone);
+    const plat = createLanePlatform(
+      this.nextLanePlatformId++,
+      segment.biome,
+      lane,
+      LANE_OFFSETS[lane + 1],
+      startS,
+      endS,
+      hasRamp,
+      chosenTheme
+    );
+    segment.lanePlatforms.push(plat);
+    segment.group.add(plat.mesh);
+
+    // Ascending ramp guide bones (never modifies TreatScheduleState)
+    if (hasRamp) {
+      const x = LANE_OFFSETS[lane + 1];
+      this.addCollectible(segment, 'bone', lane, x, startS - 3.6, 1.25);
+      this.addCollectible(segment, 'bone', lane, x, startS - 1.6, 2.15);
+    }
+
+    // Juicy Rooftop Bone Ribbon along the top deck at y = 2.85 (never modifies TreatScheduleState)
+    const roofBoneY = LAYER2_PLATFORM_Y + LAYER2_BONE_OFFSET_Y;
+    for (let bs = startS + 2.0; bs <= endS - 1.5; bs += 2.4) {
+      this.addCollectible(segment, 'bone', lane, LANE_OFFSETS[lane + 1], bs, roofBoneY);
+    }
+    return true;
+  }
+
+  private spawnLayer2Convoy(segment: TrackSegment, isStraightContinuation: boolean): boolean {
+    const minStartS = isStraightContinuation ? 9 : 11;
+    const maxEndS =
+      segment.junctionKind === 'straight'
+        ? segment.length - 4
+        : segment.length - LAYER2_TURN_END_CLEARANCE;
+    if (maxEndS - minStartS < 16) return false;
+
+    const availSpan = maxEndS - minStartS;
+    const roll = Math.random();
+    let placedAny = false;
+
+    if (roll < 0.45) {
+      // Staggered Weaving Chain (2-4 consecutive platforms alternating adjacent lanes)
+      const desiredCount = availSpan >= 48 ? 3 + (Math.random() < 0.4 ? 1 : 0) : availSpan >= 34 ? 3 : 2;
+      let lane = (Math.floor(Math.random() * 3) - 1) as -1 | 0 | 1;
+      let curS = minStartS;
+      for (let i = 0; i < desiredCount; i++) {
+        const len = 15 + Math.floor(Math.random() * 8); // 15-22m
+        const hasRamp = i === 0 && Math.random() < 0.48 && curS - LAYER2_RAMP_LENGTH >= 2.5;
+        const endS = Math.min(maxEndS, curS + len);
+        if (endS - curS < 11) break;
+        if (this.addLayer2PlatformWithBones(segment, lane, curS, endS, hasRamp, maxEndS)) {
+          placedAny = true;
+        }
+        // Step to an adjacent lane (|next - prev| === 1)
+        const adjChoices: (-1 | 0 | 1)[] = lane === -1 ? [0] : lane === 1 ? [0] : [-1, 1];
+        lane = adjChoices[Math.floor(Math.random() * adjChoices.length)];
+        const overlapOrGap = Math.random() < 0.55 ? -(3 + Math.random() * 2) : 3.5 + Math.random() * 2;
+        curS = endS + overlapOrGap;
+        if (curS + 11 > maxEndS) break;
+      }
+    } else if (roll < 0.70) {
+      // Parallel 2-Lane Convoy leaving 1 lane 100% open ground sky (+ optional weaving exit car)
+      const shuffled = this.shuffledLanes();
+      const laneA = shuffled[0] as -1 | 0 | 1;
+      const laneB = shuffled[1] as -1 | 0 | 1;
+      const lenA = Math.min(availSpan, 16 + Math.floor(Math.random() * 7));
+      const lenB = Math.min(availSpan, 15 + Math.floor(Math.random() * 7));
+      const hasRampA = Math.random() < 0.48 && minStartS - LAYER2_RAMP_LENGTH >= 2.5;
+      const hasRampB = !hasRampA && Math.random() < 0.35 && minStartS - LAYER2_RAMP_LENGTH >= 2.5;
+
+      const endA = Math.min(maxEndS, minStartS + lenA);
+      const endB = Math.min(maxEndS, minStartS + lenB);
+      if (this.addLayer2PlatformWithBones(segment, laneA, minStartS, endA, hasRampA, maxEndS)) {
+        placedAny = true;
+      }
+      if (this.addLayer2PlatformWithBones(segment, laneB, minStartS, endB, hasRampB, maxEndS)) {
+        placedAny = true;
+      }
+
+      const nextStart = Math.max(endA, endB) + 4 + Math.random() * 2.5;
+      if (nextStart + 14 <= maxEndS) {
+        const exitLane = (Math.random() < 0.5 ? laneA : laneB) as -1 | 0 | 1;
+        const exitEnd = Math.min(maxEndS, nextStart + 14 + Math.floor(Math.random() * 5));
+        this.addLayer2PlatformWithBones(segment, exitLane, nextStart, exitEnd, false, maxEndS);
+      }
+    } else if (roll < 0.90) {
+      // Long Single-Lane Car (18-28m) leaving 2 open ground lanes (+ optional follow-up)
+      const shuffled = this.shuffledLanes();
+      const laneA = shuffled[0] as -1 | 0 | 1;
+      const lenA = Math.min(availSpan, 18 + Math.floor(Math.random() * 11));
+      const hasRampA = Math.random() < 0.42 && minStartS - LAYER2_RAMP_LENGTH >= 2.5;
+      const endA = Math.min(maxEndS, minStartS + lenA);
+      if (this.addLayer2PlatformWithBones(segment, laneA, minStartS, endA, hasRampA, maxEndS)) {
+        placedAny = true;
+      }
+
+      const nextStart = endA + 6 + Math.random() * 3;
+      if (nextStart + 13 <= maxEndS) {
+        const laneB = shuffled[1] as -1 | 0 | 1;
+        const endB = Math.min(maxEndS, nextStart + 14 + Math.floor(Math.random() * 8));
+        this.addLayer2PlatformWithBones(
+          segment,
+          laneB,
+          nextStart,
+          endB,
+          Math.random() < 0.35,
+          maxEndS
+        );
+      }
+    } else {
+      // Clean Rooftop Gap Hop (2 platforms separated by 5.5-6.5m jumpable gap)
+      const laneA = (Math.floor(Math.random() * 3) - 1) as -1 | 0 | 1;
+      const lenA = Math.min(availSpan, 14 + Math.floor(Math.random() * 5));
+      const hasRampA = Math.random() < 0.5 && minStartS - LAYER2_RAMP_LENGTH >= 2.5;
+      const endA = Math.min(maxEndS, minStartS + lenA);
+      if (this.addLayer2PlatformWithBones(segment, laneA, minStartS, endA, hasRampA, maxEndS)) {
+        placedAny = true;
+      }
+
+      const gapStart = endA + 5.5 + Math.random();
+      if (gapStart + 12 <= maxEndS) {
+        const endB = Math.min(maxEndS, gapStart + 14 + Math.floor(Math.random() * 5));
+        this.addLayer2PlatformWithBones(segment, laneA, gapStart, endB, false, maxEndS);
+      }
+    }
+
+    if (placedAny) {
+      this.layer2ConvoyCountThisRun += 1;
+    }
+    return placedAny;
+  }
+
   private populateGameplayItems(
     segment: TrackSegment,
     isFirst: boolean,
@@ -2981,84 +3188,32 @@ export class TrackManager {
       !isFirst && isSidewalk && !segment.isQuickTurn && pathDist >= 385 && segment.length >= 60;
     const hasParkSetPiece = hasSprinklerGauntlet || hasIceCreamRush;
 
-    // Elevated 3-Lane Sky Bridge + ACME Springboard Trampoline (eligible straight segments only)
-    let bridgeInfo: { trampS: number; startS: number; endS: number } | null = null;
-    const canHostSkyBridge =
+    // Layer 2: Frequent 1- and 2-lane jumpable Rooftop Platform convoys (y = 2.0)
+    // Strictly leaves >= 1 ground lane open sky at EVERY S coordinate
+    let spawnedLayer2 = false;
+    const canHostLayer2 =
       !isFirst &&
       !segment.isQuickTurn &&
-      segment.length >= SKY_PLATFORM_MIN_SEG_LEN &&
+      segment.length >= 50 &&
       !hasParkSetPiece;
     if (
-      canHostSkyBridge &&
-      this.skyBridgeCooldown <= 0 &&
-      (this.skyBridgesSpawnedThisRun === 0 || Math.random() < 0.48)
+      canHostLayer2 &&
+      (this.layer2ConvoyCountThisRun === 0 || Math.random() < 0.75)
     ) {
-      const trampS = segment.length >= 76 ? 13 : 12;
-      const bridgeStartS = trampS + SKY_PLATFORM_TRAMPOLINE_LEAD;
-      const maxEndS = segment.length - SKY_PLATFORM_END_CLEARANCE;
-      const bridgeEndS = Math.min(
-        maxEndS,
-        bridgeStartS + Math.min(44, Math.max(24, Math.floor(segment.length * 0.48)))
-      );
-      if (bridgeEndS >= bridgeStartS + 16) {
-        const trampLane = Math.floor(Math.random() * 3) - 1;
-        const tramp = createAcmeTrampoline(
-          this.nextTrampolineId++,
-          trampS,
-          trampLane,
-          LANE_OFFSETS[trampLane + 1]
-        );
-        segment.trampolines.push(tramp);
-        segment.group.add(tramp.mesh);
-
-        const bridge = createSkyBridge(
-          this.nextSkyPlatformId++,
-          segment.biome,
-          bridgeStartS,
-          bridgeEndS
-        );
-        segment.skyPlatforms.push(bridge);
-        segment.group.add(bridge.mesh);
-
-        // Road lead-in guide bones straight onto the ACME Trampoline
-        this.spawnBoneLine(segment, trampLane, Math.max(4.0, trampS - 6.5), 3, 2.2, 0.55);
-
-        // Juicy weaving Sky Bone Ribbons across the 3 lanes on the upper deck (never touches TreatScheduleState)
-        const skyBoneY = SKY_PLATFORM_Y + SKY_PLATFORM_BONE_OFFSET_Y;
-        const patternStartLane = Math.floor(Math.random() * 3) - 1;
-        let skyLane = patternStartLane;
-        let weaveDir = skyLane === 1 ? -1 : skyLane === -1 ? 1 : Math.random() < 0.5 ? 1 : -1;
-        let skyStep = 0;
-        for (let bs = bridgeStartS + 2.5; bs <= bridgeEndS - 2.0; bs += 2.4) {
-          this.addCollectible(segment, 'bone', skyLane, LANE_OFFSETS[skyLane + 1], bs, skyBoneY);
-          skyStep++;
-          if (skyStep % 3 === 0) {
-            skyLane += weaveDir;
-            if (skyLane >= 1) {
-              skyLane = 1;
-              weaveDir = -1;
-            } else if (skyLane <= -1) {
-              skyLane = -1;
-              weaveDir = 1;
-            }
-          }
-        }
-
-        bridgeInfo = { trampS, startS: bridgeStartS, endS: bridgeEndS };
-        this.skyBridgeCooldown = 1;
-        this.skyBridgesSpawnedThisRun += 1;
-      }
-    } else if (canHostSkyBridge) {
-      this.skyBridgeCooldown = Math.max(0, this.skyBridgeCooldown - 1);
+      spawnedLayer2 = this.spawnLayer2Convoy(segment, isStraightContinuation);
     }
 
-    if (!isFirst && bridgeInfo === null) {
+    if (!isFirst && !spawnedLayer2) {
       const enterLane = Math.floor(Math.random() * 3) - 1;
       const startBoneS = segment.isQuickTurn ? 5.0 : 4.5;
       this.spawnBoneLine(segment, enterLane, startBoneS, 2, 2.8, 0.55);
     }
 
-    const allowIncoming = baseAllowIncoming && bridgeInfo === null;
+    // Lanes completely free of Layer 2 platforms across this segment (safe for oncoming hazards)
+    const unoccupiedLanes = [-1, 0, 1].filter(
+      (l) => !segment.lanePlatforms.some((p) => p.lane === l)
+    );
+    const allowIncoming = baseAllowIncoming && unoccupiedLanes.length > 0;
 
     if (hasSprinklerGauntlet) {
       const eventStart = 24;
@@ -3214,14 +3369,14 @@ export class TrackManager {
             const previewSpeed = getOncomingHazardSpeed('rccar', absDist, this.pace);
             const previewMeetS =
               farS * (this.currentSpeed / Math.max(1, this.currentSpeed + previewSpeed));
-            if (previewMeetS - ONCOMING_CLEARANCE_PAD > 22 && Math.random() < 0.28) {
+            if (previewMeetS - ONCOMING_CLEARANCE_PAD > 22 && Math.random() < 0.34) {
               chosenKind = allowBallHere && Math.random() < 0.38 ? 'tennisball' : 'rccar';
             }
           }
-        } else if (Math.random() < 0.48) {
+        } else if (Math.random() < 0.54) {
           chosenKind = allowBallHere && Math.random() < 0.42 ? 'tennisball' : 'rccar';
         }
-      } else if (allowBallHere && Math.random() < 0.28) {
+      } else if (allowBallHere && Math.random() < 0.34) {
         chosenKind = 'tennisball';
       }
 
@@ -3241,9 +3396,14 @@ export class TrackManager {
           : Math.max(0, expectedMeetS - ONCOMING_CLEARANCE_PAD);
         clearMaxS = Math.min(segment.length - 8, expectedMeetS + ONCOMING_CLEARANCE_PAD);
 
-        const lane = Math.floor(Math.random() * 3) - 1;
+        // Strictly pick oncoming hazard lane from lanes unoccupied by Layer 2 platforms
+        const lane = unoccupiedLanes[Math.floor(Math.random() * unoccupiedLanes.length)];
         const centerX = LANE_OFFSETS[lane + 1];
-        const safeLane = this.shuffledLanes().find((l) => l !== lane) ?? 0;
+        const safePool = unoccupiedLanes.filter((l) => l !== lane);
+        const safeLane =
+          safePool.length > 0
+            ? safePool[Math.floor(Math.random() * safePool.length)]
+            : lane;
 
         if (chosenKind === 'rccar') {
           this.spawnRcCarWithKid(segment, farS, lane, hazardSpeed, minMeetS);
@@ -3281,33 +3441,36 @@ export class TrackManager {
     let deferredAnvil = false;
     while (cursor < endSafeS - 4) {
       if (pendingOncomingReward && cursor >= pendingOncomingReward.treatS) {
-        this.spawnScheduledOrBones(
-          segment,
-          treatSchedule,
-          pathDist,
-          pendingOncomingReward.treatS,
+        const rewardLaneFree = !this.isLaneBlockedByLayer2(
+          segment.lanePlatforms,
           pendingOncomingReward.treatLane,
-          pendingOncomingReward.treatY,
+          pendingOncomingReward.treatS,
+          2,
+          2
+        );
+        const boneLaneFree = !this.isLaneBlockedByLayer2(
+          segment.lanePlatforms,
           pendingOncomingReward.boneLane,
           pendingOncomingReward.boneStartS,
-          pendingOncomingReward.boneCount,
-          pendingOncomingReward.boneStepS,
-          pendingOncomingReward.boneY
+          2,
+          2
         );
+        if (rewardLaneFree) {
+          this.spawnScheduledOrBones(
+            segment,
+            treatSchedule,
+            pathDist,
+            pendingOncomingReward.treatS,
+            pendingOncomingReward.treatLane,
+            pendingOncomingReward.treatY,
+            boneLaneFree ? pendingOncomingReward.boneLane : pendingOncomingReward.treatLane,
+            pendingOncomingReward.boneStartS,
+            pendingOncomingReward.boneCount,
+            pendingOncomingReward.boneStepS,
+            pendingOncomingReward.boneY
+          );
+        }
         pendingOncomingReward = null;
-      }
-
-      if (bridgeInfo) {
-        if (cursor >= bridgeInfo.trampS - 5 && cursor <= bridgeInfo.trampS + 6) {
-          cursor = Math.max(cursor + 6, bridgeInfo.trampS + 7);
-          rowIdx++;
-          continue;
-        }
-        if (cursor >= bridgeInfo.endS - 1 && cursor <= bridgeInfo.endS + 14) {
-          cursor = Math.max(cursor + 6, bridgeInfo.endS + 14.5);
-          rowIdx++;
-          continue;
-        }
       }
 
       if (clearMaxS >= 0 && cursor >= clearMinS - 6 && cursor <= clearMaxS + 4) {
@@ -3319,11 +3482,8 @@ export class TrackManager {
         continue;
       }
 
-      const suppressAnvils =
-        bridgeInfo !== null && cursor >= bridgeInfo.startS - 6 && cursor <= bridgeInfo.endS + 6;
       const isGentleOpeningRow = isFirst && rowIdx === 0;
       const forceAnvil =
-        !suppressAnvils &&
         !isGentleOpeningRow &&
         isDesert &&
         !segment.isQuickTurn &&
@@ -3343,26 +3503,41 @@ export class TrackManager {
         treatSchedule,
         forceAnvil,
         forceSprinkler,
-        isGentleOpeningRow,
-        suppressAnvils
+        isGentleOpeningRow
       );
       rowIdx++;
     }
 
     if (pendingOncomingReward) {
-      this.spawnScheduledOrBones(
-        segment,
-        treatSchedule,
-        pathDist,
-        pendingOncomingReward.treatS,
+      const rewardLaneFree = !this.isLaneBlockedByLayer2(
+        segment.lanePlatforms,
         pendingOncomingReward.treatLane,
-        pendingOncomingReward.treatY,
+        pendingOncomingReward.treatS,
+        2,
+        2
+      );
+      const boneLaneFree = !this.isLaneBlockedByLayer2(
+        segment.lanePlatforms,
         pendingOncomingReward.boneLane,
         pendingOncomingReward.boneStartS,
-        pendingOncomingReward.boneCount,
-        pendingOncomingReward.boneStepS,
-        pendingOncomingReward.boneY
+        2,
+        2
       );
+      if (rewardLaneFree) {
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          pendingOncomingReward.treatS,
+          pendingOncomingReward.treatLane,
+          pendingOncomingReward.treatY,
+          boneLaneFree ? pendingOncomingReward.boneLane : pendingOncomingReward.treatLane,
+          pendingOncomingReward.boneStartS,
+          pendingOncomingReward.boneCount,
+          pendingOncomingReward.boneStepS,
+          pendingOncomingReward.boneY
+        );
+      }
       pendingOncomingReward = null;
     }
 
@@ -3382,8 +3557,7 @@ export class TrackManager {
     treatSchedule: TreatScheduleState,
     forceAnvil = false,
     forceSprinkler = false,
-    isGentleOpeningRow = false,
-    suppressAnvils = false
+    isGentleOpeningRow = false
   ): number {
     const preset = PACE_PRESETS[this.pace];
     const absDist = pathDist + s;
@@ -3398,13 +3572,151 @@ export class TrackManager {
       preset.obstacleSpacingMin +
       Math.random() * (preset.obstacleSpacingMax - preset.obstacleSpacingMin);
 
+    // Strictly keep all ground obstacles, sprinklers, and Canyon anvils outside Layer 2 footprints
+    if (segment.lanePlatforms.length > 0) {
+      const freeLanes = [-1, 0, 1].filter(
+        (l) => !this.isLaneBlockedByLayer2(segment.lanePlatforms, l, s, 4.5, 4.5)
+      );
+      if (freeLanes.length === 0) {
+        return s + Math.min(spacing, 12);
+      }
+      if (freeLanes.length === 1) {
+        const openLane = freeLanes[0];
+        const centerX = LANE_OFFSETS[openLane + 1];
+        const r = Math.random();
+        if (r < 0.35) {
+          // Pure ground bone / scheduled treat trail in the sole open ground lane
+          this.spawnScheduledOrBones(
+            segment,
+            treatSchedule,
+            pathDist,
+            s,
+            openLane,
+            0.72,
+            openLane,
+            s - 2.4,
+            3,
+            2.4,
+            0.55
+          );
+        } else if (safeSprinkler && r < 0.58) {
+          const obs = createSprinklerObstacle(s, openLane, centerX, 1);
+          this.addObstacle(segment, obs);
+          this.spawnScheduledOrBones(
+            segment,
+            treatSchedule,
+            pathDist,
+            s,
+            openLane,
+            Math.max(1.85, obs.maxY + 0.45),
+            openLane,
+            0,
+            0,
+            0,
+            0,
+            s
+          );
+        } else if (r < 0.72) {
+          const obs =
+            !isDesert && Math.random() < 0.5
+              ? createParkBenchObstacle(s, openLane, centerX)
+              : createHydrantObstacle(s, openLane, centerX);
+          this.addObstacle(segment, obs);
+          this.spawnScheduledOrBones(
+            segment,
+            treatSchedule,
+            pathDist,
+            s,
+            openLane,
+            Math.max(1.85, obs.maxY + 0.45),
+            openLane,
+            0,
+            0,
+            0,
+            0,
+            s
+          );
+        } else {
+          const obs =
+            !isDesert && (parkZone === 'meadow' || Math.random() < 0.45)
+              ? createParkBranchObstacle(s, openLane, centerX, 1)
+              : createClotheslineObstacle(s, openLane, centerX, 1);
+          this.addObstacle(segment, obs);
+          this.spawnScheduledOrBones(
+            segment,
+            treatSchedule,
+            pathDist,
+            s,
+            openLane,
+            0.42,
+            openLane,
+            s - 2.4,
+            3,
+            2.4,
+            0.42
+          );
+        }
+        return s + spacing;
+      }
+      if (freeLanes.length === 2) {
+        const shuffled =
+          Math.random() < 0.5 ? [freeLanes[0], freeLanes[1]] : [freeLanes[1], freeLanes[0]];
+        const obsLane = shuffled[0];
+        const safeLane = shuffled[1];
+        const obsX = LANE_OFFSETS[obsLane + 1];
+        const r = Math.random();
+        if (forceAnvil || (isDesert && r < 0.30)) {
+          this.addObstacle(segment, createFallingAnvilObstacle(s, obsLane, obsX, true));
+        } else if (safeSprinkler && (forceSprinkler || r < (absDist >= 400 ? 0.44 : 0.34))) {
+          this.addObstacle(segment, createSprinklerObstacle(s, obsLane, obsX, 1));
+        } else if (r < 0.62) {
+          const obs =
+            !isDesert && Math.random() < 0.45
+              ? createParkBenchObstacle(s, obsLane, obsX)
+              : Math.random() < 0.55
+                ? createHydrantObstacle(s, obsLane, obsX)
+                : createHurdleObstacle(s, obsLane, obsX, 1);
+          this.addObstacle(segment, obs);
+        } else if (r < 0.80) {
+          const obs =
+            !isDesert && (parkZone === 'meadow' || Math.random() < 0.45)
+              ? createParkBranchObstacle(s, obsLane, obsX, 1)
+              : createClotheslineObstacle(s, obsLane, obsX, 1);
+          this.addObstacle(segment, obs);
+        } else {
+          const obs = isDesert
+            ? Math.random() < 0.5
+              ? createDoghouseObstacle(s, obsLane, obsX)
+              : createAcmeCratesObstacle(s, obsLane, obsX)
+            : Math.random() < 0.45
+              ? createParkCartObstacle(s, obsLane, obsX)
+              : createAcmeCratesObstacle(s, obsLane, obsX);
+          this.addObstacle(segment, obs);
+        }
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          s,
+          safeLane,
+          0.72,
+          safeLane,
+          s - 2.4,
+          3,
+          2.4,
+          0.55
+        );
+        return s + spacing;
+      }
+    }
+
     let roll = Math.random();
     if (isGentleOpeningRow) {
       // Gentle opening row: randomized single-lane jump (50%), slide (30%), or single blocker (20%)
       roll = roll < 0.5 ? 0.4 : roll < 0.8 ? 0.65 : 0.82;
     }
 
-    if (!suppressAnvils && (forceAnvil || (isDesert && !isGentleOpeningRow && roll < 0.28))) {
+    if (forceAnvil || (isDesert && !isGentleOpeningRow && roll < 0.28)) {
       const shuffled = this.shuffledLanes();
       const openLane = shuffled[0];
       const anvilCount = Math.random() < 0.45 ? 2 : 1;

@@ -55,10 +55,13 @@ import {
   JUMP_VELOCITY,
   LANE_SWITCH_SPEED,
   LANE_WIDTH,
+  LAYER2_DROPOFF_GRACE_SEC,
   lerp,
   PACE_PRESETS,
   READY_BONE_S,
   resolveBubbleGuardHit,
+  resolveLayer2SideOrFrontHit,
+  resolveLayer2SupportY,
   resolveSupportGroundY,
   resolveWebGLQualityBudget,
   SALMON_MULT_DURATION,
@@ -1731,8 +1734,20 @@ export class GameEngine {
       } else {
         this.burrowTrailAccum = 0;
         this.burrowPopupGraceTimer = BURROW_POPUP_GRACE_SEC;
-        this.velY = 12.0;
-        this.posY = 0.05;
+        const overheadPlat = this.activeSegment.lanePlatforms.find(
+          (p) =>
+            Math.abs(this.lateralX - p.centerX) <= p.halfWidth + 0.35 &&
+            this.totoroS >= p.startS - 0.5 &&
+            this.totoroS <= p.endS + 0.5
+        );
+        if (overheadPlat) {
+          this.posY = overheadPlat.topY + 0.05;
+          this.velY = 10.5;
+          this.currentSupportY = overheadPlat.topY;
+        } else {
+          this.velY = 12.0;
+          this.posY = 0.05;
+        }
         this.totoro.triggerSquash(0.84, 1.32, 0.9);
         this.cameraShake = Math.max(this.cameraShake, 0.22);
         this.sound.playBurrowPopUp();
@@ -1850,25 +1865,37 @@ export class GameEngine {
     }
     this.lastLaneVelocity = realDt > 0 ? (this.lateralX - prevX) / realDt : 0;
 
-    // Jump & slide physics (with two-level Sky Bridge floor support)
-    const supportY =
+    // Jump & slide physics (two-level floor support: Layer 2 rooftops + Layer 3 Sky Bridges)
+    const prevSupportY = this.currentSupportY;
+    const layer2Y =
+      this.burrowTimer > 0
+        ? 0
+        : resolveLayer2SupportY(
+            this.activeSegment.lanePlatforms,
+            this.totoroS,
+            this.lateralX,
+            this.posY
+          );
+    const skyY =
       this.burrowTimer > 0
         ? 0
         : resolveSupportGroundY(this.totoroS, this.posY, this.activeSegment.skyPlatforms);
+    const supportY = Math.max(layer2Y, skyY);
     if (
-      this.currentSupportY > 0 &&
+      prevSupportY >= 1.5 &&
       supportY === 0 &&
-      this.posY >= this.currentSupportY - 0.15 &&
+      this.posY >= prevSupportY - 0.15 &&
       this.burrowTimer <= 0
     ) {
       this.skyPlatformDropGraceTimer = Math.max(
         this.skyPlatformDropGraceTimer,
-        SKY_PLATFORM_DROPOFF_GRACE_SEC
+        prevSupportY >= 2.9 ? SKY_PLATFORM_DROPOFF_GRACE_SEC : LAYER2_DROPOFF_GRACE_SEC
       );
     }
     this.currentSupportY = supportY;
 
     if (supportY > 0 && this.posY < supportY && this.velY <= 0) {
+      const wasAirborneDrop = prevPosY > supportY + 0.12;
       this.posY = supportY;
       this.velY = 0;
       if (this.glideDiveSlidePending) {
@@ -1877,7 +1904,7 @@ export class GameEngine {
         this.sound.playSlide();
         this.totoro.triggerSquash(1.24, 0.62, 1.18);
         this.particles.spawnDustPuff(this.totoroWorldPos, 5);
-      } else {
+      } else if (wasAirborneDrop) {
         this.sound.playLand();
         this.totoro.triggerSquash(1.18, 0.78, 1.12);
         this.particles.spawnDustPuff(this.totoroWorldPos, 4);
@@ -2189,6 +2216,7 @@ export class GameEngine {
 
     const prevTotoroSInSeg = didTurn ? Math.max(0, this.totoroS - ds) : this.totoroS - ds;
     this.checkTrampolines(prevTotoroSInSeg, prevLateralX, prevPosY);
+    if (this.checkLayer2Collisions(prevTotoroSInSeg, prevLateralX)) return;
     if (this.checkObstacleCollisions(prevTotoroSInSeg, prevLateralX, prevPosY)) return;
     this.checkCollectibles(realDt);
 
@@ -2339,6 +2367,208 @@ export class GameEngine {
       );
       break;
     }
+  }
+
+  private pickSafeOpenLaneAroundPlatform(
+    excludeLane: number,
+    pushDir: -1 | 1,
+    s: number
+  ): -1 | 0 | 1 {
+    const isOccupied = (lane: number): boolean =>
+      this.activeSegment.lanePlatforms.some(
+        (p) => p.lane === lane && s >= p.startS - 0.35 && s <= p.endS + 0.35
+      );
+    const preferred = clamp(excludeLane + pushDir, -1, 1) as -1 | 0 | 1;
+    if (preferred !== excludeLane && !isOccupied(preferred)) {
+      return preferred;
+    }
+    const opposite = clamp(excludeLane - pushDir, -1, 1) as -1 | 0 | 1;
+    if (opposite !== excludeLane && !isOccupied(opposite)) {
+      return opposite;
+    }
+    for (const lane of [-1, 0, 1] as const) {
+      if (lane !== excludeLane && !isOccupied(lane)) {
+        return lane;
+      }
+    }
+    return preferred;
+  }
+
+  private checkLayer2Collisions(prevTotoroS: number, prevLateralX: number): boolean {
+    if (this.burrowTimer > 0) return false;
+    const platforms = this.activeSegment.lanePlatforms;
+    if (!platforms || platforms.length === 0) return false;
+
+    const hit = resolveLayer2SideOrFrontHit(
+      platforms,
+      prevTotoroS,
+      this.totoroS,
+      this.lateralX,
+      this.targetLane * LANE_WIDTH,
+      this.posY,
+      prevLateralX
+    );
+    if (hit.kind === 'none') return false;
+
+    const plat = hit.platform;
+
+    if (hit.kind === 'side_graze') {
+      const safeLane = this.pickSafeOpenLaneAroundPlatform(plat.lane, hit.pushDir, this.totoroS);
+      const bounceSign: -1 | 1 = safeLane >= plat.lane ? 1 : -1;
+      const bounceX =
+        Math.abs(safeLane - plat.lane) === 1
+          ? plat.centerX + bounceSign * (plat.halfWidth + 0.36)
+          : safeLane * LANE_WIDTH;
+
+      if (this.zoomiesTimer > 0) {
+        this.targetLane = safeLane;
+        this.lateralX = bounceX;
+        this.particles.spawnCrashStars(this.totoroWorldPos);
+        return false;
+      }
+
+      if (this.bubbleIFrames > 0 || this.isBubbleActive()) {
+        const bubbleHit = resolveBubbleGuardHit(
+          this.bubbleHitsLeft,
+          this.bubbleTimer,
+          this.bubbleIFrames,
+          this.getScoreMultiplier()
+        );
+        this.targetLane = safeLane;
+        this.lateralX = bounceX;
+        if (bubbleHit.absorbed && !bubbleHit.ignoredByIFrames) {
+          this.bubbleHitsLeft = bubbleHit.nextHitsLeft;
+          this.bubbleTimer = bubbleHit.nextTimer;
+          this.bubbleIFrames = bubbleHit.nextIFrames;
+          this.dangerLevel = 0;
+          this.dangerTimer = 0;
+          this.tripShockTimer = 0;
+          this.score += bubbleHit.scoreGain;
+          if (this.score > this.bestScore) {
+            this.bestScore = Math.floor(this.score);
+            this.isNewBest = true;
+          }
+          this.totoro.setBubbleShieldVisual(
+            this.isBubbleActive() ? this.bubbleHitsLeft : 0,
+            this.elapsed,
+            this.bubbleIFrames
+          );
+          this.cameraShake = Math.max(this.cameraShake, bubbleHit.popped ? 0.34 : 0.22);
+          this.totoro.triggerSquash(1.22, 0.78, 1.18);
+          this.particles.spawnBubbleBurst(this.totoroWorldPos, bubbleHit.popped);
+          if (bubbleHit.popped) {
+            this.sound.playBubblePop();
+            this.hud.spawnPopup(
+              '🫧 BUBBLE POP!',
+              '#fbbf24',
+              this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.95, 0)),
+              1.18
+            );
+          } else {
+            this.sound.playBubbleBounce();
+            this.hud.spawnPopup(
+              '🫧 BOING SAVE!',
+              '#22d3ee',
+              this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.9, 0)),
+              1.15
+            );
+          }
+        }
+        return false;
+      }
+
+      if (this.burrowPopupGraceTimer > 0 || this.glideLandingGraceTimer > 0) {
+        this.posY = plat.topY;
+        this.velY = 0;
+        this.currentSupportY = plat.topY;
+        return false;
+      }
+
+      this.targetLane = safeLane;
+      this.lateralX = bounceX;
+      this.triggerStumble(this.totoroS, plat.centerX, 'other');
+      return this.state === 'CAPTURED';
+    }
+
+    // hit.kind === 'front_slam'
+    if (this.zoomiesTimer > 0) {
+      this.posY = plat.topY;
+      this.velY = 0;
+      this.currentSupportY = plat.topY;
+      this.slideTimer = 0;
+      this.totoro.triggerSquash(0.84, 1.28, 0.94);
+      this.particles.spawnTreatBurst(this.totoroWorldPos, 0x38bdf8);
+      this.hud.spawnPopup(
+        '⚡ VAULT!',
+        '#38bdf8',
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.95, 0)),
+        1.14
+      );
+      return false;
+    }
+
+    if (this.bubbleIFrames > 0 || this.isBubbleActive()) {
+      const bubbleHit = resolveBubbleGuardHit(
+        this.bubbleHitsLeft,
+        this.bubbleTimer,
+        this.bubbleIFrames,
+        this.getScoreMultiplier()
+      );
+      this.posY = plat.topY;
+      this.velY = 0;
+      this.currentSupportY = plat.topY;
+      this.slideTimer = 0;
+      if (bubbleHit.absorbed && !bubbleHit.ignoredByIFrames) {
+        this.bubbleHitsLeft = bubbleHit.nextHitsLeft;
+        this.bubbleTimer = bubbleHit.nextTimer;
+        this.bubbleIFrames = bubbleHit.nextIFrames;
+        this.dangerLevel = 0;
+        this.dangerTimer = 0;
+        this.tripShockTimer = 0;
+        this.score += bubbleHit.scoreGain;
+        if (this.score > this.bestScore) {
+          this.bestScore = Math.floor(this.score);
+          this.isNewBest = true;
+        }
+        this.totoro.setBubbleShieldVisual(
+          this.isBubbleActive() ? this.bubbleHitsLeft : 0,
+          this.elapsed,
+          this.bubbleIFrames
+        );
+        this.cameraShake = Math.max(this.cameraShake, bubbleHit.popped ? 0.34 : 0.22);
+        this.totoro.triggerSquash(1.22, 0.78, 1.18);
+        this.particles.spawnBubbleBurst(this.totoroWorldPos, bubbleHit.popped);
+        if (bubbleHit.popped) {
+          this.sound.playBubblePop();
+          this.hud.spawnPopup(
+            '🫧 BUBBLE POP!',
+            '#fbbf24',
+            this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.95, 0)),
+            1.18
+          );
+        } else {
+          this.sound.playBubbleBounce();
+          this.hud.spawnPopup(
+            '🫧 BOING SAVE!',
+            '#22d3ee',
+            this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.9, 0)),
+            1.15
+          );
+        }
+      }
+      return false;
+    }
+
+    if (this.burrowPopupGraceTimer > 0 || this.glideLandingGraceTimer > 0) {
+      this.posY = plat.topY;
+      this.velY = 0;
+      this.currentSupportY = plat.topY;
+      return false;
+    }
+
+    this.captureReason = 'crash';
+    this.enterCapturedState();
+    return true;
   }
 
   private checkObstacleCollisions(
@@ -2832,6 +3062,13 @@ export class GameEngine {
         this.hiddenCaptureObstacles.push(obs.mesh);
       }
     }
+    for (const plat of this.activeSegment.lanePlatforms) {
+      const platStart = plat.startS - (plat.hasRamp ? plat.rampLength : 0);
+      if (platStart <= safeCaptureS + 5.5 && plat.endS >= safeCaptureS - 5.5) {
+        plat.mesh.visible = false;
+        this.hiddenCaptureObstacles.push(plat.mesh);
+      }
+    }
 
     const finalScore = Math.floor(this.score);
     if (finalScore >= this.bestScore) {
@@ -2975,14 +3212,16 @@ export class GameEngine {
   private applyChaseCamera(dt: number, snap: boolean): void {
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     const targetSkyElev =
-      this.currentSupportY > 0 ||
+      this.currentSupportY >= 2.9 ||
       this.posY >= 2.9 ||
       (this.posY > 1.8 &&
         (this.glideTimer > 0 ||
           this.glideLandingGraceTimer > 0 ||
           this.skyPlatformDropGraceTimer > 0))
         ? 1
-        : 0;
+        : this.currentSupportY >= 1.5 || this.posY >= 1.6
+          ? 0.55
+          : 0;
     if (snap) {
       this.skyCamElevation = targetSkyElev;
     } else {

@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import {
+  LAYER2_PLATFORM_HALF_WIDTH,
+  LAYER2_PLATFORM_WIDTH,
+  LAYER2_PLATFORM_Y,
+  LAYER2_RAMP_LENGTH,
   SKY_PLATFORM_DECK_THICKNESS,
   SKY_PLATFORM_Y,
   TRACK_WIDTH,
 } from '../game/config';
 import type {
   BiomeId,
+  LanePlatformInstance,
+  Layer2PlatformTheme,
   SkyPlatformInstance,
   TrampolineInstance,
 } from '../game/types';
@@ -13,6 +19,8 @@ import {
   addCartoonOutline,
   createBoardwalkTexture,
   createCanyonTrestleTexture,
+  createRampChevronTexture,
+  createRooftopRunnerTexture,
   createTrampolinePadTexture,
   getSharedBasicMaterial,
   getSharedGeometry,
@@ -284,3 +292,367 @@ export function createAcmeTrampoline(
     bounceAnim: 0,
   };
 }
+
+function buildRampWedgeGeometry(): THREE.BufferGeometry {
+  // Right-triangle solid wedge sloping from z=+LAYER2_RAMP_LENGTH (y=0) up to z=0 (y=LAYER2_PLATFORM_Y)
+  const hw = LAYER2_PLATFORM_HALF_WIDTH;
+  const h = LAYER2_PLATFORM_Y - 0.04;
+  const l = LAYER2_RAMP_LENGTH;
+
+  const positions = new Float32Array([
+    // Left side triangle (-hw, facing -X)
+    -hw, 0, l, -hw, h, 0, -hw, 0, 0,
+    // Right side triangle (+hw, facing +X)
+    hw, 0, l, hw, 0, 0, hw, h, 0,
+    // Back vertical face (z=0, facing -Z)
+    -hw, 0, 0, -hw, h, 0, hw, h, 0,
+    -hw, 0, 0, hw, h, 0, hw, 0, 0,
+    // Bottom face (y=0, facing -Y)
+    -hw, 0, l, -hw, 0, 0, hw, 0, 0,
+    -hw, 0, l, hw, 0, 0, hw, 0, l,
+  ]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildRampSlopeFaceGeometry(): THREE.BufferGeometry {
+  // Sloped top deck plane with UVs aligned so yellow/black chevrons point UP toward z=0, y=2.0
+  const hw = LAYER2_PLATFORM_HALF_WIDTH;
+  const h = LAYER2_PLATFORM_Y;
+  const l = LAYER2_RAMP_LENGTH;
+
+  const positions = new Float32Array([
+    -hw, 0.02, l, hw, 0.02, l, hw, h, 0,
+    -hw, 0.02, l, hw, h, 0, -hw, h, 0,
+  ]);
+  const uvs = new Float32Array([
+    0, 0, 1, 0, 1, 2,
+    0, 0, 1, 2, 0, 2,
+  ]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function pickDefaultLayer2Theme(biome: BiomeId, id: number): Layer2PlatformTheme {
+  if (biome === 'park') {
+    const options: Layer2PlatformTheme[] = ['park_camper', 'park_trailer', 'park_deck'];
+    return options[id % options.length];
+  }
+  return id % 3 === 0 ? 'canyon_shelf' : 'canyon_boxcar';
+}
+
+/**
+ * Builds a clean, cartoon-inked 1-lane-wide (~1.95w) Layer 2 jumpable rooftop platform
+ * with flat runnable top at y = LAYER2_PLATFORM_Y (2.0) and optional front ramp.
+ * Only the single UV-tiled roof cap BoxGeometry is unshared (disposed cleanly by
+ * disposeObject3DResources); every other geometry, material, and texture is shared.
+ */
+export function createLanePlatform(
+  id: number,
+  biome: BiomeId,
+  lane: -1 | 0 | 1,
+  centerX: number,
+  startS: number,
+  endS: number,
+  hasRamp: boolean,
+  explicitTheme?: Layer2PlatformTheme
+): LanePlatformInstance {
+  const theme = explicitTheme ?? pickDefaultLayer2Theme(biome, id);
+  const len = Math.max(10, endS - startS);
+  const centerS = (startS + endS) * 0.5;
+  const hw = LAYER2_PLATFORM_HALF_WIDTH;
+
+  const group = new THREE.Group();
+  group.position.set(centerX, 0, -centerS);
+
+  // Single unshared UV-tiled flat runnable roof cap (top flush at y = 2.0)
+  const roofTex =
+    theme === 'park_deck'
+      ? createBoardwalkTexture()
+      : createRooftopRunnerTexture(biome === 'park' ? 'park' : 'canyon');
+  const roofMat = getToonMaterial(0xffffff, { map: roofTex });
+  const roofCap = new THREE.Mesh(
+    createTiledDeckGeometry(
+      LAYER2_PLATFORM_WIDTH,
+      0.14,
+      len,
+      1,
+      Math.max(1, Math.round(len / 5.5))
+    ),
+    roofMat
+  );
+  roofCap.position.set(0, LAYER2_PLATFORM_Y - 0.07, 0);
+  roofCap.receiveShadow = true;
+  roofCap.castShadow = true;
+  group.add(roofCap);
+
+  // Shared unit geometries
+  const unitBoxGeo = getSharedGeometry('l2:unit_box', () => new THREE.BoxGeometry(1, 1, 1));
+  const wheelGeo = getSharedGeometry(
+    'l2:wheel',
+    () => new THREE.CylinderGeometry(0.32, 0.32, 0.16, 12)
+  );
+  const hubGeo = getSharedGeometry(
+    'l2:wheel_hub',
+    () => new THREE.CylinderGeometry(0.14, 0.14, 0.19, 8)
+  );
+  const wheelMat = getToonMaterial(0x1f1f29);
+  const hubMat = getToonMaterial(0xe5e7eb);
+  const glassMat = getToonMaterial(0xbae6fd);
+  const trimInkMat = getToonMaterial(0x181822);
+
+  if (theme === 'park_camper' || theme === 'park_trailer') {
+    const isCamper = theme === 'park_camper';
+    const bodyColor = isCamper ? 0x2ec4b6 : 0xffca3a;
+    const stripeColor = isCamper ? 0xff6b5b : 0xf97316;
+    const awningColor = isCamper ? 0xfff8e7 : 0x22c55e;
+
+    // Main cartoon camper / trailer hull
+    const body = new THREE.Mesh(unitBoxGeo, getToonMaterial(bodyColor));
+    body.position.set(0, 1.07, 0);
+    body.scale.set(LAYER2_PLATFORM_WIDTH - 0.1, 1.58, len - 0.16);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    addCartoonOutline(body, 1.025);
+    group.add(body);
+
+    // Lower cream skirt / accent belt
+    const belt = new THREE.Mesh(unitBoxGeo, getToonMaterial(isCamper ? 0xfff8e7 : 0xfff3d1));
+    belt.position.set(0, 0.62, 0);
+    belt.scale.set(LAYER2_PLATFORM_WIDTH - 0.04, 0.44, len - 0.1);
+    group.add(belt);
+
+    // Racing trim stripe running down sides
+    const stripe = new THREE.Mesh(unitBoxGeo, getToonMaterial(stripeColor));
+    stripe.position.set(0, 0.90, 0);
+    stripe.scale.set(LAYER2_PLATFORM_WIDTH - 0.02, 0.14, len - 0.08);
+    group.add(stripe);
+
+    // Side windows & rolled awning bars
+    const winCount = Math.max(2, Math.floor(len / 4.2));
+    for (let i = 0; i < winCount; i++) {
+      const zOff = -len * 0.5 + 2.2 + (i * (len - 4.4)) / Math.max(1, winCount - 1);
+      for (const side of [-1, 1]) {
+        const win = new THREE.Mesh(unitBoxGeo, glassMat);
+        win.position.set(side * (hw - 0.03), 1.32, zOff);
+        win.scale.set(0.06, 0.46, 1.45);
+        addCartoonOutline(win, 1.08);
+        group.add(win);
+      }
+    }
+
+    // Bright cartoon side awnings
+    const awningMat = getToonMaterial(awningColor);
+    for (const side of [-1, 1]) {
+      const awning = new THREE.Mesh(unitBoxGeo, awningMat);
+      awning.position.set(side * (hw + 0.08), 1.72, 0);
+      awning.scale.set(0.24, 0.10, len * 0.68);
+      awning.rotation.z = side * -0.28;
+      addCartoonOutline(awning, 1.06);
+      group.add(awning);
+    }
+
+    // Front bumper & glowing cartoon headlights (visible at s = startS)
+    const bumper = new THREE.Mesh(unitBoxGeo, hubMat);
+    bumper.position.set(0, 0.42, len * 0.5 + 0.04);
+    bumper.scale.set(LAYER2_PLATFORM_WIDTH - 0.12, 0.18, 0.16);
+    addCartoonOutline(bumper, 1.06);
+    group.add(bumper);
+
+    const headlightMat = getSharedBasicMaterial({ color: 0xfef08a });
+    const headlightGeo = getSharedGeometry('l2:headlight', () => new THREE.CylinderGeometry(0.14, 0.14, 0.08, 10));
+    for (const side of [-1, 1]) {
+      const hl = new THREE.Mesh(headlightGeo, headlightMat);
+      hl.rotation.x = Math.PI / 2;
+      hl.position.set(side * 0.56, 0.72, len * 0.5 + 0.02);
+      group.add(hl);
+    }
+
+    // Cartoon wheels seated flush on y = 0
+    const wheelPairs = len >= 18 ? 3 : 2;
+    for (let i = 0; i < wheelPairs; i++) {
+      const wz = -len * 0.34 + (i * (len * 0.68)) / Math.max(1, wheelPairs - 1);
+      for (const side of [-1, 1]) {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(side * (hw - 0.06), 0.32, wz);
+        addCartoonOutline(w, 1.08);
+        group.add(w);
+
+        const h = new THREE.Mesh(hubGeo, hubMat);
+        h.rotation.z = Math.PI / 2;
+        h.position.set(side * (hw + 0.02), 0.32, wz);
+        group.add(h);
+      }
+    }
+  } else if (theme === 'park_deck') {
+    // Raised wooden Park Deck with sturdy timber posts and leafy side planter boxes
+    const postMat = getToonMaterial(0x7c441c);
+    const bushMat = getToonMaterial(0x3ca342);
+    const girder = new THREE.Mesh(unitBoxGeo, postMat);
+    girder.position.set(0, LAYER2_PLATFORM_Y - 0.24, 0);
+    girder.scale.set(LAYER2_PLATFORM_WIDTH - 0.04, 0.24, len - 0.04);
+    addCartoonOutline(girder, 1.03);
+    group.add(girder);
+
+    const postCount = Math.max(3, Math.round(len / 5.5) + 1);
+    for (let i = 0; i < postCount; i++) {
+      const pz = -len * 0.5 + 0.7 + (i * (len - 1.4)) / (postCount - 1);
+      for (const side of [-1, 1]) {
+        const post = new THREE.Mesh(unitBoxGeo, postMat);
+        post.position.set(side * (hw - 0.16), 0.94, pz);
+        post.scale.set(0.24, 1.88, 0.24);
+        post.castShadow = true;
+        addCartoonOutline(post, 1.07);
+        group.add(post);
+
+        if (i < postCount - 1 && i % 2 === 0) {
+          const planter = new THREE.Mesh(unitBoxGeo, getToonMaterial(0x9a5c2d));
+          planter.position.set(side * (hw - 0.22), 0.28, pz + 1.1);
+          planter.scale.set(0.38, 0.56, 1.45);
+          addCartoonOutline(planter, 1.06);
+          group.add(planter);
+
+          const bush = new THREE.Mesh(
+            getSharedGeometry('l2:bush', () => new THREE.DodecahedronGeometry(0.32, 0)),
+            bushMat
+          );
+          bush.position.set(side * (hw - 0.22), 0.72, pz + 1.1);
+          bush.scale.set(0.9, 0.78, 1.5);
+          addCartoonOutline(bush, 1.08);
+          group.add(bush);
+        }
+      }
+    }
+  } else if (theme === 'canyon_boxcar') {
+    // Looney Tunes rust-red western mine boxcar
+    const carMat = getToonMaterial(0xb9382c);
+    const doorMat = getToonMaterial(0x8e241b);
+    const ironMat = getToonMaterial(0x334155);
+
+    const hull = new THREE.Mesh(unitBoxGeo, carMat);
+    hull.position.set(0, 1.10, 0);
+    hull.scale.set(LAYER2_PLATFORM_WIDTH - 0.08, 1.54, len - 0.20);
+    hull.castShadow = true;
+    hull.receiveShadow = true;
+    addCartoonOutline(hull, 1.025);
+    group.add(hull);
+
+    // Dark undercarriage chassis frame
+    const chassis = new THREE.Mesh(unitBoxGeo, ironMat);
+    chassis.position.set(0, 0.42, 0);
+    chassis.scale.set(LAYER2_PLATFORM_WIDTH - 0.18, 0.22, len - 0.12);
+    group.add(chassis);
+
+    // Sliding side cargo doors
+    for (const side of [-1, 1]) {
+      const door = new THREE.Mesh(unitBoxGeo, doorMat);
+      door.position.set(side * (hw - 0.02), 1.10, 0);
+      door.scale.set(0.08, 1.32, Math.min(3.4, len * 0.28));
+      addCartoonOutline(door, 1.06);
+      group.add(door);
+    }
+
+    // Iron vertical structural ribs along boxcar sides
+    const ribCount = Math.max(3, Math.floor(len / 3.8));
+    for (let i = 0; i <= ribCount; i++) {
+      const rz = -len * 0.5 + 0.5 + (i * (len - 1.0)) / ribCount;
+      for (const side of [-1, 1]) {
+        const rib = new THREE.Mesh(unitBoxGeo, ironMat);
+        rib.position.set(side * (hw - 0.01), 1.10, rz);
+        rib.scale.set(0.09, 1.54, 0.14);
+        group.add(rib);
+      }
+    }
+
+    // Front iron bumper plate
+    const bumper = new THREE.Mesh(unitBoxGeo, trimInkMat);
+    bumper.position.set(0, 0.44, len * 0.5 + 0.02);
+    bumper.scale.set(LAYER2_PLATFORM_WIDTH - 0.24, 0.24, 0.18);
+    group.add(bumper);
+
+    // Heavy iron bogie wheels at both ends
+    for (const wz of [-len * 0.36, -len * 0.26, len * 0.26, len * 0.36]) {
+      for (const side of [-1, 1]) {
+        const w = new THREE.Mesh(wheelGeo, ironMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(side * (hw - 0.12), 0.32, wz);
+        addCartoonOutline(w, 1.08);
+        group.add(w);
+      }
+    }
+  } else {
+    // Canyon flat-topped sandstone rock shelf with bolted timber cap
+    const lowerRock = new THREE.Mesh(unitBoxGeo, getToonMaterial(0xa44726));
+    lowerRock.position.set(0, 0.55, 0);
+    lowerRock.scale.set(LAYER2_PLATFORM_WIDTH - 0.12, 1.10, len - 0.16);
+    lowerRock.castShadow = true;
+    lowerRock.receiveShadow = true;
+    addCartoonOutline(lowerRock, 1.03);
+    group.add(lowerRock);
+
+    const upperRock = new THREE.Mesh(unitBoxGeo, getToonMaterial(0xd9733b));
+    upperRock.position.set(0, 1.46, 0);
+    upperRock.scale.set(LAYER2_PLATFORM_WIDTH - 0.04, 0.80, len - 0.08);
+    upperRock.castShadow = true;
+    addCartoonOutline(upperRock, 1.03);
+    group.add(upperRock);
+
+    // Terracotta band stripe
+    const band = new THREE.Mesh(unitBoxGeo, getToonMaterial(0xe9a156));
+    band.position.set(0, 1.12, 0);
+    band.scale.set(LAYER2_PLATFORM_WIDTH + 0.02, 0.20, len - 0.04);
+    group.add(band);
+  }
+
+  // Optional sloped front ramp (yellow-and-black chevron wedge) at world [startS - 5.5, startS]
+  if (hasRamp) {
+    const wedgeGeo = getSharedGeometry('l2:ramp_wedge', buildRampWedgeGeometry);
+    const slopeGeo = getSharedGeometry('l2:ramp_slope', buildRampSlopeFaceGeometry);
+    const wedgeMat = getToonMaterial(0x1f1f29);
+    const slopeMat = getToonMaterial(0xffffff, { map: createRampChevronTexture() });
+
+    const wedge = new THREE.Mesh(wedgeGeo, wedgeMat);
+    wedge.position.set(0, 0, len * 0.5);
+    wedge.castShadow = true;
+    wedge.receiveShadow = true;
+    group.add(wedge);
+
+    const slope = new THREE.Mesh(slopeGeo, slopeMat);
+    slope.position.set(0, 0, len * 0.5);
+    slope.receiveShadow = true;
+    group.add(slope);
+
+    // Dark side guard rails bordering the sloped ramp for instant mobile readability
+    const railMat = getToonMaterial(0xfacc15);
+    for (const side of [-1, 1]) {
+      const rail = new THREE.Mesh(unitBoxGeo, railMat);
+      rail.position.set(side * (hw - 0.08), LAYER2_PLATFORM_Y * 0.5 + 0.08, len * 0.5 + LAYER2_RAMP_LENGTH * 0.5);
+      rail.scale.set(0.12, 0.14, Math.hypot(LAYER2_RAMP_LENGTH, LAYER2_PLATFORM_Y));
+      rail.rotation.x = Math.atan2(LAYER2_PLATFORM_Y, LAYER2_RAMP_LENGTH);
+      addCartoonOutline(rail, 1.06);
+      group.add(rail);
+    }
+  }
+
+  return {
+    id,
+    lane,
+    centerX,
+    halfWidth: hw,
+    startS,
+    endS,
+    topY: LAYER2_PLATFORM_Y,
+    hasRamp,
+    rampLength: hasRamp ? LAYER2_RAMP_LENGTH : 0,
+    theme,
+    biome,
+    mesh: group,
+  };
+}
+

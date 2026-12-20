@@ -5,6 +5,7 @@ import type {
   CollectibleKind,
   DirIndex,
   JunctionKind,
+  LanePlatformInstance,
   ObstacleKind,
   OncomingObstacleKind,
   PaceMode,
@@ -169,7 +170,17 @@ export const BURROW_TUNNEL_BONUS_BONES = 1;
 export const BURROW_POPUP_GRACE_SEC = 0.85;
 export const SALMON_MULT_DURATION = 7.0;
 
-// Elevated 3-Lane Sky Bridges & ACME Springboard Trampolines
+// Layer 2: Jumpable 1- and 2-Lane Rooftop Platforms (Subway Surfers-style)
+export const LAYER2_PLATFORM_Y = 2.0;
+export const LAYER2_PLATFORM_WIDTH = 1.95;
+export const LAYER2_PLATFORM_HALF_WIDTH = 0.975;
+export const LAYER2_RAMP_LENGTH = 5.5;
+export const LAYER2_LANDING_TOLERANCE = 0.42;
+export const LAYER2_BONE_OFFSET_Y = 0.85;
+export const LAYER2_TURN_END_CLEARANCE = 16;
+export const LAYER2_DROPOFF_GRACE_SEC = 0.35;
+
+// Elevated 3-Lane Sky Bridges & ACME Springboard Trampolines (Layer 3 ready)
 export const SKY_PLATFORM_Y = 3.0;
 export const SKY_PLATFORM_DECK_THICKNESS = 0.24;
 export const SKY_PLATFORM_TRAMPOLINE_LAUNCH_VEL = 19.5;
@@ -951,7 +962,7 @@ export function stepGlideVerticalPhysics(input: {
 
   const nextVelY = input.velY + GRAVITY * input.worldDt;
   const nextPosY = input.posY + nextVelY * input.worldDt;
-  if (nextPosY <= groundY) {
+  if (nextPosY <= groundY && nextVelY <= 0) {
     return { posY: groundY, velY: 0, hoverPhase: 0, landed: true, isHoverCruise: false };
   }
   return { posY: nextPosY, velY: nextVelY, hoverPhase: 0, landed: false, isHoverCruise: false };
@@ -981,9 +992,130 @@ export function resolveSupportGroundY(
 }
 
 /**
- * Enforces vertical floor separation between ground treats and Sky Bridge ribbons
- * so ground runners / ground Magnet never pull or collect Sky Bones through the deck,
- * while both bridge runners (y = 3.0) and Glide hoverers (y = 3.65) collect them cleanly.
+ * Resolves the active floor support height from Layer 2 1-lane rooftop platforms
+ * (including smooth front ramp slopes 0 -> topY). Uses lateral support half-width
+ * 1.08 (LANE_WIDTH * 0.5 + 0.03) so adjacent parallel rooftops transition with zero
+ * dip at x = ±1.05 while open adjacent lanes at ±2.1 return 0.
+ */
+export function resolveLayer2SupportY(
+  platforms:
+    | readonly Pick<
+        LanePlatformInstance,
+        'centerX' | 'startS' | 'endS' | 'topY' | 'hasRamp' | 'rampLength'
+      >[]
+    | undefined,
+  s: number,
+  laneX: number,
+  prevY: number
+): number {
+  if (!platforms || platforms.length === 0) return 0;
+  const supportHalfWidth = LANE_WIDTH * 0.5 + 0.03; // 1.08
+  let bestY = 0;
+
+  for (const p of platforms) {
+    if (Math.abs(laneX - p.centerX) > supportHalfWidth) continue;
+
+    if (p.hasRamp && p.rampLength > 0) {
+      const rampStart = p.startS - p.rampLength;
+      if (s >= rampStart - 0.15 && s <= p.startS + 0.15) {
+        const rampY = clamp((s - rampStart) / p.rampLength, 0, 1) * p.topY;
+        if (prevY >= rampY - 0.85 && rampY > bestY) {
+          bestY = rampY;
+        }
+      }
+    }
+
+    if (s >= p.startS - 0.25 && s <= p.endS + 0.25 && prevY >= p.topY - LAYER2_LANDING_TOLERANCE) {
+      if (p.topY > bestY) {
+        bestY = p.topY;
+      }
+    }
+  }
+
+  return bestY;
+}
+
+export type Layer2HitResult<
+  TPlat extends Pick<
+    LanePlatformInstance,
+    'lane' | 'centerX' | 'halfWidth' | 'startS' | 'endS' | 'topY' | 'hasRamp' | 'rampLength'
+  >,
+> =
+  | { kind: 'none' }
+  | { kind: 'side_graze' | 'front_slam'; platform: TPlat; pushDir: -1 | 1 };
+
+/**
+ * Classifies swept collision against solid Layer 2 rooftop platforms into:
+ * - 'none' (safe roof/ramp traversal or clear lane)
+ * - 'side_graze' (forgiving side-swipe stumble + push back to previous/open lane)
+ * - 'front_slam' (dead-center slam into non-ramp front wall below roof height -> hard crash)
+ */
+export function resolveLayer2SideOrFrontHit<
+  TPlat extends Pick<
+    LanePlatformInstance,
+    'lane' | 'centerX' | 'halfWidth' | 'startS' | 'endS' | 'topY' | 'hasRamp' | 'rampLength'
+  >,
+>(
+  platforms: readonly TPlat[] | undefined,
+  prevS: number,
+  currS: number,
+  laneX: number,
+  targetLaneX: number,
+  posY: number,
+  prevLaneX?: number
+): Layer2HitResult<TPlat> {
+  if (!platforms || platforms.length === 0) return { kind: 'none' };
+
+  for (const p of platforms) {
+    // Safe roof traversal
+    if (posY >= p.topY - LAYER2_LANDING_TOLERANCE) continue;
+
+    // Safe front ramp climb
+    if (p.hasRamp && p.rampLength > 0) {
+      const rampStart = p.startS - p.rampLength;
+      if (currS >= rampStart - 0.2 && currS <= p.startS + 0.5) {
+        const rampY = clamp((currS - rampStart) / p.rampLength, 0, 1) * p.topY;
+        if (
+          prevS <= p.startS + 0.25 &&
+          Math.abs(laneX - p.centerX) <= p.halfWidth + 0.22 &&
+          posY >= rampY - 0.85
+        ) {
+          continue;
+        }
+      }
+    }
+
+    // Solid body swept overlap check (never triggers in adjacent open lane at ±2.1)
+    if (currS < p.startS - 0.35 || prevS > p.endS + 0.15) continue;
+    if (Math.abs(laneX - p.centerX) > p.halfWidth + 0.28) continue;
+
+    const refX = prevLaneX ?? laneX;
+    let pushDir: -1 | 1 = refX >= p.centerX ? 1 : -1;
+    if (Math.abs(refX - p.centerX) < 0.05) {
+      if (p.lane === -1) pushDir = 1;
+      else if (p.lane === 1) pushDir = -1;
+    }
+
+    const wasAlongside = prevS >= p.startS + 0.35;
+    const grazedSide =
+      currS >= p.startS + 0.9 &&
+      (Math.abs(laneX - targetLaneX) > 0.15 || Math.abs(laneX - p.centerX) > p.halfWidth - 0.25);
+    const switchingEdge =
+      Math.abs(laneX - targetLaneX) > 0.25 && Math.abs(laneX - p.centerX) > p.halfWidth - 0.22;
+
+    if (wasAlongside || grazedSide || switchingEdge) {
+      return { kind: 'side_graze', platform: p, pushDir };
+    }
+
+    return { kind: 'front_slam', platform: p, pushDir };
+  }
+
+  return { kind: 'none' };
+}
+
+/**
+ * Enforces vertical floor separation between ground treats (y ~ 0.55),
+ * Layer 2 rooftop ribbons (y = 2.85), and Layer 3 Sky Bridge ribbons (y >= 3.0).
  */
 export function isCollectibleVerticallyReachable(
   totoroY: number,
@@ -994,7 +1126,7 @@ export function isCollectibleVerticallyReachable(
   if (colBaseY >= SKY_PLATFORM_Y) {
     return totoroY >= SKY_PLATFORM_Y - 0.1;
   }
-  return Math.abs(totoroY + 0.55 - colY) < (forMagnetPull ? 2.2 : 1.35);
+  return Math.abs(totoroY + 0.55 - colY) < (forMagnetPull ? 2.4 : 1.25);
 }
 
 export function shouldAwardGlideSkyHop(input: {
