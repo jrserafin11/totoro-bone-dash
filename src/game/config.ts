@@ -11,6 +11,7 @@ import type {
   PacePresetId,
   PowerUpDef,
   PowerUpId,
+  SkyPlatformInstance,
   StageDef,
   StampSlotDef,
 } from './types';
@@ -152,7 +153,7 @@ export const SLOWMO_TIME_SCALE = 0.52;
 export const SLOWMO_RAMP_IN_SEC = 0.18;
 export const SLOWMO_RAMP_OUT_SEC = 0.25;
 export const SLOWMO_SCORE_MULT_BONUS = 2;
-export const GLIDE_UNLOCK_COST = 100;
+export const GLIDE_UNLOCK_COST = 150;
 export const GLIDE_DURATION = 9.0;
 export const GLIDE_HOVER_Y = 3.65;
 export const GLIDE_HOVER_BOB_AMP = 0.08;
@@ -161,12 +162,23 @@ export const GLIDE_ASCEND_SPEED = 22.0;
 export const GLIDE_DESCEND_SPEED = 32.0;
 export const GLIDE_EXPIRY_GRACE_SEC = 0.85;
 export const GLIDE_SKY_HOP_SCORE_BONUS = 60;
-export const BURROW_UNLOCK_COST = 120;
+export const BURROW_UNLOCK_COST = 100;
 export const BURROW_DURATION = 7.5;
 export const BURROW_TUNNEL_SCORE_BONUS = 45;
 export const BURROW_TUNNEL_BONUS_BONES = 1;
 export const BURROW_POPUP_GRACE_SEC = 0.85;
 export const SALMON_MULT_DURATION = 7.0;
+
+// Elevated 3-Lane Sky Bridges & ACME Springboard Trampolines
+export const SKY_PLATFORM_Y = 3.0;
+export const SKY_PLATFORM_DECK_THICKNESS = 0.24;
+export const SKY_PLATFORM_TRAMPOLINE_LAUNCH_VEL = 19.5;
+export const SKY_PLATFORM_DROPOFF_GRACE_SEC = 0.65;
+export const SKY_PLATFORM_BOUNCE_SCORE_BONUS = 35;
+export const SKY_PLATFORM_BONE_OFFSET_Y = 0.85;
+export const SKY_PLATFORM_MIN_SEG_LEN = 64;
+export const SKY_PLATFORM_END_CLEARANCE = 20;
+export const SKY_PLATFORM_TRAMPOLINE_LEAD = 8.0;
 
 export const POWER_UPS: PowerUpDef[] = [
   {
@@ -225,17 +237,6 @@ export const POWER_UPS: PowerUpDef[] = [
     accentColor: '#6366f1',
   },
   {
-    id: 'glide',
-    name: 'Floppy-Ear Glide',
-    shortName: 'Glide',
-    icon: '🪽',
-    desc: '9.0s high-altitude Sky Cruise — soar over ALL road hazards, dive anytime for treats & +60× Sky Hops!',
-    chargeBones: DEFAULT_POWER_CHARGE_BONES,
-    duration: GLIDE_DURATION,
-    unlockCost: GLIDE_UNLOCK_COST,
-    accentColor: '#38bdf8',
-  },
-  {
     id: 'burrow',
     name: 'Dachshund Burrow',
     shortName: 'Burrow',
@@ -245,6 +246,17 @@ export const POWER_UPS: PowerUpDef[] = [
     duration: BURROW_DURATION,
     unlockCost: BURROW_UNLOCK_COST,
     accentColor: '#d97706',
+  },
+  {
+    id: 'glide',
+    name: 'Floppy-Ear Glide',
+    shortName: 'Glide',
+    icon: '🪽',
+    desc: '9.0s Sky Cruise — soar over ALL road hazards, land on Sky Bridges, dive for treats & +60× Sky Hops!',
+    chargeBones: DEFAULT_POWER_CHARGE_BONES,
+    duration: GLIDE_DURATION,
+    unlockCost: GLIDE_UNLOCK_COST,
+    accentColor: '#38bdf8',
   },
 ];
 
@@ -301,7 +313,7 @@ export const QUICK_TURN_REACTION_SEC: Record<PaceMode, number> = {
 };
 
 export interface StraightStretchBand {
-  label: 'short' | 'medium' | 'long' | 'marathon';
+  label: 'short' | 'medium' | 'long' | 'marathon' | 'mega';
   minDist: number;
   maxDist: number;
   minPathDist: number;
@@ -309,10 +321,11 @@ export interface StraightStretchBand {
 }
 
 export const STRAIGHT_STRETCH_BANDS: StraightStretchBand[] = [
-  { label: 'short', minDist: 50, maxDist: 105, minPathDist: 0, weight: 28 },
-  { label: 'medium', minDist: 106, maxDist: 260, minPathDist: 0, weight: 36 },
-  { label: 'long', minDist: 261, maxDist: 450, minPathDist: 140, weight: 24 },
-  { label: 'marathon', minDist: 451, maxDist: 600, minPathDist: 260, weight: 12 },
+  { label: 'short', minDist: 50, maxDist: 105, minPathDist: 0, weight: 25 },
+  { label: 'medium', minDist: 106, maxDist: 260, minPathDist: 0, weight: 32 },
+  { label: 'long', minDist: 261, maxDist: 450, minPathDist: 140, weight: 22 },
+  { label: 'marathon', minDist: 451, maxDist: 600, minPathDist: 260, weight: 11 },
+  { label: 'mega', minDist: 601, maxDist: 750, minPathDist: 420, weight: 10 },
 ];
 
 export const QUICK_TURN_COMBO_PATTERNS: Record<'easy' | 'medium' | 'hard', ('left' | 'right')[][]> = {
@@ -879,6 +892,7 @@ export function stepGlideVerticalPhysics(input: {
   glideActive: boolean;
   glideHovering: boolean;
   hoverPhase: number;
+  groundY?: number;
 }): {
   posY: number;
   velY: number;
@@ -886,6 +900,8 @@ export function stepGlideVerticalPhysics(input: {
   landed: boolean;
   isHoverCruise: boolean;
 } {
+  const groundY = input.groundY ?? 0;
+
   if (input.glideActive && input.glideHovering) {
     const nextHoverPhase = input.hoverPhase + input.worldDt * GLIDE_HOVER_BOB_SPEED;
     const targetY = GLIDE_HOVER_Y + Math.sin(nextHoverPhase) * GLIDE_HOVER_BOB_AMP;
@@ -904,9 +920,9 @@ export function stepGlideVerticalPhysics(input: {
   }
 
   if (input.glideActive && !input.glideHovering) {
-    if (input.posY <= 0 && input.velY <= 0) {
+    if (input.posY <= groundY && input.velY <= 0) {
       return {
-        posY: 0,
+        posY: groundY,
         velY: 0,
         hoverPhase: input.hoverPhase,
         landed: false,
@@ -915,9 +931,9 @@ export function stepGlideVerticalPhysics(input: {
     }
     const nextVelY = Math.min(input.velY + GRAVITY * input.worldDt, -GLIDE_DESCEND_SPEED);
     const nextPosY = input.posY + nextVelY * input.worldDt;
-    if (nextPosY <= 0) {
+    if (nextPosY <= groundY) {
       return {
-        posY: 0,
+        posY: groundY,
         velY: 0,
         hoverPhase: input.hoverPhase,
         landed: true,
@@ -935,10 +951,50 @@ export function stepGlideVerticalPhysics(input: {
 
   const nextVelY = input.velY + GRAVITY * input.worldDt;
   const nextPosY = input.posY + nextVelY * input.worldDt;
-  if (nextPosY <= 0) {
-    return { posY: 0, velY: 0, hoverPhase: 0, landed: true, isHoverCruise: false };
+  if (nextPosY <= groundY) {
+    return { posY: groundY, velY: 0, hoverPhase: 0, landed: true, isHoverCruise: false };
   }
   return { posY: nextPosY, velY: nextVelY, hoverPhase: 0, landed: false, isHoverCruise: false };
+}
+
+/**
+ * Resolves the active floor support height (0 or elevated Sky Bridge topY).
+ * Normal ground jump apex (~2.852m) stays below topY - 0.05 (2.95m) so jumping
+ * underneath a bridge never clips through the deck, while a slow Chill trampoline
+ * launch arriving near startS catches cleanly at prevY >= topY - 0.35 (2.65m).
+ */
+export function resolveSupportGroundY(
+  totoroS: number,
+  prevY: number,
+  platforms: readonly Pick<SkyPlatformInstance, 'startS' | 'endS' | 'topY'>[] | undefined
+): number {
+  if (!platforms || platforms.length === 0) return 0;
+  for (const p of platforms) {
+    if (totoroS < p.startS - 0.35 || totoroS > p.endS + 0.35) continue;
+    const onOrAboveDeck = prevY >= p.topY - 0.05;
+    const catchingFrontEdge = totoroS <= p.startS + 1.2 && prevY >= p.topY - 0.35;
+    if (onOrAboveDeck || catchingFrontEdge) {
+      return p.topY;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Enforces vertical floor separation between ground treats and Sky Bridge ribbons
+ * so ground runners / ground Magnet never pull or collect Sky Bones through the deck,
+ * while both bridge runners (y = 3.0) and Glide hoverers (y = 3.65) collect them cleanly.
+ */
+export function isCollectibleVerticallyReachable(
+  totoroY: number,
+  colY: number,
+  colBaseY: number,
+  forMagnetPull: boolean
+): boolean {
+  if (colBaseY >= SKY_PLATFORM_Y) {
+    return totoroY >= SKY_PLATFORM_Y - 0.1;
+  }
+  return Math.abs(totoroY + 0.55 - colY) < (forMagnetPull ? 2.2 : 1.35);
 }
 
 export function shouldAwardGlideSkyHop(input: {

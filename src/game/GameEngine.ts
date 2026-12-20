@@ -50,6 +50,7 @@ import {
   GLIDE_DURATION,
   GLIDE_EXPIRY_GRACE_SEC,
   GLIDE_SKY_HOP_SCORE_BONUS,
+  isCollectibleVerticallyReachable,
   JUMP_BUFFER_WINDOW,
   JUMP_VELOCITY,
   LANE_SWITCH_SPEED,
@@ -58,12 +59,16 @@ import {
   PACE_PRESETS,
   READY_BONE_S,
   resolveBubbleGuardHit,
+  resolveSupportGroundY,
   resolveWebGLQualityBudget,
   SALMON_MULT_DURATION,
   SCENE_FOG_FAR,
   SCENE_FOG_NEAR,
   shouldAwardBurrowTunnelBonus,
   shouldAwardGlideSkyHop,
+  SKY_PLATFORM_BOUNCE_SCORE_BONUS,
+  SKY_PLATFORM_DROPOFF_GRACE_SEC,
+  SKY_PLATFORM_TRAMPOLINE_LAUNCH_VEL,
   SKYDOME_RADIUS,
   SLIDE_DURATION,
   SLOWMO_DURATION,
@@ -318,6 +323,8 @@ export class GameEngine {
   private glideFlapVisualTimer = 0;
   private glideTrailAccum = 0;
   private skyCamElevation = 0;
+  private currentSupportY = 0;
+  private skyPlatformDropGraceTimer = 0;
   private burrowTimer = 0;
   private burrowPopupGraceTimer = 0;
   private burrowTrailAccum = 0;
@@ -1254,6 +1261,8 @@ export class GameEngine {
     this.glideFlapVisualTimer = 0;
     this.glideTrailAccum = 0;
     this.skyCamElevation = 0;
+    this.currentSupportY = 0;
+    this.skyPlatformDropGraceTimer = 0;
     this.burrowTimer = 0;
     this.burrowPopupGraceTimer = 0;
     this.burrowTrailAccum = 0;
@@ -1407,11 +1416,11 @@ export class GameEngine {
   private requestSlide(): void {
     if (this.state !== 'PLAYING') return;
     if (this.burrowTimer > 0) return;
-    if (this.glideTimer > 0 && (this.glideHovering || this.posY > 0.08)) {
+    if (this.glideTimer > 0 && (this.glideHovering || this.posY > this.currentSupportY + 0.08)) {
       this.setGlideHover(false, true);
       return;
     }
-    if (this.posY > 0.08) {
+    if (this.posY > this.currentSupportY + 0.08) {
       this.velY = Math.min(this.velY, FAST_DROP_VELOCITY);
       this.slideTimer = SLIDE_DURATION;
     } else {
@@ -1688,6 +1697,9 @@ export class GameEngine {
     if (this.glideLandingGraceTimer > 0) {
       this.glideLandingGraceTimer = Math.max(0, this.glideLandingGraceTimer - realDt);
     }
+    if (this.skyPlatformDropGraceTimer > 0) {
+      this.skyPlatformDropGraceTimer = Math.max(0, this.skyPlatformDropGraceTimer - realDt);
+    }
     if (this.glideTimer > 0) {
       this.glideTimer = Math.max(0, this.glideTimer - realDt);
       if (this.glideTimer === 0) {
@@ -1838,12 +1850,45 @@ export class GameEngine {
     }
     this.lastLaneVelocity = realDt > 0 ? (this.lateralX - prevX) / realDt : 0;
 
-    // Jump & slide physics
+    // Jump & slide physics (with two-level Sky Bridge floor support)
+    const supportY =
+      this.burrowTimer > 0
+        ? 0
+        : resolveSupportGroundY(this.totoroS, this.posY, this.activeSegment.skyPlatforms);
+    if (
+      this.currentSupportY > 0 &&
+      supportY === 0 &&
+      this.posY >= this.currentSupportY - 0.15 &&
+      this.burrowTimer <= 0
+    ) {
+      this.skyPlatformDropGraceTimer = Math.max(
+        this.skyPlatformDropGraceTimer,
+        SKY_PLATFORM_DROPOFF_GRACE_SEC
+      );
+    }
+    this.currentSupportY = supportY;
+
+    if (supportY > 0 && this.posY < supportY && this.velY <= 0) {
+      this.posY = supportY;
+      this.velY = 0;
+      if (this.glideDiveSlidePending) {
+        this.glideDiveSlidePending = false;
+        this.slideTimer = SLIDE_DURATION;
+        this.sound.playSlide();
+        this.totoro.triggerSquash(1.24, 0.62, 1.18);
+        this.particles.spawnDustPuff(this.totoroWorldPos, 5);
+      } else {
+        this.sound.playLand();
+        this.totoro.triggerSquash(1.18, 0.78, 1.12);
+        this.particles.spawnDustPuff(this.totoroWorldPos, 4);
+      }
+    }
+
     if (this.jumpBufferTimer > 0) {
       this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - realDt);
-      if (this.posY <= 0.001) {
+      if (this.posY <= supportY + 0.02) {
         this.velY = JUMP_VELOCITY;
-        this.posY = 0.01;
+        this.posY = supportY + 0.01;
         this.slideTimer = 0;
         this.jumpBufferTimer = 0;
         this.sound.playJump();
@@ -1852,7 +1897,7 @@ export class GameEngine {
       }
     }
 
-    if (this.posY > 0 || this.velY > 0 || (this.glideTimer > 0 && this.glideHovering)) {
+    if (this.posY > supportY || this.velY > 0 || (this.glideTimer > 0 && this.glideHovering)) {
       const vert = stepGlideVerticalPhysics({
         posY: this.posY,
         velY: this.velY,
@@ -1860,6 +1905,7 @@ export class GameEngine {
         glideActive: this.glideTimer > 0,
         glideHovering: this.glideHovering,
         hoverPhase: this.glideHoverPhase,
+        groundY: supportY,
       });
       this.posY = vert.posY;
       this.velY = vert.velY;
@@ -1944,9 +1990,9 @@ export class GameEngine {
 
     this.totoro.root.position.copy(this.totoroWorldPos);
     this.totoro.root.rotation.set(0, this.currentYaw, 0);
-    this.totoro.setJumpHeight(this.posY);
+    this.totoro.setJumpHeight(Math.max(0, this.posY - supportY));
 
-    const isJumping = this.posY > 0.05;
+    const isJumping = this.posY > supportY + 0.05;
     const isSliding = this.slideTimer > 0 && !isJumping;
 
     const mood: TotoroMood =
@@ -2142,6 +2188,7 @@ export class GameEngine {
     this.particles.update(worldDt);
 
     const prevTotoroSInSeg = didTurn ? Math.max(0, this.totoroS - ds) : this.totoroS - ds;
+    this.checkTrampolines(prevTotoroSInSeg, prevLateralX, prevPosY);
     if (this.checkObstacleCollisions(prevTotoroSInSeg, prevLateralX, prevPosY)) return;
     this.checkCollectibles(realDt);
 
@@ -2230,6 +2277,70 @@ export class GameEngine {
     );
   }
 
+  private checkTrampolines(
+    prevTotoroS: number,
+    prevLateralX: number,
+    prevPosY: number
+  ): void {
+    if (this.burrowTimer > 0) return;
+    if (this.glideTimer > 0 && this.glideHovering) return;
+
+    const trampolines = this.activeSegment.trampolines;
+    if (!trampolines || trampolines.length === 0) return;
+
+    for (const tramp of trampolines) {
+      if (tramp.triggered) continue;
+
+      const swept = testSweptRelativeS(
+        prevTotoroS,
+        this.totoroS,
+        tramp.s,
+        tramp.s,
+        tramp.halfDepth + 0.55
+      );
+      if (!swept.overlapsS) continue;
+
+      const latAtHit = lerp(prevLateralX, this.lateralX, swept.tClosest);
+      const yAtHit = lerp(prevPosY, this.posY, swept.tClosest);
+      if (Math.abs(latAtHit - tramp.centerX) > tramp.halfWidth + 0.45) continue;
+      if (yAtHit > 1.25) continue;
+
+      tramp.triggered = true;
+      tramp.bounceAnim = 1.0;
+
+      this.velY = SKY_PLATFORM_TRAMPOLINE_LAUNCH_VEL;
+      this.posY = Math.max(this.posY, 0.15);
+      this.slideTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.glideDiveSlidePending = false;
+      this.excitedTimer = Math.max(this.excitedTimer, 1.4);
+
+      this.score += SKY_PLATFORM_BOUNCE_SCORE_BONUS * this.getScoreMultiplier();
+      if (this.score > this.bestScore) {
+        this.bestScore = Math.floor(this.score);
+        this.isNewBest = true;
+      }
+
+      this.sound.playTrampolineBoing();
+      this.totoro.triggerSquash(0.76, 1.38, 0.88);
+      const trampWorld = this.segmentPointToWorld(
+        this.activeSegment,
+        tramp.s,
+        tramp.centerX,
+        0.35
+      );
+      this.particles.spawnTreatBurst(trampWorld, 0xffd43b);
+      this.particles.spawnDustPuff(trampWorld, 8);
+      this.hud.spawnPopup(
+        'BOING! SKY DECK!',
+        '#ffd43b',
+        trampWorld.clone().add(new THREE.Vector3(0, 1.9, 0)),
+        1.22
+      );
+      break;
+    }
+  }
+
   private checkObstacleCollisions(
     prevTotoroS: number,
     prevLateralX: number,
@@ -2253,7 +2364,8 @@ export class GameEngine {
       const latAtHit = lerp(prevLateralX, this.lateralX, swept.tClosest);
       const yAtHit = lerp(prevPosY, this.posY, swept.tClosest);
       const tMinYAtHit = yAtHit;
-      const tMaxYAtHit = yAtHit + (this.slideTimer > 0 && yAtHit <= 0.05 ? 0.48 : 1.00);
+      const tMaxYAtHit =
+        yAtHit + (this.slideTimer > 0 && yAtHit <= this.currentSupportY + 0.05 ? 0.48 : 1.0);
 
       if (this.burrowTimer > 0) {
         if (
@@ -2412,6 +2524,7 @@ export class GameEngine {
       if (tMaxYAtHit <= obs.minY || tMinYAtHit >= obs.maxY) continue;
       if (this.burrowPopupGraceTimer > 0) continue;
       if (this.glideLandingGraceTimer > 0 && (obs.kind !== 'anvil' || obs.minY <= 0.05)) continue;
+      if (this.skyPlatformDropGraceTimer > 0 && (obs.kind !== 'anvil' || obs.minY <= 0.05)) continue;
 
       if (this.zoomiesTimer > 0) {
         obs.hit = true;
@@ -2586,7 +2699,10 @@ export class GameEngine {
     for (const col of this.activeSegment.collectibles) {
       if (col.collected) continue;
 
-      if (pullDistSq > 0) {
+      if (
+        pullDistSq > 0 &&
+        isCollectibleVerticallyReachable(this.posY, col.y, col.baseY, true)
+      ) {
         const ds = col.s - this.totoroS;
         const dx = col.x - this.lateralX;
         const distSq = ds * ds + dx * dx;
@@ -2603,7 +2719,7 @@ export class GameEngine {
       if (
         Math.abs(this.totoroS - col.s) < 1.15 &&
         Math.abs(this.lateralX - col.x) < 1.15 &&
-        Math.abs(this.posY + 0.55 - col.y) < 1.35
+        isCollectibleVerticallyReachable(this.posY, col.y, col.baseY, false)
       ) {
         col.collected = true;
         col.mesh.visible = false;
@@ -2693,6 +2809,8 @@ export class GameEngine {
     this.glideFlapVisualTimer = 0;
     this.glideTrailAccum = 0;
     this.skyCamElevation = 0;
+    this.currentSupportY = 0;
+    this.skyPlatformDropGraceTimer = 0;
     this.burrowTimer = 0;
     this.burrowPopupGraceTimer = 0;
     this.burrowTrailAccum = 0;
@@ -2857,7 +2975,14 @@ export class GameEngine {
   private applyChaseCamera(dt: number, snap: boolean): void {
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     const targetSkyElev =
-      this.posY > 1.8 && (this.glideTimer > 0 || this.glideLandingGraceTimer > 0) ? 1 : 0;
+      this.currentSupportY > 0 ||
+      this.posY >= 2.9 ||
+      (this.posY > 1.8 &&
+        (this.glideTimer > 0 ||
+          this.glideLandingGraceTimer > 0 ||
+          this.skyPlatformDropGraceTimer > 0))
+        ? 1
+        : 0;
     if (snap) {
       this.skyCamElevation = targetSkyElev;
     } else {

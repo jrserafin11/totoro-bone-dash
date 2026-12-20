@@ -359,6 +359,14 @@ export function createBoardwalkTexture(): THREE.CanvasTexture {
     drawNail(splitX + 30, y + 92);
   }
 
+  // Crisp 3-lane guide strips matching LANE_OFFSETS = [-2.1, 0, 2.1] inside TRACK_WIDTH = 7.2
+  for (const lx of [340, 684]) {
+    ctx.fillStyle = '#3a2010';
+    ctx.fillRect(lx - 11, 0, 22, 1024);
+    ctx.fillStyle = '#fff3c4';
+    ctx.fillRect(lx - 6, 0, 12, 1024);
+  }
+
   // Side boardwalk curb trim + ink line
   ctx.fillStyle = '#8e4e1c';
   ctx.fillRect(0, 0, 38, 1024);
@@ -1343,5 +1351,132 @@ export function createSprinklerTargetTexture(): THREE.CanvasTexture {
   sprinklerTargetTex = tex;
   return tex;
 }
+
+let canyonTrestleTex: THREE.CanvasTexture | null = null;
+export function createCanyonTrestleTexture(): THREE.CanvasTexture {
+  if (canyonTrestleTex) return canyonTrestleTex;
+  const [canvas, ctx] = makeCanvas(1024, 1024);
+
+  // Weathered desert mine-cart timber planks
+  ctx.fillStyle = '#9c6239';
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  const plankHeight = 128;
+  const colors = ['#a86c42', '#8e5630', '#b27447', '#945b35'];
+
+  for (let row = 0; row < 8; row++) {
+    const y = row * plankHeight;
+    ctx.fillStyle = colors[row % colors.length];
+    ctx.fillRect(0, y, 1024, plankHeight);
+
+    // Dry weathered wood grain streaks
+    ctx.strokeStyle = 'rgba(56, 29, 14, 0.34)';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(40, y + 34);
+    ctx.bezierCurveTo(260, y + 18, 490, y + 54, 780, y + 28);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(150, y + 90);
+    ctx.bezierCurveTo(420, y + 74, 700, y + 104, 960, y + 86);
+    ctx.stroke();
+
+    // Sun-bleached top highlight & deep ink plank gap
+    ctx.fillStyle = 'rgba(255, 228, 186, 0.25)';
+    ctx.fillRect(0, y, 1024, 7);
+    ctx.fillStyle = '#24130a';
+    ctx.fillRect(0, y + plankHeight - 10, 1024, 10);
+
+    // Staggered plank seam + iron bolts
+    const splitX = row % 2 === 0 ? 340 : 684;
+    ctx.fillStyle = '#24130a';
+    ctx.fillRect(splitX - 3, y, 8, plankHeight);
+
+    for (const [bx, by] of [
+      [62, y + 34],
+      [62, y + 90],
+      [962, y + 34],
+      [962, y + 90],
+      [splitX - 24, y + 34],
+      [splitX + 26, y + 90],
+    ]) {
+      ctx.fillStyle = '#2d2933';
+      ctx.beginPath();
+      ctx.arc(bx, by, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.35)';
+      ctx.beginPath();
+      ctx.arc(bx - 2, by - 2, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Crisp 3-lane iron rail / guide runners matching LANE_OFFSETS = [-2.1, 0, 2.1]
+  for (const lx of [340, 684]) {
+    ctx.fillStyle = '#24130a';
+    ctx.fillRect(lx - 13, 0, 26, 1024);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(lx - 7, 0, 14, 1024);
+  }
+
+  // Rugged timber side stringers
+  ctx.fillStyle = '#5c3118';
+  ctx.fillRect(0, 0, 42, 1024);
+  ctx.fillRect(982, 0, 42, 1024);
+  ctx.fillStyle = '#1b0f0a';
+  ctx.fillRect(42, 0, 9, 1024);
+  ctx.fillRect(973, 0, 9, 1024);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  canyonTrestleTex = tex;
+  return tex;
+}
+
+let trampolinePadTex: THREE.CanvasTexture | null = null;
+export function createTrampolinePadTexture(): THREE.CanvasTexture {
+  if (trampolinePadTex) return trampolinePadTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+  const cx = 256;
+  const cy = 256;
+
+  // Base bright red ACME rubber pad
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Concentric bold cartoon bullseye rings
+  const rings: Array<[number, string]> = [
+    [244, '#18181b'],
+    [224, '#ef4444'],
+    [176, '#18181b'],
+    [160, '#facc15'],
+    [112, '#18181b'],
+    [96, '#ef4444'],
+    [48, '#18181b'],
+    [34, '#fde047'],
+  ];
+  for (const [r, col] of rings) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = col;
+    ctx.fill();
+  }
+
+  // Specular cartoon arc highlight
+  ctx.beginPath();
+  ctx.arc(cx, cy, 192, Math.PI * 1.15, Math.PI * 1.55);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  trampolinePadTex = tex;
+  return tex;
+}
+
 
 

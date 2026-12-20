@@ -237,6 +237,30 @@ export interface CollectibleInstance {
   phase: number;
 }
 
+export interface SkyPlatformInstance {
+  id: number;
+  startS: number;
+  endS: number;
+  topY: number;
+  deckThickness: number;
+  biome: BiomeId;
+  mesh: THREE.Group;
+}
+
+export interface TrampolineInstance {
+  id: number;
+  s: number;
+  lane: number;
+  centerX: number;
+  halfWidth: number;
+  halfDepth: number;
+  triggered: boolean;
+  mesh: THREE.Group;
+  padMesh: THREE.Object3D;
+  ringMesh: THREE.Object3D;
+  bounceAnim: number;
+}
+
 export interface TrackSegment {
   id: number;
   origin: THREE.Vector3;
@@ -248,6 +272,8 @@ export interface TrackSegment {
   group: THREE.Group;
   obstacles: ObstacleInstance[];
   collectibles: CollectibleInstance[];
+  skyPlatforms: SkyPlatformInstance[];
+  trampolines: TrampolineInstance[];
   tumbleweeds: TumbleweedProp[];
   animatedProps: AnimatedSceneryProp[];
   leftBranch: TrackSegment | null;

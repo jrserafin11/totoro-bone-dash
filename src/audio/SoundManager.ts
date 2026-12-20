@@ -371,6 +371,15 @@ export class SoundManager {
     setTimeout(() => this.playTone(587, 988, 0.14, 'sine', 0.12), 70);
   }
 
+  public playTrampolineBoing(): void {
+    if (this.muted || !this.getReadyContext()) return;
+    // Classic Looney Tunes coiled spring boing + bright launch sparkle
+    this.playTone(165, 620, 0.14, 'sine', 0.22);
+    setTimeout(() => this.playTone(560, 290, 0.11, 'sine', 0.16), 95);
+    setTimeout(() => this.playTone(300, 960, 0.16, 'triangle', 0.18), 165);
+    setTimeout(() => this.playTone(1046, 1318, 0.12, 'sine', 0.12), 210);
+  }
+
   public playSmashObstacle(): void {
     // Punchy Looney Tunes obstacle bash
     this.playTone(320, 120, 0.14, 'square', 0.16);

@@ -27,6 +27,11 @@ import {
   QUICK_TURN_MIN_UTURN_LEN,
   QUICK_TURN_REACTION_SEC,
   READY_BONE_S,
+  SKY_PLATFORM_BONE_OFFSET_Y,
+  SKY_PLATFORM_END_CLEARANCE,
+  SKY_PLATFORM_MIN_SEG_LEN,
+  SKY_PLATFORM_TRAMPOLINE_LEAD,
+  SKY_PLATFORM_Y,
   STRAIGHT_CHUNK_MAX,
   STRAIGHT_CHUNK_MIN,
   STRAIGHT_LOOKAHEAD_DEPTH,
@@ -92,6 +97,7 @@ import {
   createSprinklerObstacle,
   createTennisBallObstacle,
 } from '../entities/Obstacles';
+import { createAcmeTrampoline, createSkyBridge } from './SkyPlatforms';
 
 export interface SegmentPlan {
   remainingStraightMeters: number;
@@ -284,6 +290,10 @@ export class TrackManager {
   private readonly scene: THREE.Scene;
   private nextSegmentId = 1;
   private nextCollectibleId = 1;
+  private nextSkyPlatformId = 1;
+  private nextTrampolineId = 1;
+  private skyBridgeCooldown = 0;
+  private skyBridgesSpawnedThisRun = 0;
   private simTime = 0;
   private segments: TrackSegment[] = [];
   private retiredSegments: TrackSegment[] = [];
@@ -320,6 +330,8 @@ export class TrackManager {
   public reset(pace: PaceMode, stage: BiomeId = 'park'): TrackSegment {
     this.clearAll();
     this.simTime = 0;
+    this.skyBridgeCooldown = 0;
+    this.skyBridgesSpawnedThisRun = 0;
     this.pace = pace;
     this.stage = stage;
     this.currentSpeed = PACE_PRESETS[pace].startSpeed;
@@ -533,6 +545,26 @@ export class TrackManager {
 
       for (const prop of seg.animatedProps) {
         prop.update(time, dt);
+      }
+
+      for (const tramp of seg.trampolines) {
+        const pulse = 0.94 + Math.sin(time * 6.5 + tramp.id) * 0.09;
+        tramp.ringMesh.scale.setScalar(tramp.triggered ? 1.15 : pulse);
+        tramp.ringMesh.position.y = 0.72 + Math.sin(time * 5.0 + tramp.id) * 0.09;
+        tramp.ringMesh.rotation.z += dt * 1.8;
+        if (tramp.bounceAnim > 0) {
+          tramp.bounceAnim = Math.max(0, tramp.bounceAnim - dt * 3.8);
+          const springOffset = Math.sin(tramp.bounceAnim * Math.PI * 3) * 0.16 * tramp.bounceAnim;
+          tramp.padMesh.position.y = 0.44 + springOffset;
+          tramp.padMesh.scale.set(
+            1 + Math.abs(springOffset) * 0.65,
+            1 - springOffset * 0.85,
+            1 + Math.abs(springOffset) * 0.65
+          );
+        } else {
+          tramp.padMesh.position.y = 0.44;
+          tramp.padMesh.scale.set(1, 1, 1);
+        }
       }
 
       const straightOffset = straightOffsetMap.get(seg.id);
@@ -937,6 +969,8 @@ export class TrackManager {
     this.segmentPlans.clear();
     this.segmentTreatSchedules.clear();
     this.simTime = 0;
+    this.skyBridgeCooldown = 0;
+    this.skyBridgesSpawnedThisRun = 0;
   }
 
   private computeBiomeAt(): BiomeId {
@@ -1342,6 +1376,8 @@ export class TrackManager {
       group,
       obstacles: [],
       collectibles: [],
+      skyPlatforms: [],
+      trampolines: [],
       tumbleweeds,
       animatedProps,
       leftBranch: null,
@@ -2927,14 +2963,11 @@ export class TrackManager {
       cursor = firstObstacleStartS;
       openingAnvilRowIdx = Math.random() < 0.5 ? 1 : 2;
     } else {
-      const enterLane = Math.floor(Math.random() * 3) - 1;
-      const startBoneS = segment.isQuickTurn ? 5.0 : 4.5;
-      this.spawnBoneLine(segment, enterLane, startBoneS, 2, 2.8, 0.55);
       cursor = startSafeS + 2;
     }
 
     let rowIdx = 0;
-    const allowIncoming = !segment.isQuickTurn && segment.length >= INCOMING_HAZARD_MIN_SEG_LEN;
+    const baseAllowIncoming = !segment.isQuickTurn && segment.length >= INCOMING_HAZARD_MIN_SEG_LEN;
 
     // 400m+ surface-matched Park set-piece events: Sprinklers on grass lawn, Ice Cream Rush on sidewalk
     const hasSprinklerGauntlet =
@@ -2942,11 +2975,90 @@ export class TrackManager {
       isGrassLawn &&
       !segment.isQuickTurn &&
       pathDist >= 385 &&
-      allowIncoming &&
+      baseAllowIncoming &&
       sprinklerEndLimit >= 26;
     const hasIceCreamRush =
       !isFirst && isSidewalk && !segment.isQuickTurn && pathDist >= 385 && segment.length >= 60;
     const hasParkSetPiece = hasSprinklerGauntlet || hasIceCreamRush;
+
+    // Elevated 3-Lane Sky Bridge + ACME Springboard Trampoline (eligible straight segments only)
+    let bridgeInfo: { trampS: number; startS: number; endS: number } | null = null;
+    const canHostSkyBridge =
+      !isFirst &&
+      !segment.isQuickTurn &&
+      segment.length >= SKY_PLATFORM_MIN_SEG_LEN &&
+      !hasParkSetPiece;
+    if (
+      canHostSkyBridge &&
+      this.skyBridgeCooldown <= 0 &&
+      (this.skyBridgesSpawnedThisRun === 0 || Math.random() < 0.48)
+    ) {
+      const trampS = segment.length >= 76 ? 13 : 12;
+      const bridgeStartS = trampS + SKY_PLATFORM_TRAMPOLINE_LEAD;
+      const maxEndS = segment.length - SKY_PLATFORM_END_CLEARANCE;
+      const bridgeEndS = Math.min(
+        maxEndS,
+        bridgeStartS + Math.min(44, Math.max(24, Math.floor(segment.length * 0.48)))
+      );
+      if (bridgeEndS >= bridgeStartS + 16) {
+        const trampLane = Math.floor(Math.random() * 3) - 1;
+        const tramp = createAcmeTrampoline(
+          this.nextTrampolineId++,
+          trampS,
+          trampLane,
+          LANE_OFFSETS[trampLane + 1]
+        );
+        segment.trampolines.push(tramp);
+        segment.group.add(tramp.mesh);
+
+        const bridge = createSkyBridge(
+          this.nextSkyPlatformId++,
+          segment.biome,
+          bridgeStartS,
+          bridgeEndS
+        );
+        segment.skyPlatforms.push(bridge);
+        segment.group.add(bridge.mesh);
+
+        // Road lead-in guide bones straight onto the ACME Trampoline
+        this.spawnBoneLine(segment, trampLane, Math.max(4.0, trampS - 6.5), 3, 2.2, 0.55);
+
+        // Juicy weaving Sky Bone Ribbons across the 3 lanes on the upper deck (never touches TreatScheduleState)
+        const skyBoneY = SKY_PLATFORM_Y + SKY_PLATFORM_BONE_OFFSET_Y;
+        const patternStartLane = Math.floor(Math.random() * 3) - 1;
+        let skyLane = patternStartLane;
+        let weaveDir = skyLane === 1 ? -1 : skyLane === -1 ? 1 : Math.random() < 0.5 ? 1 : -1;
+        let skyStep = 0;
+        for (let bs = bridgeStartS + 2.5; bs <= bridgeEndS - 2.0; bs += 2.4) {
+          this.addCollectible(segment, 'bone', skyLane, LANE_OFFSETS[skyLane + 1], bs, skyBoneY);
+          skyStep++;
+          if (skyStep % 3 === 0) {
+            skyLane += weaveDir;
+            if (skyLane >= 1) {
+              skyLane = 1;
+              weaveDir = -1;
+            } else if (skyLane <= -1) {
+              skyLane = -1;
+              weaveDir = 1;
+            }
+          }
+        }
+
+        bridgeInfo = { trampS, startS: bridgeStartS, endS: bridgeEndS };
+        this.skyBridgeCooldown = 1;
+        this.skyBridgesSpawnedThisRun += 1;
+      }
+    } else if (canHostSkyBridge) {
+      this.skyBridgeCooldown = Math.max(0, this.skyBridgeCooldown - 1);
+    }
+
+    if (!isFirst && bridgeInfo === null) {
+      const enterLane = Math.floor(Math.random() * 3) - 1;
+      const startBoneS = segment.isQuickTurn ? 5.0 : 4.5;
+      this.spawnBoneLine(segment, enterLane, startBoneS, 2, 2.8, 0.55);
+    }
+
+    const allowIncoming = baseAllowIncoming && bridgeInfo === null;
 
     if (hasSprinklerGauntlet) {
       const eventStart = 24;
@@ -3185,6 +3297,19 @@ export class TrackManager {
         pendingOncomingReward = null;
       }
 
+      if (bridgeInfo) {
+        if (cursor >= bridgeInfo.trampS - 5 && cursor <= bridgeInfo.trampS + 6) {
+          cursor = Math.max(cursor + 6, bridgeInfo.trampS + 7);
+          rowIdx++;
+          continue;
+        }
+        if (cursor >= bridgeInfo.endS - 1 && cursor <= bridgeInfo.endS + 14) {
+          cursor = Math.max(cursor + 6, bridgeInfo.endS + 14.5);
+          rowIdx++;
+          continue;
+        }
+      }
+
       if (clearMaxS >= 0 && cursor >= clearMinS - 6 && cursor <= clearMaxS + 4) {
         if (isDesert && !segment.isQuickTurn && rowIdx === openingAnvilRowIdx) {
           deferredAnvil = true;
@@ -3194,8 +3319,11 @@ export class TrackManager {
         continue;
       }
 
+      const suppressAnvils =
+        bridgeInfo !== null && cursor >= bridgeInfo.startS - 6 && cursor <= bridgeInfo.endS + 6;
       const isGentleOpeningRow = isFirst && rowIdx === 0;
       const forceAnvil =
+        !suppressAnvils &&
         !isGentleOpeningRow &&
         isDesert &&
         !segment.isQuickTurn &&
@@ -3215,7 +3343,8 @@ export class TrackManager {
         treatSchedule,
         forceAnvil,
         forceSprinkler,
-        isGentleOpeningRow
+        isGentleOpeningRow,
+        suppressAnvils
       );
       rowIdx++;
     }
@@ -3253,7 +3382,8 @@ export class TrackManager {
     treatSchedule: TreatScheduleState,
     forceAnvil = false,
     forceSprinkler = false,
-    isGentleOpeningRow = false
+    isGentleOpeningRow = false,
+    suppressAnvils = false
   ): number {
     const preset = PACE_PRESETS[this.pace];
     const absDist = pathDist + s;
@@ -3274,7 +3404,7 @@ export class TrackManager {
       roll = roll < 0.5 ? 0.4 : roll < 0.8 ? 0.65 : 0.82;
     }
 
-    if (forceAnvil || (isDesert && !isGentleOpeningRow && roll < 0.28)) {
+    if (!suppressAnvils && (forceAnvil || (isDesert && !isGentleOpeningRow && roll < 0.28))) {
       const shuffled = this.shuffledLanes();
       const openLane = shuffled[0];
       const anvilCount = Math.random() < 0.45 ? 2 : 1;
