@@ -4,6 +4,9 @@ import {
   LAYER2_PLATFORM_WIDTH,
   LAYER2_PLATFORM_Y,
   LAYER2_RAMP_LENGTH,
+  LAYER3_DECK_THICKNESS,
+  LAYER3_GHOST_OPACITY,
+  LAYER3_SKYWAY_Y,
   SKY_PLATFORM_DECK_THICKNESS,
   SKY_PLATFORM_Y,
   TRACK_WIDTH,
@@ -12,6 +15,7 @@ import type {
   BiomeId,
   LanePlatformInstance,
   Layer2PlatformTheme,
+  Layer3SkywayInstance,
   SkyPlatformInstance,
   TrampolineInstance,
 } from '../game/types';
@@ -24,7 +28,9 @@ import {
   createTrampolinePadTexture,
   getSharedBasicMaterial,
   getSharedGeometry,
+  getToonGradientMap,
   getToonMaterial,
+  markSharedMaterial,
 } from '../rendering/ToonMaterials';
 
 function createTiledDeckGeometry(
@@ -655,4 +661,372 @@ export function createLanePlatform(
     mesh: group,
   };
 }
+
+// ============================================================================
+// Layer 3: Rare Long Elevated High Skyway Deck (y = 5.6, auto-translucent)
+// ============================================================================
+
+interface Layer3MaterialSet {
+  all: THREE.Material[];
+  parkDeck: THREE.MeshToonMaterial;
+  canyonDeck: THREE.MeshToonMaterial;
+  parkTrim: THREE.MeshToonMaterial;
+  canyonTrim: THREE.MeshToonMaterial;
+  parkRail: THREE.MeshToonMaterial;
+  canyonRail: THREE.MeshToonMaterial;
+  parkPost: THREE.MeshToonMaterial;
+  canyonPost: THREE.MeshToonMaterial;
+  vine: THREE.MeshToonMaterial;
+  lanternBody: THREE.MeshBasicMaterial;
+  lanternCap: THREE.MeshToonMaterial;
+  goldArch: THREE.MeshToonMaterial;
+  banner: THREE.MeshToonMaterial;
+  star: THREE.MeshBasicMaterial;
+  outline: THREE.MeshBasicMaterial;
+}
+
+let layer3Materials: Layer3MaterialSet | null = null;
+let currentLayer3Opacity = LAYER3_GHOST_OPACITY;
+
+function makeLayer3Toon(
+  color: number,
+  map?: THREE.Texture
+): THREE.MeshToonMaterial {
+  const mat = markSharedMaterial(
+    new THREE.MeshToonMaterial({
+      color,
+      gradientMap: getToonGradientMap(),
+      map: map ?? null,
+      transparent: true,
+      opacity: currentLayer3Opacity,
+      depthWrite: currentLayer3Opacity >= 0.85,
+    })
+  );
+  return mat;
+}
+
+function makeLayer3Basic(
+  color: number,
+  side: THREE.Side = THREE.FrontSide
+): THREE.MeshBasicMaterial {
+  return markSharedMaterial(
+    new THREE.MeshBasicMaterial({
+      color,
+      side,
+      transparent: true,
+      opacity: currentLayer3Opacity,
+      depthWrite: currentLayer3Opacity >= 0.85,
+    })
+  );
+}
+
+function getLayer3Materials(): Layer3MaterialSet {
+  if (layer3Materials) return layer3Materials;
+
+  const parkDeck = makeLayer3Toon(0xffe9b5, createBoardwalkTexture());
+  const canyonDeck = makeLayer3Toon(0xffffff, createCanyonTrestleTexture());
+  const parkTrim = makeLayer3Toon(0x7c441c);
+  const canyonTrim = makeLayer3Toon(0x562f18);
+  const parkRail = makeLayer3Toon(0xfacc15);
+  const canyonRail = makeLayer3Toon(0x9a5c32);
+  const parkPost = makeLayer3Toon(0x6b3e1b);
+  const canyonPost = makeLayer3Toon(0x4b2814);
+  const vine = makeLayer3Toon(0x3ca342);
+  const lanternBody = makeLayer3Basic(0xffe066);
+  const lanternCap = makeLayer3Toon(0x2a2438);
+  const goldArch = makeLayer3Toon(0xffd43b);
+  const banner = makeLayer3Toon(0xff4757);
+  const star = makeLayer3Basic(0xfff3b0);
+  const outline = makeLayer3Basic(0x161221, THREE.BackSide);
+
+  layer3Materials = {
+    all: [
+      parkDeck,
+      canyonDeck,
+      parkTrim,
+      canyonTrim,
+      parkRail,
+      canyonRail,
+      parkPost,
+      canyonPost,
+      vine,
+      lanternBody,
+      lanternCap,
+      goldArch,
+      banner,
+      star,
+      outline,
+    ],
+    parkDeck,
+    canyonDeck,
+    parkTrim,
+    canyonTrim,
+    parkRail,
+    canyonRail,
+    parkPost,
+    canyonPost,
+    vine,
+    lanternBody,
+    lanternCap,
+    goldArch,
+    banner,
+    star,
+    outline,
+  };
+  return layer3Materials;
+}
+
+function addLayer3Outline(mesh: THREE.Mesh, scale: number, outlineMat: THREE.MeshBasicMaterial): void {
+  const out = new THREE.Mesh(mesh.geometry, outlineMat);
+  out.scale.setScalar(scale);
+  mesh.add(out);
+}
+
+/**
+ * Smoothly updates the shared Layer 3 overhead material set opacity without
+ * flipping `transparent` (zero shader recompilation hitches, zero GPU leaks).
+ */
+export function setLayer3OverheadOpacity(alpha: number): void {
+  const clamped = Math.max(0.05, Math.min(1.0, alpha));
+  currentLayer3Opacity = clamped;
+  const set = getLayer3Materials();
+  const writeDepth = clamped >= 0.85;
+  for (const mat of set.all) {
+    if (mat === set.outline) {
+      mat.opacity = clamped <= 0.2 ? clamped * 0.45 : clamped;
+      mat.depthWrite = false;
+    } else {
+      mat.opacity = clamped;
+      mat.depthWrite = writeDepth;
+    }
+  }
+}
+
+export function getLayer3OverheadState(): {
+  opacity: number;
+  depthWrite: boolean;
+  materialCount: number;
+} {
+  const set = getLayer3Materials();
+  return {
+    opacity: currentLayer3Opacity,
+    depthWrite: set.parkDeck.depthWrite,
+    materialCount: set.all.length,
+  };
+}
+
+/**
+ * Builds one chunk of a rare, multi-segment Layer 3 High Skyway Deck at y = 5.6.
+ * Outer ground-to-skyway support pillars sit strictly outside |x| = 4.3 so
+ * ground lanes and Layer 2 rooftop platforms underneath stay 100% clear.
+ * Only the single UV-tiled deck BoxGeometry is unshared (disposed cleanly by
+ * disposeObject3DResources); every other geometry and material is shared.
+ */
+export function createLayer3SkywayChunk(
+  id: number,
+  skywayGroupId: number,
+  biome: BiomeId,
+  startS: number,
+  endS: number,
+  isStartChunk: boolean,
+  isEndChunk: boolean,
+  trampoline: TrampolineInstance | null
+): Layer3SkywayInstance {
+  const chunkLen = Math.max(8, endS - startS);
+  const centerS = (startS + endS) * 0.5;
+  const isPark = biome === 'park';
+  const mats = getLayer3Materials();
+
+  const group = new THREE.Group();
+  group.position.set(0, 0, -centerS);
+
+  // Single unshared UV-tiled deck geometry (disposed cleanly with segment group)
+  const deckMat = isPark ? mats.parkDeck : mats.canyonDeck;
+  const deck = new THREE.Mesh(
+    createTiledDeckGeometry(
+      TRACK_WIDTH,
+      LAYER3_DECK_THICKNESS,
+      chunkLen,
+      1,
+      Math.max(1, Math.round(chunkLen / 6.5))
+    ),
+    deckMat
+  );
+  deck.position.set(0, LAYER3_SKYWAY_Y - LAYER3_DECK_THICKNESS / 2, 0);
+  deck.receiveShadow = true;
+  deck.castShadow = false;
+  group.add(deck);
+
+  // Shared overhead trim beams & safety rails (auto-translucent!)
+  const trimMat = isPark ? mats.parkTrim : mats.canyonTrim;
+  const railMat = isPark ? mats.parkRail : mats.canyonRail;
+  const postMat = isPark ? mats.parkPost : mats.canyonPost;
+
+  const beamGeo = getSharedGeometry('l3:unit_beam', () => new THREE.BoxGeometry(0.28, 0.36, 1));
+  const railGeo = getSharedGeometry('l3:unit_rail', () => new THREE.BoxGeometry(0.16, 0.14, 1));
+  const girderGeo = getSharedGeometry(
+    'l3:cross_girder',
+    () => new THREE.BoxGeometry(TRACK_WIDTH + 1.8, 0.24, 0.38)
+  );
+  const railPostGeo = getSharedGeometry(
+    'l3:rail_post',
+    () => new THREE.BoxGeometry(0.22, 0.58, 0.22)
+  );
+  const vineGeo = getSharedGeometry('l3:park_vine', () => new THREE.DodecahedronGeometry(0.28, 0));
+  const lanternBodyGeo = getSharedGeometry(
+    'l3:lantern_body',
+    () => new THREE.CylinderGeometry(0.15, 0.15, 0.28, 8)
+  );
+  const lanternCapGeo = getSharedGeometry(
+    'l3:lantern_cap',
+    () => new THREE.ConeGeometry(0.21, 0.16, 8)
+  );
+
+  for (const side of [-1, 1]) {
+    const beam = new THREE.Mesh(beamGeo, trimMat);
+    beam.position.set(side * (TRACK_WIDTH / 2 + 0.10), LAYER3_SKYWAY_Y - 0.18, 0);
+    beam.scale.z = chunkLen + 0.2;
+    addLayer3Outline(beam, 1.04, mats.outline);
+    group.add(beam);
+
+    const rail = new THREE.Mesh(railGeo, railMat);
+    rail.position.set(side * (TRACK_WIDTH / 2 - 0.10), LAYER3_SKYWAY_Y + 0.42, 0);
+    rail.scale.z = chunkLen;
+    addLayer3Outline(rail, 1.04, mats.outline);
+    group.add(rail);
+  }
+
+  // Outer ground-to-skyway support pillars (solid shared toon, strictly OUTSIDE |x| = 4.3!)
+  const pillarX = 4.35;
+  const pillarH = LAYER3_SKYWAY_Y - 0.20;
+  const groundPillarMat = getToonMaterial(isPark ? 0x6b3e1b : 0x4b2814);
+  const groundCollarMat = getToonMaterial(isPark ? 0x7c441c : 0x334155);
+  const pillarGeo = isPark
+    ? getSharedGeometry('l3:park_pillar', () => new THREE.CylinderGeometry(0.24, 0.30, pillarH, 8))
+    : getSharedGeometry('l3:canyon_pillar', () => new THREE.BoxGeometry(0.46, pillarH, 0.46));
+  const collarGeo = getSharedGeometry(
+    'l3:pillar_collar',
+    () => new THREE.BoxGeometry(0.66, 0.24, 0.66)
+  );
+  const braceGeo = getSharedGeometry('l3:canyon_brace', () => new THREE.BoxGeometry(0.16, 5.4, 0.20));
+
+  const bayCount = Math.max(2, Math.round(chunkLen / 16));
+  for (let i = 0; i <= bayCount; i++) {
+    const zLocal = -chunkLen / 2 + 1.2 + (i * (chunkLen - 2.4)) / bayCount;
+
+    const girder = new THREE.Mesh(girderGeo, trimMat);
+    girder.position.set(0, LAYER3_SKYWAY_Y - 0.36, zLocal);
+    addLayer3Outline(girder, 1.03, mats.outline);
+    group.add(girder);
+
+    for (const side of [-1, 1]) {
+      const px = side * pillarX;
+      const pillar = new THREE.Mesh(pillarGeo, groundPillarMat);
+      pillar.position.set(px, pillarH / 2, zLocal);
+      pillar.castShadow = true;
+      addCartoonOutline(pillar, 1.05);
+      group.add(pillar);
+
+      const collar = new THREE.Mesh(collarGeo, groundCollarMat);
+      collar.position.set(px, 0.12, zLocal);
+      addCartoonOutline(collar, 1.05);
+      group.add(collar);
+
+      const rPost = new THREE.Mesh(railPostGeo, postMat);
+      rPost.position.set(side * (TRACK_WIDTH / 2 - 0.10), LAYER3_SKYWAY_Y + 0.29, zLocal);
+      addLayer3Outline(rPost, 1.05, mats.outline);
+      group.add(rPost);
+
+      if (isPark) {
+        const vine = new THREE.Mesh(vineGeo, mats.vine);
+        vine.position.set(side * (TRACK_WIDTH / 2 + 0.26), LAYER3_SKYWAY_Y - 0.22, zLocal);
+        vine.scale.set(0.95, 1.3, 1.15);
+        addLayer3Outline(vine, 1.07, mats.outline);
+        group.add(vine);
+
+        const lx = side * (TRACK_WIDTH / 2 - 0.10);
+        const ly = LAYER3_SKYWAY_Y + 0.78;
+        const lantern = new THREE.Mesh(lanternBodyGeo, mats.lanternBody);
+        lantern.position.set(lx, ly, zLocal);
+        group.add(lantern);
+
+        const cap = new THREE.Mesh(lanternCapGeo, mats.lanternCap);
+        cap.position.set(lx, ly + 0.20, zLocal);
+        addLayer3Outline(cap, 1.07, mats.outline);
+        group.add(cap);
+      } else if (i < bayCount) {
+        // Outer Canyon X-braces kept strictly outside |x| = 4.5
+        const nextZ = -chunkLen / 2 + 1.2 + ((i + 1) * (chunkLen - 2.4)) / bayCount;
+        const midZ = (zLocal + nextZ) * 0.5;
+        for (const dir of [-1, 1]) {
+          const brace = new THREE.Mesh(braceGeo, groundPillarMat);
+          brace.position.set(px + side * 0.18, pillarH * 0.5, midZ);
+          brace.rotation.x = dir * 1.16;
+          brace.scale.y = Math.max(0.8, Math.hypot(nextZ - zLocal, pillarH * 0.78) / 5.4);
+          group.add(brace);
+        }
+      }
+    }
+  }
+
+  // Celebratory Golden Finish Arch at the far end of the Layer 3 High Skyway
+  const finishArchS = isEndChunk ? endS - 1.2 : endS + 999;
+  if (isEndChunk) {
+    const zArch = -chunkLen / 2 + 1.2;
+    const archPillarGeo = getSharedGeometry(
+      'l3:arch_pillar',
+      () => new THREE.CylinderGeometry(0.24, 0.30, 3.6, 10)
+    );
+    const archBeamGeo = getSharedGeometry(
+      'l3:arch_beam',
+      () => new THREE.BoxGeometry(TRACK_WIDTH + 0.5, 0.85, 0.36)
+    );
+    const archTrimGeo = getSharedGeometry(
+      'l3:arch_trim',
+      () => new THREE.BoxGeometry(TRACK_WIDTH + 0.7, 0.22, 0.44)
+    );
+    const starGeo = getSharedGeometry('l3:arch_star', () => new THREE.OctahedronGeometry(0.32, 0));
+
+    for (const side of [-1, 1]) {
+      const p = new THREE.Mesh(archPillarGeo, mats.goldArch);
+      p.position.set(side * (TRACK_WIDTH / 2 - 0.15), LAYER3_SKYWAY_Y + 1.8, zArch);
+      addLayer3Outline(p, 1.06, mats.outline);
+      group.add(p);
+    }
+
+    const bannerMesh = new THREE.Mesh(archBeamGeo, mats.banner);
+    bannerMesh.position.set(0, LAYER3_SKYWAY_Y + 3.45, zArch);
+    addLayer3Outline(bannerMesh, 1.04, mats.outline);
+    group.add(bannerMesh);
+
+    const topTrim = new THREE.Mesh(archTrimGeo, mats.goldArch);
+    topTrim.position.set(0, LAYER3_SKYWAY_Y + 3.92, zArch);
+    addLayer3Outline(topTrim, 1.04, mats.outline);
+    group.add(topTrim);
+
+    for (const sx of [-2.1, 0, 2.1]) {
+      const sMesh = new THREE.Mesh(starGeo, mats.star);
+      sMesh.position.set(sx, LAYER3_SKYWAY_Y + 4.35, zArch);
+      addLayer3Outline(sMesh, 1.12, mats.outline);
+      group.add(sMesh);
+    }
+  }
+
+  return {
+    id,
+    skywayGroupId,
+    startS,
+    endS,
+    topY: LAYER3_SKYWAY_Y,
+    biome,
+    isStartChunk,
+    isEndChunk,
+    hasFinishArch: isEndChunk,
+    finishArchS,
+    finishArchClaimed: false,
+    trampoline,
+    mesh: group,
+  };
+}
+
 

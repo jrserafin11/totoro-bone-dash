@@ -6,6 +6,7 @@ import type {
   DirIndex,
   JunctionKind,
   LanePlatformInstance,
+  Layer3SkywayInstance,
   ObstacleKind,
   OncomingObstacleKind,
   PaceMode,
@@ -190,6 +191,27 @@ export const SKY_PLATFORM_BONE_OFFSET_Y = 0.85;
 export const SKY_PLATFORM_MIN_SEG_LEN = 64;
 export const SKY_PLATFORM_END_CLEARANCE = 20;
 export const SKY_PLATFORM_TRAMPOLINE_LEAD = 8.0;
+
+// Layer 3: Rare Long Elevated High Skyway Deck (unreachable by normal jumps)
+export const LAYER3_SKYWAY_Y = 5.6;
+export const LAYER3_DECK_THICKNESS = 0.26;
+export const LAYER3_TRAMPOLINE_LAUNCH_VEL = 26.2;
+export const LAYER3_TRAMPOLINE_LEAD = 9.0;
+export const LAYER3_LANDING_TOLERANCE = 0.45;
+export const LAYER3_MIN_SPAN_M = 80;
+export const LAYER3_MAX_SPAN_M = 150;
+export const LAYER3_TURN_END_CLEARANCE = 22;
+export const LAYER3_DROPOFF_GRACE_SEC = 0.90;
+export const LAYER3_TRAMPOLINE_BONUS = 50;
+export const LAYER3_FINISH_JACKPOT_SCORE = 150;
+export const LAYER3_FINISH_JACKPOT_BONES = 5;
+export const LAYER3_BONE_OFFSET_Y = 0.85;
+export const LAYER3_GLIDE_UPDRAFT_Y = LAYER3_SKYWAY_Y + 0.65;
+export const LAYER3_GHOST_OPACITY = 0.12;
+export const LAYER3_CADENCE_MIN_M = 450;
+export const LAYER3_CADENCE_MAX_M = 650;
+export const LAYER3_FIRST_MIN_M = 240;
+export const LAYER3_FIRST_MAX_M = 360;
 
 export const POWER_UPS: PowerUpDef[] = [
   {
@@ -904,6 +926,7 @@ export function stepGlideVerticalPhysics(input: {
   glideHovering: boolean;
   hoverPhase: number;
   groundY?: number;
+  hoverTargetY?: number;
 }): {
   posY: number;
   velY: number;
@@ -912,10 +935,11 @@ export function stepGlideVerticalPhysics(input: {
   isHoverCruise: boolean;
 } {
   const groundY = input.groundY ?? 0;
+  const baseHoverY = input.hoverTargetY ?? GLIDE_HOVER_Y;
 
   if (input.glideActive && input.glideHovering) {
     const nextHoverPhase = input.hoverPhase + input.worldDt * GLIDE_HOVER_BOB_SPEED;
-    const targetY = GLIDE_HOVER_Y + Math.sin(nextHoverPhase) * GLIDE_HOVER_BOB_AMP;
+    const targetY = baseHoverY + Math.sin(nextHoverPhase) * GLIDE_HOVER_BOB_AMP;
     const diff = targetY - input.posY;
     const rate = diff >= 0 ? GLIDE_ASCEND_SPEED : Math.max(8, GLIDE_ASCEND_SPEED * 0.6);
     const maxStep = rate * input.worldDt;
@@ -926,7 +950,7 @@ export function stepGlideVerticalPhysics(input: {
       velY: nextVelY,
       hoverPhase: nextHoverPhase,
       landed: false,
-      isHoverCruise: nextPosY >= GLIDE_HOVER_Y - 0.25,
+      isHoverCruise: nextPosY >= baseHoverY - 0.25,
     };
   }
 
@@ -1114,8 +1138,88 @@ export function resolveLayer2SideOrFrontHit<
 }
 
 /**
+ * Resolves Layer 3 High Skyway support height (y = 5.6).
+ * Strictly unreachable by normal ground jump (~2.85m) and Layer 2 jump (~4.85m);
+ * reached only via ACME Super Trampoline (velY = 26.2) or Prestige Glide updraft.
+ */
+export function resolveLayer3SupportY(
+  skyways:
+    | readonly Pick<Layer3SkywayInstance, 'startS' | 'endS' | 'topY'>[]
+    | readonly (Pick<Layer3SkywayInstance, 'startS' | 'endS' | 'topY'> & {
+        isEndChunk?: boolean;
+      })[]
+    | undefined,
+  s: number,
+  prevY: number
+): number {
+  if (!skyways || skyways.length === 0) return 0;
+  for (const p of skyways) {
+    const isEndChunk = (p as { isEndChunk?: boolean }).isEndChunk;
+    const maxS = isEndChunk === false ? p.endS + 3.0 : p.endS + 0.35;
+    if (s < p.startS - 0.8 || s > maxS) continue;
+    if (prevY >= p.topY - LAYER3_LANDING_TOLERANCE) {
+      return p.topY;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Returns target opacity for shared Layer 3 overhead materials:
+ * ghosted translucent (~0.12) while Totoro is below so Layer 1/2 play stays
+ * 100% readable, and solid opaque (1.0) once Totoro launches or glides up.
+ */
+export function computeTargetLayer3Opacity(
+  posY: number,
+  trampolineLaunchActive: boolean,
+  glideUpdraftActive: boolean
+): number {
+  if (posY >= LAYER3_SKYWAY_Y - 1.4 || trampolineLaunchActive || glideUpdraftActive) {
+    return 1.0;
+  }
+  return LAYER3_GHOST_OPACITY;
+}
+
+/**
+ * Computes Floppy-Ear Glide hover target altitude, catching an updraft right
+ * above Layer 3 (y = 6.25) whenever hovering beneath or within 18m ahead of
+ * an active Layer 3 Skyway (on active or next straight segment).
+ */
+export function computeGlideHoverTargetY(
+  activeSkyways: readonly Pick<Layer3SkywayInstance, 'startS' | 'endS'>[] | undefined,
+  nextStraightSkyways: readonly Pick<Layer3SkywayInstance, 'startS' | 'endS'>[] | undefined,
+  totoroS: number,
+  segLength: number,
+  glideActive: boolean,
+  glideHovering: boolean
+): { targetY: number; updraftActive: boolean } {
+  if (!glideActive || !glideHovering) {
+    return { targetY: GLIDE_HOVER_Y, updraftActive: false };
+  }
+
+  if (activeSkyways) {
+    for (const p of activeSkyways) {
+      if (totoroS >= p.startS - 18 && totoroS <= p.endS + 2) {
+        return { targetY: LAYER3_GLIDE_UPDRAFT_Y, updraftActive: true };
+      }
+    }
+  }
+  if (nextStraightSkyways) {
+    for (const p of nextStraightSkyways) {
+      const distToStart = segLength + p.startS - totoroS;
+      if (distToStart <= 18 && distToStart >= -2) {
+        return { targetY: LAYER3_GLIDE_UPDRAFT_Y, updraftActive: true };
+      }
+    }
+  }
+
+  return { targetY: GLIDE_HOVER_Y, updraftActive: false };
+}
+
+/**
  * Enforces vertical floor separation between ground treats (y ~ 0.55),
- * Layer 2 rooftop ribbons (y = 2.85), and Layer 3 Sky Bridge ribbons (y >= 3.0).
+ * Layer 2 rooftop ribbons (y = 2.85), legacy Sky Bridge ribbons (y >= 3.0),
+ * and Layer 3 High Skyway ribbons (y = 6.45).
  */
 export function isCollectibleVerticallyReachable(
   totoroY: number,
@@ -1123,6 +1227,9 @@ export function isCollectibleVerticallyReachable(
   colBaseY: number,
   forMagnetPull: boolean
 ): boolean {
+  if (colBaseY >= LAYER3_SKYWAY_Y) {
+    return totoroY >= LAYER3_SKYWAY_Y - 0.5;
+  }
   if (colBaseY >= SKY_PLATFORM_Y) {
     return totoroY >= SKY_PLATFORM_Y - 0.1;
   }

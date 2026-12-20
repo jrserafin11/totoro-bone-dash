@@ -15,6 +15,16 @@ import {
   LAYER2_PLATFORM_Y,
   LAYER2_RAMP_LENGTH,
   LAYER2_TURN_END_CLEARANCE,
+  LAYER3_BONE_OFFSET_Y,
+  LAYER3_CADENCE_MAX_M,
+  LAYER3_CADENCE_MIN_M,
+  LAYER3_FIRST_MAX_M,
+  LAYER3_FIRST_MIN_M,
+  LAYER3_MAX_SPAN_M,
+  LAYER3_MIN_SPAN_M,
+  LAYER3_SKYWAY_Y,
+  LAYER3_TRAMPOLINE_LEAD,
+  LAYER3_TURN_END_CLEARANCE,
   ONCOMING_CLEARANCE_PAD,
   ONCOMING_ENGAGE_DIST,
   ONCOMING_LOOKAHEAD_MIN_MEET_S,
@@ -50,6 +60,7 @@ import type {
   JunctionKind,
   LanePlatformInstance,
   Layer2PlatformTheme,
+  Layer3SkywayInstance,
   ObstacleInstance,
   OncomingObstacleKind,
   PaceMode,
@@ -98,7 +109,37 @@ import {
   createSprinklerObstacle,
   createTennisBallObstacle,
 } from '../entities/Obstacles';
-import { createLanePlatform } from './SkyPlatforms';
+import {
+  createAcmeTrampoline,
+  createLanePlatform,
+  createLayer3SkywayChunk,
+} from './SkyPlatforms';
+
+interface Layer3Carryover {
+  nextEligibleDist: number;
+  remainingSkywayMeters: number;
+  skywayGroupId: number;
+  ribbonLane: number;
+  ribbonDir: -1 | 1;
+  dropOffClearUntilS: number;
+}
+
+function createInitialLayer3Carryover(rng: () => number = Math.random): Layer3Carryover {
+  const firstDist =
+    LAYER3_FIRST_MIN_M + Math.floor(rng() * (LAYER3_FIRST_MAX_M - LAYER3_FIRST_MIN_M + 1));
+  return {
+    nextEligibleDist: firstDist,
+    remainingSkywayMeters: 0,
+    skywayGroupId: 0,
+    ribbonLane: 0,
+    ribbonDir: rng() < 0.5 ? -1 : 1,
+    dropOffClearUntilS: 0,
+  };
+}
+
+function cloneLayer3Carryover(src: Layer3Carryover): Layer3Carryover {
+  return { ...src };
+}
 
 export interface SegmentPlan {
   remainingStraightMeters: number;
@@ -292,6 +333,8 @@ export class TrackManager {
   private nextSegmentId = 1;
   private nextCollectibleId = 1;
   private nextLanePlatformId = 1;
+  private nextLayer3Id = 1;
+  private nextLayer3GroupId = 1;
   private layer2ConvoyCountThisRun = 0;
   private simTime = 0;
   private segments: TrackSegment[] = [];
@@ -305,6 +348,7 @@ export class TrackManager {
   private segmentOrder = new Map<number, number>();
   private segmentPlans = new Map<number, SegmentPlan>();
   private segmentTreatSchedules = new Map<number, TreatScheduleState>();
+  private segmentLayer3State = new Map<number, Layer3Carryover>();
 
   public static isGrassLawnSegment(segment: TrackSegment): boolean {
     return segment.biome === 'park' && segment.parkZone === 'meadow';
@@ -338,6 +382,7 @@ export class TrackManager {
     const firstLength = preset.firstTurnDist;
     const firstJunction: JunctionKind = Math.random() < 0.5 ? 'left' : 'right';
     const initialSchedule = createInitialTreatSchedule();
+    const initialLayer3 = createInitialLayer3Carryover();
 
     const root = this.createSegment(
       new THREE.Vector3(0, 0, 0),
@@ -349,7 +394,9 @@ export class TrackManager {
       0,
       false,
       false,
-      initialSchedule
+      initialSchedule,
+      0,
+      initialLayer3
     );
 
     this.segmentPlans.set(root.id, {
@@ -966,6 +1013,9 @@ export class TrackManager {
     this.segmentOrder.clear();
     this.segmentPlans.clear();
     this.segmentTreatSchedules.clear();
+    this.segmentLayer3State.clear();
+    this.nextLayer3Id = 1;
+    this.nextLayer3GroupId = 1;
     this.simTime = 0;
     this.layer2ConvoyCountThisRun = 0;
   }
@@ -1028,6 +1078,8 @@ export class TrackManager {
       };
     const parentSchedule =
       this.segmentTreatSchedules.get(segment.id) ?? createInitialTreatSchedule();
+    const parentLayer3 =
+      this.segmentLayer3State.get(segment.id) ?? createInitialLayer3Carryover();
 
     if (segment.junctionKind === 'straight') {
       if (!segment.straightBranch) {
@@ -1052,7 +1104,9 @@ export class TrackManager {
           childOrder,
           spec.isQuickTurn,
           true,
-          cloneTreatSchedule(parentSchedule)
+          cloneTreatSchedule(parentSchedule),
+          spec.nextPlan.remainingStraightMeters,
+          cloneLayer3Carryover(parentLayer3)
         );
         this.segmentPlans.set(segment.straightBranch.id, spec.nextPlan);
       }
@@ -1071,6 +1125,11 @@ export class TrackManager {
       .clone()
       .addScaledVector(fwd, segment.length + TRACK_WIDTH / 2);
     const childDist = parentDist + segment.length + TRACK_WIDTH;
+    const freshTurnLayer3 = (): Layer3Carryover => ({
+      ...cloneLayer3Carryover(parentLayer3),
+      remainingSkywayMeters: 0,
+      dropOffClearUntilS: 0,
+    });
 
     if (segment.junctionKind === 'left' || segment.junctionKind === 'tee') {
       if (!segment.leftBranch) {
@@ -1095,7 +1154,9 @@ export class TrackManager {
           childOrder,
           spec.isQuickTurn,
           false,
-          cloneTreatSchedule(parentSchedule)
+          cloneTreatSchedule(parentSchedule),
+          spec.nextPlan.remainingStraightMeters,
+          freshTurnLayer3()
         );
         this.segmentPlans.set(segment.leftBranch.id, spec.nextPlan);
         if (segment.leftBranch.junctionKind === 'straight') {
@@ -1129,7 +1190,9 @@ export class TrackManager {
           childOrder,
           spec.isQuickTurn,
           false,
-          cloneTreatSchedule(parentSchedule)
+          cloneTreatSchedule(parentSchedule),
+          spec.nextPlan.remainingStraightMeters,
+          freshTurnLayer3()
         );
         this.segmentPlans.set(segment.rightBranch.id, spec.nextPlan);
         if (segment.rightBranch.junctionKind === 'straight') {
@@ -1220,6 +1283,7 @@ export class TrackManager {
     this.segmentOrder.delete(seg.id);
     this.segmentPlans.delete(seg.id);
     this.segmentTreatSchedules.delete(seg.id);
+    this.segmentLayer3State.delete(seg.id);
     this.stubbedSegIds.delete(seg.id);
     const idx = this.segments.indexOf(seg);
     if (idx !== -1) {
@@ -1237,7 +1301,9 @@ export class TrackManager {
     segOrder = 0,
     isQuickTurn = false,
     isStraightContinuation = false,
-    treatSchedule: TreatScheduleState = createInitialTreatSchedule()
+    treatSchedule: TreatScheduleState = createInitialTreatSchedule(),
+    remainingStraightAfterSeg = 0,
+    layer3Carryover: Layer3Carryover = createInitialLayer3Carryover()
   ): TrackSegment {
     const biome = this.computeBiomeAt();
     const parkZone: ParkZoneId | undefined =
@@ -1375,6 +1441,7 @@ export class TrackManager {
       collectibles: [],
       lanePlatforms: [],
       skyPlatforms: [],
+      layer3Skyways: [],
       trampolines: [],
       tumbleweeds,
       animatedProps,
@@ -1387,14 +1454,17 @@ export class TrackManager {
 
     this.segmentPathDist.set(segment.id, pathDist);
     this.segmentOrder.set(segment.id, segOrder);
-    const outSchedule = this.populateGameplayItems(
+    const out = this.populateGameplayItems(
       segment,
       isFirst,
       pathDist,
       isStraightContinuation,
-      cloneTreatSchedule(treatSchedule)
+      cloneTreatSchedule(treatSchedule),
+      remainingStraightAfterSeg,
+      cloneLayer3Carryover(layer3Carryover)
     );
-    this.segmentTreatSchedules.set(segment.id, outSchedule);
+    this.segmentTreatSchedules.set(segment.id, out.treatSchedule);
+    this.segmentLayer3State.set(segment.id, out.layer3Carryover);
 
     this.scene.add(group);
     this.segments.push(segment);
@@ -3040,12 +3110,27 @@ export class TrackManager {
     return true;
   }
 
-  private spawnLayer2Convoy(segment: TrackSegment, isStraightContinuation: boolean): boolean {
-    const minStartS = isStraightContinuation ? 9 : 11;
-    const maxEndS =
+  private spawnLayer2Convoy(
+    segment: TrackSegment,
+    isStraightContinuation: boolean,
+    reservedClearZones: Array<[number, number]> = []
+  ): boolean {
+    let minStartS = isStraightContinuation ? 9 : 11;
+    let maxEndS =
       segment.junctionKind === 'straight'
         ? segment.length - 4
         : segment.length - LAYER2_TURN_END_CLEARANCE;
+    for (const [z0, z1] of reservedClearZones) {
+      if (z0 <= 18) {
+        minStartS = Math.max(minStartS, z1 + 2);
+      } else if (z1 >= segment.length - 26) {
+        maxEndS = Math.min(maxEndS, z0 - 2);
+      } else if (z0 - minStartS >= maxEndS - z1) {
+        maxEndS = Math.min(maxEndS, z0 - 2);
+      } else {
+        minStartS = Math.max(minStartS, z1 + 2);
+      }
+    }
     if (maxEndS - minStartS < 16) return false;
 
     const availSpan = maxEndS - minStartS;
@@ -3144,13 +3229,43 @@ export class TrackManager {
     return placedAny;
   }
 
+  private spawnLayer3BoneRibbon(
+    segment: TrackSegment,
+    startS: number,
+    endS: number,
+    carryover: Layer3Carryover
+  ): void {
+    const boneY = LAYER3_SKYWAY_Y + LAYER3_BONE_OFFSET_Y;
+    const step = 2.2;
+    let countOnLane = 0;
+    for (let bs = startS; bs <= endS; bs += step) {
+      const lane = carryover.ribbonLane;
+      this.addCollectible(segment, 'bone', lane, LANE_OFFSETS[lane + 1], bs, boneY);
+      countOnLane++;
+      if (countOnLane >= 4) {
+        countOnLane = 0;
+        let nextLane = lane + carryover.ribbonDir;
+        if (nextLane > 1) {
+          carryover.ribbonDir = -1;
+          nextLane = 0;
+        } else if (nextLane < -1) {
+          carryover.ribbonDir = 1;
+          nextLane = 0;
+        }
+        carryover.ribbonLane = nextLane;
+      }
+    }
+  }
+
   private populateGameplayItems(
     segment: TrackSegment,
     isFirst: boolean,
     pathDist: number,
     isStraightContinuation: boolean,
-    treatSchedule: TreatScheduleState
-  ): TreatScheduleState {
+    treatSchedule: TreatScheduleState,
+    remainingStraightAfterSeg = 0,
+    layer3Carryover: Layer3Carryover = createInitialLayer3Carryover()
+  ): { treatSchedule: TreatScheduleState; layer3Carryover: Layer3Carryover } {
     const startSafeS = isFirst ? 22 : 11;
     const endSafeS = segment.length - 12.5;
     const isDesert = segment.biome !== 'park';
@@ -3177,16 +3292,160 @@ export class TrackManager {
     const baseAllowIncoming = !segment.isQuickTurn && segment.length >= INCOMING_HAZARD_MIN_SEG_LEN;
 
     // 400m+ surface-matched Park set-piece events: Sprinklers on grass lawn, Ice Cream Rush on sidewalk
+    const hasIncomingLayer3 =
+      layer3Carryover.remainingSkywayMeters > 0 || layer3Carryover.dropOffClearUntilS > 0;
     const hasSprinklerGauntlet =
       !isFirst &&
+      !hasIncomingLayer3 &&
       isGrassLawn &&
       !segment.isQuickTurn &&
       pathDist >= 385 &&
       baseAllowIncoming &&
       sprinklerEndLimit >= 26;
     const hasIceCreamRush =
-      !isFirst && isSidewalk && !segment.isQuickTurn && pathDist >= 385 && segment.length >= 60;
+      !isFirst &&
+      !hasIncomingLayer3 &&
+      isSidewalk &&
+      !segment.isQuickTurn &&
+      pathDist >= 385 &&
+      segment.length >= 60;
     const hasParkSetPiece = hasSprinklerGauntlet || hasIceCreamRush;
+
+    // Layer 3: Rare Long Elevated High Skyway Deck (y = 5.6, 80-150m across chained straights)
+    const reservedClearZones: Array<[number, number]> = [];
+    let trampLaneExcluded: number | null = null;
+    if (layer3Carryover.dropOffClearUntilS > 0) {
+      reservedClearZones.push([0, Math.min(segment.length, layer3Carryover.dropOffClearUntilS)]);
+      layer3Carryover.dropOffClearUntilS = 0;
+    }
+    const isInReservedZone = (s: number, padBefore = 0, padAfter = 0): boolean =>
+      reservedClearZones.some(([z0, z1]) => s >= z0 - padBefore && s <= z1 + padAfter);
+
+    if (layer3Carryover.remainingSkywayMeters > 0) {
+      const maxEndS =
+        segment.junctionKind === 'straight'
+          ? segment.length
+          : segment.length - LAYER3_TURN_END_CLEARANCE;
+      if (maxEndS >= 10) {
+        const canContinueToNext =
+          segment.junctionKind === 'straight' &&
+          layer3Carryover.remainingSkywayMeters > segment.length + 10;
+        const chunkEndS = canContinueToNext
+          ? segment.length
+          : Math.min(maxEndS, Math.max(12, layer3Carryover.remainingSkywayMeters));
+        const isEndChunk = !canContinueToNext;
+        const skyway: Layer3SkywayInstance = createLayer3SkywayChunk(
+          this.nextLayer3Id++,
+          layer3Carryover.skywayGroupId,
+          segment.biome,
+          0,
+          chunkEndS,
+          false,
+          isEndChunk,
+          null
+        );
+        segment.group.add(skyway.mesh);
+        segment.layer3Skyways.push(skyway);
+
+        this.spawnLayer3BoneRibbon(
+          segment,
+          2.0,
+          chunkEndS - (isEndChunk ? 2.8 : 1.0),
+          layer3Carryover
+        );
+
+        if (canContinueToNext) {
+          layer3Carryover.remainingSkywayMeters -= chunkEndS;
+        } else {
+          const dropEnd = chunkEndS + 16;
+          reservedClearZones.push([Math.max(0, chunkEndS - 2), Math.min(segment.length, dropEnd)]);
+          if (dropEnd > segment.length && segment.junctionKind === 'straight') {
+            layer3Carryover.dropOffClearUntilS = dropEnd - segment.length;
+          }
+          layer3Carryover.remainingSkywayMeters = 0;
+          const cadence =
+            LAYER3_CADENCE_MIN_M +
+            Math.floor(Math.random() * (LAYER3_CADENCE_MAX_M - LAYER3_CADENCE_MIN_M + 1));
+          layer3Carryover.nextEligibleDist = pathDist + chunkEndS + cadence;
+        }
+      } else {
+        layer3Carryover.remainingSkywayMeters = 0;
+      }
+    } else if (
+      !isFirst &&
+      !segment.isQuickTurn &&
+      !hasParkSetPiece &&
+      pathDist >= layer3Carryover.nextEligibleDist &&
+      segment.junctionKind === 'straight'
+    ) {
+      const trampS = 12;
+      const startS = trampS + LAYER3_TRAMPOLINE_LEAD;
+      const maxUsableSpan =
+        segment.length + remainingStraightAfterSeg - startS - LAYER3_TURN_END_CLEARANCE;
+      if (maxUsableSpan >= LAYER3_MIN_SPAN_M) {
+        const rolledSpan =
+          LAYER3_MIN_SPAN_M +
+          Math.floor(Math.random() * (LAYER3_MAX_SPAN_M - LAYER3_MIN_SPAN_M + 1));
+        const targetSpan = Math.min(LAYER3_MAX_SPAN_M, maxUsableSpan, rolledSpan);
+        const chunkLen = segment.length - startS;
+        const finishesHere = targetSpan <= chunkLen;
+        const endS = finishesHere ? startS + targetSpan : segment.length;
+
+        const trampLane = Math.floor(Math.random() * 3) - 1;
+        trampLaneExcluded = trampLane;
+        const tramp = createAcmeTrampoline(
+          this.nextLayer3Id,
+          trampLane,
+          LANE_OFFSETS[trampLane + 1],
+          trampS
+        );
+        segment.group.add(tramp.mesh);
+        segment.trampolines.push(tramp);
+
+        // 3 bright lead-in guide bones straight into the ACME Super Trampoline
+        this.spawnBoneLine(segment, trampLane, trampS - 6.0, 3, 2.0, 0.55);
+        reservedClearZones.push([trampS - 6, trampS + 8]);
+
+        const groupId = this.nextLayer3GroupId++;
+        const skyway: Layer3SkywayInstance = createLayer3SkywayChunk(
+          this.nextLayer3Id++,
+          groupId,
+          segment.biome,
+          startS,
+          endS,
+          true,
+          finishesHere,
+          tramp
+        );
+        segment.group.add(skyway.mesh);
+        segment.layer3Skyways.push(skyway);
+
+        layer3Carryover.skywayGroupId = groupId;
+        layer3Carryover.ribbonLane = trampLane;
+        layer3Carryover.ribbonDir = Math.random() < 0.5 ? -1 : 1;
+        this.spawnLayer3BoneRibbon(
+          segment,
+          startS + 2.0,
+          endS - (finishesHere ? 2.8 : 1.0),
+          layer3Carryover
+        );
+
+        if (finishesHere) {
+          const dropEnd = endS + 16;
+          reservedClearZones.push([Math.max(0, endS - 2), Math.min(segment.length, dropEnd)]);
+          if (dropEnd > segment.length && segment.junctionKind === 'straight') {
+            layer3Carryover.dropOffClearUntilS = dropEnd - segment.length;
+          }
+          layer3Carryover.remainingSkywayMeters = 0;
+          const cadence =
+            LAYER3_CADENCE_MIN_M +
+            Math.floor(Math.random() * (LAYER3_CADENCE_MAX_M - LAYER3_CADENCE_MIN_M + 1));
+          layer3Carryover.nextEligibleDist = pathDist + endS + cadence;
+        } else {
+          layer3Carryover.remainingSkywayMeters = targetSpan - chunkLen;
+        }
+      }
+    }
 
     // Layer 2: Frequent 1- and 2-lane jumpable Rooftop Platform convoys (y = 2.0)
     // Strictly leaves >= 1 ground lane open sky at EVERY S coordinate
@@ -3200,18 +3459,20 @@ export class TrackManager {
       canHostLayer2 &&
       (this.layer2ConvoyCountThisRun === 0 || Math.random() < 0.75)
     ) {
-      spawnedLayer2 = this.spawnLayer2Convoy(segment, isStraightContinuation);
+      spawnedLayer2 = this.spawnLayer2Convoy(segment, isStraightContinuation, reservedClearZones);
     }
 
     if (!isFirst && !spawnedLayer2) {
       const enterLane = Math.floor(Math.random() * 3) - 1;
       const startBoneS = segment.isQuickTurn ? 5.0 : 4.5;
-      this.spawnBoneLine(segment, enterLane, startBoneS, 2, 2.8, 0.55);
+      if (!isInReservedZone(startBoneS, 1, 4)) {
+        this.spawnBoneLine(segment, enterLane, startBoneS, 2, 2.8, 0.55);
+      }
     }
 
-    // Lanes completely free of Layer 2 platforms across this segment (safe for oncoming hazards)
+    // Lanes completely free of Layer 2 platforms & trampolines across this segment (safe for oncoming hazards)
     const unoccupiedLanes = [-1, 0, 1].filter(
-      (l) => !segment.lanePlatforms.some((p) => p.lane === l)
+      (l) => l !== trampLaneExcluded && !segment.lanePlatforms.some((p) => p.lane === l)
     );
     const allowIncoming = baseAllowIncoming && unoccupiedLanes.length > 0;
 
@@ -3348,7 +3609,7 @@ export class TrackManager {
     } | null = null;
 
     const preset = PACE_PRESETS[this.pace];
-    if (!hasParkSetPiece && allowIncoming && !segment.isQuickTurn) {
+    if (reservedClearZones.length === 0 && !hasParkSetPiece && allowIncoming && !segment.isQuickTurn) {
       const farS = segment.junctionKind === 'straight' ? segment.length - 6 : segment.length - 10;
       const absDist = pathDist + farS;
       const allowBallHere = !isFirst && absDist >= preset.ballStartDist;
@@ -3473,6 +3734,14 @@ export class TrackManager {
         pendingOncomingReward = null;
       }
 
+      if (isInReservedZone(cursor, 2.5, 2.5)) {
+        const hitZone = reservedClearZones.find(
+          ([z0, z1]) => cursor >= z0 - 2.5 && cursor <= z1 + 2.5
+        );
+        cursor = hitZone ? hitZone[1] + 4.5 : cursor + 6;
+        continue;
+      }
+
       if (clearMaxS >= 0 && cursor >= clearMinS - 6 && cursor <= clearMaxS + 4) {
         if (isDesert && !segment.isQuickTurn && rowIdx === openingAnvilRowIdx) {
           deferredAnvil = true;
@@ -3482,11 +3751,15 @@ export class TrackManager {
         continue;
       }
 
+      const underLayer3 = segment.layer3Skyways.some(
+        (p) => cursor >= p.startS - 4 && cursor <= p.endS + 4
+      );
       const isGentleOpeningRow = isFirst && rowIdx === 0;
       const forceAnvil =
         !isGentleOpeningRow &&
         isDesert &&
         !segment.isQuickTurn &&
+        !underLayer3 &&
         (rowIdx === openingAnvilRowIdx || deferredAnvil);
       deferredAnvil = false;
       const forceSprinkler =
@@ -3547,7 +3820,7 @@ export class TrackManager {
       this.spawnBoneLine(segment, turnHintLane, segment.length - 8.5, 3, 2.6, 0.55);
     }
 
-    return treatSchedule;
+    return { treatSchedule, layer3Carryover };
   }
 
   private spawnObstaclePatternRow(
@@ -3564,6 +3837,9 @@ export class TrackManager {
     const isDesert = segment.biome !== 'park';
     const parkZone = segment.parkZone ?? 'sidewalk';
     const isGrassLawn = TrackManager.isGrassLawnSegment(segment);
+    const underLayer3Skyway = segment.layer3Skyways.some(
+      (p) => s >= p.startS - 4 && s <= p.endS + 4
+    );
     const sprinklerEndLimit =
       segment.junctionKind === 'straight' ? segment.length - 10 : segment.length - 20;
     const safeSprinkler =
@@ -3665,7 +3941,7 @@ export class TrackManager {
         const safeLane = shuffled[1];
         const obsX = LANE_OFFSETS[obsLane + 1];
         const r = Math.random();
-        if (forceAnvil || (isDesert && r < 0.30)) {
+        if (!underLayer3Skyway && (forceAnvil || (isDesert && r < 0.30))) {
           this.addObstacle(segment, createFallingAnvilObstacle(s, obsLane, obsX, true));
         } else if (safeSprinkler && (forceSprinkler || r < (absDist >= 400 ? 0.44 : 0.34))) {
           this.addObstacle(segment, createSprinklerObstacle(s, obsLane, obsX, 1));
@@ -3716,7 +3992,7 @@ export class TrackManager {
       roll = roll < 0.5 ? 0.4 : roll < 0.8 ? 0.65 : 0.82;
     }
 
-    if (forceAnvil || (isDesert && !isGentleOpeningRow && roll < 0.28)) {
+    if (!underLayer3Skyway && (forceAnvil || (isDesert && !isGentleOpeningRow && roll < 0.28))) {
       const shuffled = this.shuffledLanes();
       const openLane = shuffled[0];
       const anvilCount = Math.random() < 0.45 ? 2 : 1;

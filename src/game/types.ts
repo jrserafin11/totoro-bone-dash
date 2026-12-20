@@ -283,6 +283,22 @@ export interface TrampolineInstance {
   bounceAnim: number;
 }
 
+export interface Layer3SkywayInstance {
+  id: number;
+  skywayGroupId: number;
+  startS: number;
+  endS: number;
+  topY: number;
+  biome: BiomeId;
+  isStartChunk: boolean;
+  isEndChunk: boolean;
+  hasFinishArch: boolean;
+  finishArchS: number;
+  finishArchClaimed: boolean;
+  trampoline: TrampolineInstance | null;
+  mesh: THREE.Group;
+}
+
 export interface TrackSegment {
   id: number;
   origin: THREE.Vector3;
@@ -296,6 +312,7 @@ export interface TrackSegment {
   collectibles: CollectibleInstance[];
   lanePlatforms: LanePlatformInstance[];
   skyPlatforms: SkyPlatformInstance[];
+  layer3Skyways: Layer3SkywayInstance[];
   trampolines: TrampolineInstance[];
   tumbleweeds: TumbleweedProp[];
   animatedProps: AnimatedSceneryProp[];

@@ -12,6 +12,7 @@ import {
 import { HUD } from '../ui/HUD';
 import { ParticleSystem } from '../vfx/ParticleSystem';
 import { TrackManager } from '../world/TrackManager';
+import { setLayer3OverheadOpacity } from '../world/SkyPlatforms';
 import {
   ACCESSORIES,
   accumulatePowerCharge,
@@ -34,9 +35,11 @@ import {
   collectForwardBlastTargets,
   computeBarkBlastReward,
   computeEffectiveRunSpeed,
+  computeGlideHoverTargetY,
   computeRunSpeed,
   computeScoreMultiplier,
   computeSlowmoTimeScale,
+  computeTargetLayer3Opacity,
   computeTreatRewards,
   computeTurnWindows,
   DANGER_DECAY_DURATION,
@@ -56,12 +59,20 @@ import {
   LANE_SWITCH_SPEED,
   LANE_WIDTH,
   LAYER2_DROPOFF_GRACE_SEC,
+  LAYER3_DROPOFF_GRACE_SEC,
+  LAYER3_FINISH_JACKPOT_BONES,
+  LAYER3_FINISH_JACKPOT_SCORE,
+  LAYER3_GHOST_OPACITY,
+  LAYER3_SKYWAY_Y,
+  LAYER3_TRAMPOLINE_BONUS,
+  LAYER3_TRAMPOLINE_LAUNCH_VEL,
   lerp,
   PACE_PRESETS,
   READY_BONE_S,
   resolveBubbleGuardHit,
   resolveLayer2SideOrFrontHit,
   resolveLayer2SupportY,
+  resolveLayer3SupportY,
   resolveSupportGroundY,
   resolveWebGLQualityBudget,
   SALMON_MULT_DURATION,
@@ -69,9 +80,7 @@ import {
   SCENE_FOG_NEAR,
   shouldAwardBurrowTunnelBonus,
   shouldAwardGlideSkyHop,
-  SKY_PLATFORM_BOUNCE_SCORE_BONUS,
   SKY_PLATFORM_DROPOFF_GRACE_SEC,
-  SKY_PLATFORM_TRAMPOLINE_LAUNCH_VEL,
   SKYDOME_RADIUS,
   SLIDE_DURATION,
   SLOWMO_DURATION,
@@ -328,6 +337,10 @@ export class GameEngine {
   private skyCamElevation = 0;
   private currentSupportY = 0;
   private skyPlatformDropGraceTimer = 0;
+  private layer3Opacity = LAYER3_GHOST_OPACITY;
+  private trampolineLaunchActive = false;
+  private layer3CamBlend = 0;
+  private glideUpdraftWasActive = false;
   private burrowTimer = 0;
   private burrowPopupGraceTimer = 0;
   private burrowTrailAccum = 0;
@@ -1266,6 +1279,11 @@ export class GameEngine {
     this.skyCamElevation = 0;
     this.currentSupportY = 0;
     this.skyPlatformDropGraceTimer = 0;
+    this.layer3Opacity = LAYER3_GHOST_OPACITY;
+    this.trampolineLaunchActive = false;
+    this.layer3CamBlend = 0;
+    this.glideUpdraftWasActive = false;
+    setLayer3OverheadOpacity(LAYER3_GHOST_OPACITY);
     this.burrowTimer = 0;
     this.burrowPopupGraceTimer = 0;
     this.burrowTrailAccum = 0;
@@ -1865,8 +1883,36 @@ export class GameEngine {
     }
     this.lastLaneVelocity = realDt > 0 ? (this.lateralX - prevX) / realDt : 0;
 
-    // Jump & slide physics (two-level floor support: Layer 2 rooftops + Layer 3 Sky Bridges)
+    // Jump & slide physics (three-level floor support: Layer 3 High Skyway, Layer 2 rooftops, legacy Sky Bridges)
+    const updraft = computeGlideHoverTargetY(
+      this.activeSegment.layer3Skyways,
+      this.activeSegment.straightBranch?.layer3Skyways,
+      this.totoroS,
+      this.activeSegment.length,
+      this.glideTimer > 0,
+      this.glideHovering
+    );
+    if (updraft.updraftActive && !this.glideUpdraftWasActive) {
+      this.sound.playGlideFlap();
+      this.particles.spawnWindPuff(this.totoroWorldPos, 8);
+      this.hud.spawnPopup(
+        '🌬️ SKY UPDRAFT!',
+        '#38bdf8',
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.9, 0)),
+        1.15
+      );
+    }
+    this.glideUpdraftWasActive = updraft.updraftActive;
+
     const prevSupportY = this.currentSupportY;
+    const layer3Y =
+      this.burrowTimer > 0
+        ? 0
+        : resolveLayer3SupportY(
+            this.activeSegment.layer3Skyways,
+            this.totoroS,
+            this.posY
+          );
     const layer2Y =
       this.burrowTimer > 0
         ? 0
@@ -1880,24 +1926,32 @@ export class GameEngine {
       this.burrowTimer > 0
         ? 0
         : resolveSupportGroundY(this.totoroS, this.posY, this.activeSegment.skyPlatforms);
-    const supportY = Math.max(layer2Y, skyY);
+    const supportY = layer3Y > 0 ? layer3Y : Math.max(layer2Y, skyY);
     if (
       prevSupportY >= 1.5 &&
-      supportY === 0 &&
+      supportY < prevSupportY - 0.5 &&
       this.posY >= prevSupportY - 0.15 &&
       this.burrowTimer <= 0
     ) {
       this.skyPlatformDropGraceTimer = Math.max(
         this.skyPlatformDropGraceTimer,
-        prevSupportY >= 2.9 ? SKY_PLATFORM_DROPOFF_GRACE_SEC : LAYER2_DROPOFF_GRACE_SEC
+        prevSupportY >= LAYER3_SKYWAY_Y - 0.2
+          ? LAYER3_DROPOFF_GRACE_SEC
+          : prevSupportY >= 2.9
+            ? SKY_PLATFORM_DROPOFF_GRACE_SEC
+            : LAYER2_DROPOFF_GRACE_SEC
       );
     }
     this.currentSupportY = supportY;
+    if (this.burrowTimer > 0) {
+      this.trampolineLaunchActive = false;
+    }
 
     if (supportY > 0 && this.posY < supportY && this.velY <= 0) {
       const wasAirborneDrop = prevPosY > supportY + 0.12;
       this.posY = supportY;
       this.velY = 0;
+      this.trampolineLaunchActive = false;
       if (this.glideDiveSlidePending) {
         this.glideDiveSlidePending = false;
         this.slideTimer = SLIDE_DURATION;
@@ -1933,11 +1987,13 @@ export class GameEngine {
         glideHovering: this.glideHovering,
         hoverPhase: this.glideHoverPhase,
         groundY: supportY,
+        hoverTargetY: updraft.targetY,
       });
       this.posY = vert.posY;
       this.velY = vert.velY;
       this.glideHoverPhase = vert.hoverPhase;
       if (vert.landed) {
+        this.trampolineLaunchActive = false;
         if (this.glideDiveSlidePending) {
           this.glideDiveSlidePending = false;
           this.slideTimer = SLIDE_DURATION;
@@ -1950,7 +2006,21 @@ export class GameEngine {
           this.particles.spawnDustPuff(this.totoroWorldPos, 4);
         }
       }
+    } else if (this.velY <= 0 && this.posY <= supportY + 0.05) {
+      this.trampolineLaunchActive = false;
     }
+
+    const targetLayer3Opacity = computeTargetLayer3Opacity(
+      this.posY,
+      this.trampolineLaunchActive,
+      updraft.updraftActive
+    );
+    this.layer3Opacity = lerp(
+      this.layer3Opacity,
+      targetLayer3Opacity,
+      1 - Math.exp(-10 * realDt)
+    );
+    setLayer3OverheadOpacity(this.layer3Opacity);
 
     if (this.slideTimer > 0) {
       this.slideTimer = Math.max(0, this.slideTimer - worldDt);
@@ -2216,6 +2286,7 @@ export class GameEngine {
 
     const prevTotoroSInSeg = didTurn ? Math.max(0, this.totoroS - ds) : this.totoroS - ds;
     this.checkTrampolines(prevTotoroSInSeg, prevLateralX, prevPosY);
+    this.checkLayer3FinishArch(prevTotoroSInSeg);
     if (this.checkLayer2Collisions(prevTotoroSInSeg, prevLateralX)) return;
     if (this.checkObstacleCollisions(prevTotoroSInSeg, prevLateralX, prevPosY)) return;
     this.checkCollectibles(realDt);
@@ -2336,14 +2407,15 @@ export class GameEngine {
       tramp.triggered = true;
       tramp.bounceAnim = 1.0;
 
-      this.velY = SKY_PLATFORM_TRAMPOLINE_LAUNCH_VEL;
+      this.velY = LAYER3_TRAMPOLINE_LAUNCH_VEL;
+      this.trampolineLaunchActive = true;
       this.posY = Math.max(this.posY, 0.15);
       this.slideTimer = 0;
       this.jumpBufferTimer = 0;
       this.glideDiveSlidePending = false;
       this.excitedTimer = Math.max(this.excitedTimer, 1.4);
 
-      this.score += SKY_PLATFORM_BOUNCE_SCORE_BONUS * this.getScoreMultiplier();
+      this.score += LAYER3_TRAMPOLINE_BONUS * this.getScoreMultiplier();
       if (this.score > this.bestScore) {
         this.bestScore = Math.floor(this.score);
         this.isNewBest = true;
@@ -2360,12 +2432,63 @@ export class GameEngine {
       this.particles.spawnTreatBurst(trampWorld, 0xffd43b);
       this.particles.spawnDustPuff(trampWorld, 8);
       this.hud.spawnPopup(
-        'BOING! SKY DECK!',
+        'SUPER BOING! SKYWAY!',
         '#ffd43b',
         trampWorld.clone().add(new THREE.Vector3(0, 1.9, 0)),
-        1.22
+        1.25
       );
       break;
+    }
+  }
+
+  private checkLayer3FinishArch(prevTotoroS: number): void {
+    const skyways = this.activeSegment.layer3Skyways;
+    if (!skyways || skyways.length === 0) return;
+
+    for (const p of skyways) {
+      if (!p.hasFinishArch || p.finishArchClaimed) continue;
+      if (this.posY < p.topY - 0.6) continue;
+      if (prevTotoroS <= p.finishArchS + 0.5 && this.totoroS >= p.finishArchS - 0.5) {
+        p.finishArchClaimed = true;
+        const mult = this.getScoreMultiplier();
+        const bankMult = this.getTreatBankMultiplier();
+        this.score += LAYER3_FINISH_JACKPOT_SCORE * mult;
+        if (this.score > this.bestScore) {
+          this.bestScore = Math.floor(this.score);
+          this.isNewBest = true;
+        }
+        this.bones += LAYER3_FINISH_JACKPOT_BONES;
+        this.bank.bones += LAYER3_FINISH_JACKPOT_BONES * bankMult;
+        this.saveBank();
+        this.recordMissionProgress('grab_bones', LAYER3_FINISH_JACKPOT_BONES);
+        this.chargePower(LAYER3_FINISH_JACKPOT_BONES);
+        this.excitedTimer = Math.max(this.excitedTimer, 1.6);
+        this.sound.playStampEarned();
+        const archWorld = this.segmentPointToWorld(
+          this.activeSegment,
+          p.finishArchS,
+          this.lateralX,
+          p.topY + 1.2
+        );
+        this.particles.spawnTreatBurst(archWorld, 0xffd43b);
+        for (let i = 0; i < 6; i++) {
+          this.particles.spawnGoldenSparkle(
+            archWorld.clone().add(
+              new THREE.Vector3(
+                (Math.random() - 0.5) * 2.4,
+                Math.random() * 1.2,
+                (Math.random() - 0.5) * 1.0
+              )
+            )
+          );
+        }
+        this.hud.spawnPopup(
+          `🏆 SKYWAY JACKPOT! +${LAYER3_FINISH_JACKPOT_BONES} 🦴`,
+          '#ffd43b',
+          archWorld.clone().add(new THREE.Vector3(0, 1.6, 0)),
+          1.3
+        );
+      }
     }
   }
 
@@ -3041,6 +3164,11 @@ export class GameEngine {
     this.skyCamElevation = 0;
     this.currentSupportY = 0;
     this.skyPlatformDropGraceTimer = 0;
+    this.layer3Opacity = LAYER3_GHOST_OPACITY;
+    this.trampolineLaunchActive = false;
+    this.layer3CamBlend = 0;
+    this.glideUpdraftWasActive = false;
+    setLayer3OverheadOpacity(LAYER3_GHOST_OPACITY);
     this.burrowTimer = 0;
     this.burrowPopupGraceTimer = 0;
     this.burrowTrailAccum = 0;
@@ -3232,7 +3360,20 @@ export class GameEngine {
       );
     }
 
-    const chaseDist = this.getChaseDist() + this.skyCamElevation * 1.4;
+    const targetLayer3Blend =
+      this.currentSupportY >= 5.3 || this.posY >= 4.5 || this.trampolineLaunchActive ? 1 : 0;
+    if (snap) {
+      this.layer3CamBlend = targetLayer3Blend;
+    } else {
+      this.layer3CamBlend = lerp(
+        this.layer3CamBlend,
+        targetLayer3Blend,
+        1 - Math.exp(-6.5 * dt)
+      );
+    }
+
+    const chaseDist =
+      this.getChaseDist() + this.skyCamElevation * 1.4 + this.layer3CamBlend * 2.0;
     const chaseHeight = 3.85 * (aspect < 1 ? 1.12 : 1);
 
     if (snap) {
@@ -3245,38 +3386,32 @@ export class GameEngine {
     const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
 
     const baseCenter = this.totoroWorldPos.clone().setY(0);
+    const baseCamY =
+      chaseHeight +
+      this.posY * (0.38 + this.skyCamElevation * 0.2) +
+      this.skyCamElevation * 0.95;
+    const camY = lerp(baseCamY, chaseHeight + this.posY + 0.45, this.layer3CamBlend);
     const desiredCamPos = baseCenter
       .clone()
       .addScaledVector(fwd, -chaseDist)
       .addScaledVector(right, -this.lateralX * 0.35)
-      .add(
-        new THREE.Vector3(
-          0,
-          chaseHeight +
-            this.posY * (0.38 + this.skyCamElevation * 0.2) +
-            this.skyCamElevation * 0.95,
-          0
-        )
-      );
+      .add(new THREE.Vector3(0, camY, 0));
 
     if (this.cameraShake > 0) {
       desiredCamPos.x += (Math.random() - 0.5) * this.cameraShake;
       desiredCamPos.y += (Math.random() - 0.5) * this.cameraShake * 0.7;
     }
 
+    const baseLookY =
+      1.15 +
+      this.posY * (0.22 + this.skyCamElevation * 0.1) +
+      this.skyCamElevation * 0.25;
+    const lookY = lerp(baseLookY, this.posY + 1.15, this.layer3CamBlend);
     const desiredLook = baseCenter
       .clone()
       .addScaledVector(fwd, 10.5)
       .addScaledVector(right, -this.lateralX * 0.18)
-      .add(
-        new THREE.Vector3(
-          0,
-          1.15 +
-            this.posY * (0.22 + this.skyCamElevation * 0.1) +
-            this.skyCamElevation * 0.25,
-          0
-        )
-      );
+      .add(new THREE.Vector3(0, lookY, 0));
 
     if (snap) {
       this.camPos.copy(desiredCamPos);
