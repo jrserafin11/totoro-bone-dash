@@ -51,6 +51,9 @@ Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult 
 - **Superpower #5 Slow-Mo Sniff (`slowmo`)**: `7.5s`, `0.52×` `worldDt` `timeScale`, `+2×` score mult.
 - **Superpower #6 Floppy-Ear Glide (`glide`)**: `9.0s` high-altitude Sky Cruise at `y=3.65` clearing all 14 road obstacles, restored single-height overheads, Air<->Ground toggle & 1-swipe dive-to-slide, smooth camera elevation, `0.85s` expiry grace.
 - **Superpower #7 Dachshund Burrow (`burrow`)**: `7.5s` Looney Tunes dirt-mound tunnel under all 15 `ObstacleKind`s incl. anvils, `+45×`/`+1` buried bone, `0.85s` Pop-Up Eruption grace.
+- **Rare 601–750m Mega-Straight Band & Prestige #7 Floppy-Ear Glide Ordering**: Rare `'mega'` straight band (`601–750m`) in `STRAIGHT_STRETCH_BANDS`, with `burrow` at #6 (`100 🦴`) and `glide` at #7 prestige capstone (`150 🦴`).
+- **Layer 2 Jumpable Rooftop Platforms**: Frequent 1–2 lane jumpable Rooftop Platforms (`y = 2.0`, Park Campers/Food Trailers/Wooden Decks & Canyon Boxcars/Sandstone Shelves, optional `5.5m` yellow-chevron front ramps, `>= 1` open ground lane always visible, forgiving side-graze stumble/bounce vs dead-center front crash).
+- **Layer 3 Rare 140–260m High Skyways**: Elevated `y = 5.6` multi-segment High Skyways (`140–260m`, `>= 22m` turn clearance, `55%` ACME Super Trampoline / `45%` Glide-Only Secret Skyway with sky-blue rails & wing crests, shared-material auto-translucent `0.12 ⇄ 1.0` overhead fade, ~2× denser bones + dedicated Sky Salmon/Chicken independent of `TreatScheduleState`, and `+250×mult` / `+10 🦴` Golden Finish Arch jackpot).
 
 ---
 

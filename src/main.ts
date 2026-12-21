@@ -9,3 +9,11 @@ if (!canvas || !hudRoot) {
 }
 
 new GameEngine(canvas, hudRoot);
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+      // Ignore registration failures in restricted/non-secure contexts
+    });
+  });
+}

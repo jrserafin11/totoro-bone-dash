@@ -12,6 +12,15 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+img {
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -21,6 +30,8 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
   background: #6ecbff;
@@ -35,8 +46,9 @@ body {
   position: relative;
   width: 100%;
   height: 100%;
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
-  touch-action: none;
 }
 
 #game-canvas {
@@ -76,6 +88,28 @@ body {
   pointer-events: none;
 }
 
+.ready-layer,
+.playing-layer {
+  touch-action: none;
+}
+
+.comic-modal,
+.power-picker-list,
+.goals-modal-list,
+.stages-grid,
+.closet-grid,
+#closet-modal,
+#stages-modal,
+#stamps-modal,
+#goals-modal,
+#power-modal,
+#pace-modal,
+#pause-modal {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
 .playing-layer::before {
   content: '';
   position: absolute;
@@ -100,8 +134,8 @@ body {
 /* Top-right persistent buttons */
 .hud-top-right {
   position: absolute;
-  top: max(14px, env(safe-area-inset-top));
-  right: max(14px, env(safe-area-inset-right));
+  top: max(14px, calc(env(safe-area-inset-top) + 6px));
+  right: max(14px, calc(env(safe-area-inset-right) + 6px));
   display: flex;
   gap: 10px;
   z-index: 30;
@@ -1755,7 +1789,10 @@ body {
   background: rgba(18, 15, 28, 0.52);
   display: grid;
   place-items: center;
-  padding: 20px;
+  padding: max(20px, calc(env(safe-area-inset-top) + 10px))
+    max(20px, calc(env(safe-area-inset-right) + 10px))
+    max(20px, calc(env(safe-area-inset-bottom) + 10px))
+    max(20px, calc(env(safe-area-inset-left) + 10px));
   pointer-events: auto;
   z-index: 40;
 }
@@ -1783,6 +1820,7 @@ body {
 .comic-modal {
   width: min(410px, 100%);
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   overflow-y: auto;
   background: var(--cream);
   border: 4.5px solid var(--ink);
@@ -2312,8 +2350,8 @@ body {
 /* RESPONSIVE MOBILE PORTRAIT REFINEMENTS */
 @media (max-width: 720px) {
   .ready-title-wrap {
-    top: max(12px, env(safe-area-inset-top));
-    left: max(12px, env(safe-area-inset-left));
+    top: max(12px, calc(env(safe-area-inset-top) + 6px));
+    left: max(12px, calc(env(safe-area-inset-left) + 6px));
   }
 
   .game-title {
@@ -2322,25 +2360,25 @@ body {
   }
 
   .ready-bones-pill {
-    top: max(16px, calc(env(safe-area-inset-top) + 2px));
-    right: calc(max(12px, env(safe-area-inset-right)) + 50px);
+    top: max(16px, calc(env(safe-area-inset-top) + 8px));
+    right: calc(max(12px, calc(env(safe-area-inset-right) + 6px)) + 50px);
     padding: 4px 10px;
     font-size: 12.5px;
   }
 
   .ready-rail {
     top: auto;
-    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 34px);
+    bottom: calc(max(12px, calc(env(safe-area-inset-bottom) + 6px)) + 34px);
     transform: none;
     gap: 8px;
   }
 
   .ready-rail-left {
-    left: max(8px, env(safe-area-inset-left));
+    left: max(8px, calc(env(safe-area-inset-left) + 6px));
   }
 
   .ready-rail-right {
-    right: max(8px, env(safe-area-inset-right));
+    right: max(8px, calc(env(safe-area-inset-right) + 6px));
   }
 
   .rail-tile {
@@ -2390,7 +2428,7 @@ body {
   }
 
   .ready-bottom-hint {
-    bottom: max(8px, env(safe-area-inset-bottom));
+    bottom: max(8px, calc(env(safe-area-inset-bottom) + 6px));
     font-size: 10.5px;
     padding: 4px 10px;
   }
@@ -2405,8 +2443,8 @@ body {
   }
 
   .playing-hud-strip {
-    top: max(12px, env(safe-area-inset-top));
-    left: max(12px, env(safe-area-inset-left));
+    top: max(12px, calc(env(safe-area-inset-top) + 6px));
+    left: max(12px, calc(env(safe-area-inset-left) + 6px));
     gap: 3px;
     max-width: calc(100vw - 138px);
   }
@@ -2424,7 +2462,7 @@ body {
   }
 
   .status-stack {
-    top: max(68px, calc(env(safe-area-inset-top) + 56px));
+    top: max(68px, calc(env(safe-area-inset-top) + 62px));
     gap: 4px;
   }
 
@@ -2474,7 +2512,7 @@ body {
   }
 
   .power-dock {
-    bottom: max(10px, env(safe-area-inset-bottom));
+    bottom: max(10px, calc(env(safe-area-inset-bottom) + 6px));
     gap: 9px;
     max-width: calc(100vw - 20px);
   }
@@ -2535,7 +2573,7 @@ body {
   }
 
   .turn-trigger-btn {
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 64px);
+    bottom: calc(max(10px, calc(env(safe-area-inset-bottom) + 6px)) + 64px);
     padding: 8px 12px;
     border-width: 3px;
     border-radius: 16px;
@@ -2543,11 +2581,11 @@ body {
   }
 
   .turn-trigger-btn.turn-left {
-    left: max(10px, env(safe-area-inset-left));
+    left: max(10px, calc(env(safe-area-inset-left) + 6px));
   }
 
   .turn-trigger-btn.turn-right {
-    right: max(10px, env(safe-area-inset-right));
+    right: max(10px, calc(env(safe-area-inset-right) + 6px));
   }
 
   .turn-trigger-btn span {
