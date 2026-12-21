@@ -307,16 +307,26 @@ export interface Layer3SkywayInstance {
   mesh: THREE.Group;
 }
 
+export interface DetourTrailBone {
+  t: number;
+  mesh: THREE.Group;
+  baseY: number;
+  phase: number;
+  collected: boolean;
+}
+
 export interface SecretDetourInstance {
   id: number;
   biome: BiomeId;
-  lane: -1 | 1;
-  centerX: number;
-  s: number;
-  halfWidth: number;
-  halfDepth: number;
+  side: -1 | 1;
+  forkS: number;
+  mouthS: number;
+  trailLength: number;
+  gullyStartS: number;
+  gullyEndS: number;
   entered: boolean;
   mesh: THREE.Group;
+  trailBones: DetourTrailBone[];
 }
 
 export interface TrackSegment {

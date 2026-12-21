@@ -48,14 +48,16 @@ import {
   computeTreatRewards,
   computeTurnWindows,
   DANGER_DECAY_DURATION,
-  DETOUR_ENTER_DASH_SEC,
+  DETOUR_EARLY_SWIPE_BUFFER_SEC,
   DETOUR_EXIT_GRACE_SEC,
   DETOUR_EXIT_RAMP_SEC,
   DETOUR_EXIT_SAFE_RUNWAY_M,
   DETOUR_FADE_SEC,
+  DETOUR_VEER_DURATION_SEC,
   dirForward,
   dirRight,
   dirYaw,
+  evaluateDetourSpline,
   FAST_DROP_VELOCITY,
   getPowerUpDef,
   GLIDE_ASCEND_SPEED,
@@ -88,7 +90,7 @@ import {
   SCENE_FOG_NEAR,
   shouldAwardBurrowTunnelBonus,
   shouldAwardGlideSkyHop,
-  shouldTriggerSecretDetourEntry,
+  shouldTriggerDetourOutwardSwipe,
   SKY_PLATFORM_DROPOFF_GRACE_SEC,
   SKYDOME_RADIUS,
   SLIDE_DURATION,
@@ -359,9 +361,12 @@ export class GameEngine {
   private detourPhase: 'none' | 'entering' | 'fading_in' | 'active' | 'fading_out' = 'none';
   private detourPhaseTimer = 0;
   private activeDetour: SecretDetourInstance | null = null;
-  private detourStartPos = new THREE.Vector3();
-  private detourTargetPos = new THREE.Vector3();
-  private detourTargetYaw = 0;
+  private detourSwipeDir: -1 | 0 | 1 = 0;
+  private detourSwipeBufferTimer = 0;
+  private detourEntryLocalX = 0;
+  private detourEntryLocalY = 0;
+  private detourEntryLocalS = 0;
+  private detourDustAccum = 0;
   private detourExitGraceTimer = 0;
   private detourExitRampTimer = 0;
   private pendingExitPopup: { text: string; color: string } | null = null;
@@ -1319,8 +1324,16 @@ export class GameEngine {
     this.detourPhase = 'none';
     this.detourPhaseTimer = 0;
     this.activeDetour = null;
+    this.detourSwipeDir = 0;
+    this.detourSwipeBufferTimer = 0;
+    this.detourEntryLocalX = 0;
+    this.detourEntryLocalY = 0;
+    this.detourEntryLocalS = 0;
+    this.detourDustAccum = 0;
     this.detourExitGraceTimer = 0;
     this.detourExitRampTimer = 0;
+    this.totoro.root.rotation.order = 'XYZ';
+    this.totoro.root.rotation.set(0, 0, 0);
     this.pendingExitPopup = null;
     this.minigamePaused = false;
     this.minigameHost.abort();
@@ -1431,6 +1444,15 @@ export class GameEngine {
         this.zoomiesAutoBuffered = false;
         return;
       }
+    }
+
+    if (this.targetLane === dir) {
+      this.detourSwipeDir = dir;
+      this.detourSwipeBufferTimer = DETOUR_EARLY_SWIPE_BUFFER_SEC;
+      if (this.tryTriggerBufferedDetour()) return;
+    } else {
+      this.detourSwipeDir = 0;
+      this.detourSwipeBufferTimer = 0;
     }
 
     this.switchLane(dir);
@@ -1774,6 +1796,12 @@ export class GameEngine {
     }
     if (this.detourExitRampTimer > 0) {
       this.detourExitRampTimer = Math.max(0, this.detourExitRampTimer - realDt);
+    }
+    if (this.detourSwipeBufferTimer > 0) {
+      this.detourSwipeBufferTimer = Math.max(0, this.detourSwipeBufferTimer - realDt);
+      if (this.detourSwipeBufferTimer === 0) {
+        this.detourSwipeDir = 0;
+      }
     }
     if (this.glideTimer > 0) {
       this.glideTimer = Math.max(0, this.glideTimer - realDt);
@@ -2341,7 +2369,7 @@ export class GameEngine {
     this.particles.update(worldDt);
 
     const prevTotoroSInSeg = didTurn ? Math.max(0, this.totoroS - ds) : this.totoroS - ds;
-    if (this.checkSecretDetourEntry(prevTotoroSInSeg)) return;
+    if (this.tryTriggerBufferedDetour()) return;
     this.checkTrampolines(prevTotoroSInSeg, prevLateralX, prevPosY);
     this.checkLayer3FinishArch(prevTotoroSInSeg);
     if (this.checkLayer2Collisions(prevTotoroSInSeg, prevLateralX)) return;
@@ -2352,18 +2380,19 @@ export class GameEngine {
     this.applyChaseCamera(realDt, false);
   }
 
-  private checkSecretDetourEntry(prevTotoroS: number): boolean {
+  private tryTriggerBufferedDetour(): boolean {
     if (this.detourPhase !== 'none') return false;
+    if (this.detourSwipeDir === 0) return false;
     const detours = this.activeSegment.secretDetours;
     if (!detours || detours.length === 0) return false;
 
     for (const detour of detours) {
       if (
-        !shouldTriggerSecretDetourEntry({
-          prevS: prevTotoroS,
-          currS: this.totoroS,
-          lateralX: this.lateralX,
+        !shouldTriggerDetourOutwardSwipe({
+          totoroS: this.totoroS,
+          targetLane: this.targetLane,
           posY: this.posY,
+          outwardSwipeDir: this.detourSwipeDir,
           detour,
         })
       ) {
@@ -2375,20 +2404,18 @@ export class GameEngine {
       this.state = 'MINIGAME';
       this.detourPhase = 'entering';
       this.detourPhaseTimer = 0;
+      this.detourDustAccum = 0;
       this.minigamePaused = false;
-      this.detourStartPos.copy(this.totoroWorldPos);
-      this.detourTargetPos.copy(
-        this.segmentPointToWorld(
-          this.activeSegment,
-          detour.s + 1.65,
-          detour.centerX + detour.lane * 0.25,
-          0
-        )
-      );
-      this.detourTargetYaw = this.targetYaw + detour.lane * -0.14;
+      this.detourSwipeDir = 0;
+      this.detourSwipeBufferTimer = 0;
       this.bufferedTurn = 0;
       this.zoomiesAutoBuffered = false;
       this.jumpBufferTimer = 0;
+      this.slideTimer = 0;
+      this.detourEntryLocalX = this.lateralX;
+      this.detourEntryLocalY = this.posY;
+      this.detourEntryLocalS = this.totoroS;
+      this.totoro.root.rotation.order = 'YXZ';
       this.sound.playDetourEnter();
       this.totoro.triggerSquash(0.88, 1.18, 1.12);
       this.particles.spawnDustPuff(this.totoroWorldPos, 8);
@@ -2400,13 +2427,32 @@ export class GameEngine {
 
   private updateMinigame(dt: number): void {
     if (this.detourPhase === 'entering') {
+      const detour = this.activeDetour;
+      if (!detour) {
+        this.detourPhase = 'fading_in';
+        this.detourPhaseTimer = 0;
+        return;
+      }
+
       this.detourPhaseTimer += dt;
-      const t = clamp(this.detourPhaseTimer / DETOUR_ENTER_DASH_SEC, 0, 1);
-      const eased = 1 - Math.pow(1 - t, 2);
-      this.totoroWorldPos.lerpVectors(this.detourStartPos, this.detourTargetPos, eased);
+      const u = clamp(this.detourPhaseTimer / DETOUR_VEER_DURATION_SEC, 0, 1);
+      const sample = evaluateDetourSpline(detour.side, detour.forkS, u, detour.trailLength);
+      const blendRaw = clamp(u / 0.16, 0, 1);
+      const smoothBlend = blendRaw * blendRaw * (3 - 2 * blendRaw);
+
+      const curX = lerp(this.detourEntryLocalX, sample.x, smoothBlend);
+      const curY = lerp(this.detourEntryLocalY, sample.y, smoothBlend);
+      const curS = lerp(this.detourEntryLocalS, sample.s, smoothBlend);
+
+      this.totoroWorldPos.copy(this.segmentPointToWorld(this.activeSegment, curS, curX, curY));
       this.totoro.root.position.copy(this.totoroWorldPos);
-      const dashYaw = lerp(this.currentYaw, this.detourTargetYaw, eased);
-      this.totoro.root.rotation.set(0, dashYaw, 0);
+      this.totoro.root.rotation.order = 'YXZ';
+      this.totoro.root.rotation.set(
+        sample.pitch * 0.75 * smoothBlend,
+        this.targetYaw + sample.yaw * smoothBlend,
+        0
+      );
+
       this.totoro.updateRunAnimation(
         dt,
         this.speed * 1.15,
@@ -2418,11 +2464,97 @@ export class GameEngine {
         false,
         this.stampProfile.grandSweepUnlocked
       );
+
+      // Scoop trail bones sequentially along the S-curving dip
+      let bankDirty = false;
+      const mult = this.getScoreMultiplier();
+      const bankMult = this.getTreatBankMultiplier();
+      for (const tb of detour.trailBones) {
+        if (!tb.collected && u >= tb.t - 0.03) {
+          tb.collected = true;
+          tb.mesh.visible = false;
+          const rewards = computeTreatRewards('bone', mult, bankMult);
+          this.bones += 1;
+          this.bank.bones += rewards.bankBoneGain;
+          bankDirty = true;
+          this.boneStreak += 1;
+          this.score += rewards.scoreGain;
+          if (this.score > this.bestScore) {
+            this.bestScore = Math.floor(this.score);
+            this.isNewBest = true;
+            try {
+              localStorage.setItem(STORAGE_KEYS.bestScore, String(this.bestScore));
+            } catch {
+              // Ignore storage errors
+            }
+          }
+          this.excitedTimer = Math.max(this.excitedTimer, 1.1);
+          this.sound.playCollectBone(this.boneStreak);
+          const boneSample = evaluateDetourSpline(
+            detour.side,
+            detour.forkS,
+            tb.t,
+            detour.trailLength
+          );
+          const boneWorld = this.segmentPointToWorld(
+            this.activeSegment,
+            boneSample.s,
+            boneSample.x,
+            boneSample.y + 0.55
+          );
+          this.particles.spawnTreatBurst(boneWorld, 0xffd43b);
+          this.recordMissionProgress('grab_bones', 1);
+          this.chargePower(1);
+        }
+      }
+      if (bankDirty) {
+        this.saveBank();
+      }
+
+      this.detourDustAccum += dt;
+      if (this.detourDustAccum >= 0.14) {
+        this.detourDustAccum = 0;
+        this.particles.spawnDustPuff(this.totoroWorldPos, 3);
+      }
       this.particles.update(dt);
       this.updateLightsAround(this.totoroWorldPos);
-      this.applyChaseCamera(dt, false);
 
-      if (t >= 1) {
+      // Smoothly pan, lower, and orbit the chase camera down into the hollow/ravine
+      const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      const chaseDist = this.getChaseDist() * 0.92;
+      const desiredCamYaw = this.targetYaw + sample.yaw * 0.85 * smoothBlend;
+      const camFollowRate = 1 - Math.exp(-8.5 * dt);
+      this.camYaw = lerp(this.camYaw, desiredCamYaw, camFollowRate);
+
+      const curveFwd = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+      const camHeight = (aspect < 1 ? 3.45 : 3.05) + curY * 0.88;
+      const desiredCamPos = this.totoroWorldPos
+        .clone()
+        .setY(camHeight)
+        .addScaledVector(curveFwd, -chaseDist);
+
+      const lookSample = evaluateDetourSpline(
+        detour.side,
+        detour.forkS,
+        Math.min(1, u + 0.18),
+        detour.trailLength
+      );
+      const desiredLook = this.segmentPointToWorld(
+        this.activeSegment,
+        lookSample.s,
+        lookSample.x,
+        lookSample.y + 0.85
+      );
+
+      const camLerp = 1 - Math.exp(-9.5 * dt);
+      this.camPos.lerp(desiredCamPos, camLerp);
+      this.camLook.lerp(desiredLook, camLerp);
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.camLook);
+
+      if (u >= 1) {
+        this.totoro.root.rotation.order = 'XYZ';
+        this.totoro.root.rotation.set(0, this.targetYaw, 0);
         this.detourPhase = 'fading_in';
         this.detourPhaseTimer = 0;
       }
@@ -2537,9 +2669,9 @@ export class GameEngine {
     this.dogGap = this.getChaseDist() + 7.5;
     this.excitedTimer = Math.max(this.excitedTimer, 1.4);
 
-    // Position Totoro cleanly on center lane past the tunnel mouth and clear a 48m safe runway
+    // Position Totoro cleanly on center lane past the fork and clear a 48m safe runway
     const exitBaseS = this.activeDetour
-      ? Math.max(this.totoroS + 2, this.activeDetour.s + 3.2)
+      ? Math.max(this.totoroS + 2, this.activeDetour.forkS + 8)
       : this.totoroS + 2;
     const maxSafeSegS = Math.max(6, this.activeSegment.length - 8);
     const exitS = Math.min(exitBaseS, maxSafeSegS);

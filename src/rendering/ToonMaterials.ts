@@ -1662,3 +1662,86 @@ export function createMineSignTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+const detourTrailTexCache = new Map<BiomeId, THREE.CanvasTexture>();
+export function createDetourTrailTexture(biome: BiomeId): THREE.CanvasTexture {
+  const existing = detourTrailTexCache.get(biome);
+  if (existing) return existing;
+
+  const [canvas, ctx] = makeCanvas(256, 512);
+  if (biome === 'park') {
+    // Warm garden dirt base with soft mossy grass edging & cartoon cobblestones
+    ctx.fillStyle = '#3b8c3d';
+    ctx.fillRect(0, 0, 256, 512);
+
+    ctx.fillStyle = '#c9a675';
+    ctx.fillRect(22, 0, 212, 512);
+
+    // Subtle dark ink grass borders
+    ctx.fillStyle = '#18141c';
+    ctx.fillRect(18, 0, 6, 512);
+    ctx.fillRect(232, 0, 6, 512);
+
+    // Stepping cobblestones
+    const stones: Array<[number, number, number, number, string]> = [
+      [68, 42, 42, 26, '#c7bfb0'],
+      [158, 66, 46, 28, '#b8afa0'],
+      [104, 126, 48, 28, '#d4ccbe'],
+      [182, 168, 36, 24, '#bfb7a8'],
+      [62, 206, 44, 26, '#cbc3b4'],
+      [142, 248, 52, 30, '#d8d0c2'],
+      [78, 312, 42, 26, '#b8afa0'],
+      [168, 344, 44, 26, '#cfc7b9'],
+      [106, 404, 50, 28, '#c7bfb0'],
+      [172, 456, 40, 24, '#d8d0c2'],
+      [64, 466, 38, 22, '#bfb7a8'],
+    ];
+    for (const [cx, cy, rx, ry, col] of stones) {
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#3a3028';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else {
+    // Dusty desert canyon mine trail with weathered wooden ties & twin iron rails
+    ctx.fillStyle = '#b45d36';
+    ctx.fillRect(0, 0, 256, 512);
+
+    ctx.fillStyle = '#cf8d58';
+    ctx.fillRect(20, 0, 216, 512);
+
+    // Edge ink & pebble streaks
+    ctx.fillStyle = '#1f1612';
+    ctx.fillRect(16, 0, 6, 512);
+    ctx.fillRect(234, 0, 6, 512);
+
+    // Weathered timber rail ties
+    for (let y = 16; y < 512; y += 64) {
+      ctx.fillStyle = '#6e3f1d';
+      ctx.fillRect(36, y, 184, 22);
+      ctx.fillStyle = '#8b5328';
+      ctx.fillRect(40, y + 3, 176, 8);
+      ctx.strokeStyle = '#1c120d';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(36, y, 184, 22);
+    }
+
+    // Twin dark iron mine rails
+    for (const rx of [72, 168]) {
+      ctx.fillStyle = '#2f2b36';
+      ctx.fillRect(rx, 0, 16, 512);
+      ctx.fillStyle = '#8b8a99';
+      ctx.fillRect(rx + 3, 0, 5, 512);
+    }
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  detourTrailTexCache.set(biome, tex);
+  return tex;
+}
+
+

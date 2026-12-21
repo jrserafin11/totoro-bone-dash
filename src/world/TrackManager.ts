@@ -6,10 +6,13 @@ import {
   DETOUR_EXIT_SAFE_RUNWAY_M,
   DETOUR_FIRST_MAX_M,
   DETOUR_FIRST_MIN_M,
+  DETOUR_GULLY_END_PAD,
+  DETOUR_GULLY_OUTER_X,
+  DETOUR_GULLY_START_PAD,
   DETOUR_MIN_SEG_LEN,
-  DETOUR_MOUTH_CLEAR_PAD,
   DETOUR_REPEAT_MAX_M,
   DETOUR_REPEAT_MIN_M,
+  DETOUR_TRAIL_LENGTH,
   DETOUR_TURN_END_CLEARANCE,
   dirForward,
   dirRight,
@@ -74,7 +77,6 @@ import type {
   OncomingObstacleKind,
   PaceMode,
   ParkZoneId,
-  SecretDetourInstance,
   TrackHazardEvent,
   TrackSegment,
   TumbleweedProp,
@@ -125,6 +127,13 @@ import {
   createLayer3SkywayChunk,
 } from './SkyPlatforms';
 import { createSecretDetourEntrance } from './SecretDetours';
+
+interface DetourSceneryCutout {
+  side: -1 | 1;
+  forkS: number;
+  gullyStartS: number;
+  gullyEndS: number;
+}
 
 interface Layer3Carryover {
   nextEligibleDist: number;
@@ -626,6 +635,14 @@ export class TrackManager {
 
       for (const prop of seg.animatedProps) {
         prop.update(time, dt);
+      }
+
+      for (const detour of seg.secretDetours) {
+        for (const tb of detour.trailBones) {
+          if (tb.collected) continue;
+          tb.mesh.rotation.y += dt * 2.6;
+          tb.mesh.position.y = tb.baseY + Math.sin(time * 4.2 + tb.phase) * 0.12;
+        }
       }
 
       for (const tramp of seg.trampolines) {
@@ -1504,6 +1521,40 @@ export class TrackManager {
     const tumbleweeds: TumbleweedProp[] = [];
     const animatedProps: AnimatedSceneryProp[] = [];
 
+    // Decide off-road Secret Detour placement BEFORE scenery generation so ground/curbs/props carve cleanly
+    let detourCutout: DetourSceneryCutout | null = null;
+    let updatedNextDetourDist = nextDetourEligibleDist;
+    const isPossibleIceCreamSeg =
+      biome === 'park' && (parkZone ?? 'sidewalk') === 'sidewalk' && pathDist >= 385;
+    const hasIncomingLayer3ForDetour =
+      layer3Carryover.remainingSkywayMeters > 0 || layer3Carryover.dropOffClearUntilS > 0;
+    if (
+      !isFirst &&
+      !isQuickTurn &&
+      length >= DETOUR_MIN_SEG_LEN &&
+      !hasIncomingLayer3ForDetour &&
+      !isPossibleIceCreamSeg
+    ) {
+      const minForkS = 12;
+      const maxForkS = isStraight
+        ? length - DETOUR_TRAIL_LENGTH - DETOUR_GULLY_END_PAD - 1
+        : length - DETOUR_TRAIL_LENGTH - DETOUR_TURN_END_CLEARANCE;
+      if (maxForkS >= minForkS && pathDist + maxForkS >= nextDetourEligibleDist) {
+        const forkS = Math.max(minForkS, Math.min(maxForkS, nextDetourEligibleDist - pathDist));
+        const side: -1 | 1 = Math.random() < 0.5 ? -1 : 1;
+        detourCutout = {
+          side,
+          forkS,
+          gullyStartS: forkS - DETOUR_GULLY_START_PAD,
+          gullyEndS: forkS + DETOUR_TRAIL_LENGTH + DETOUR_GULLY_END_PAD,
+        };
+        const repeatGap =
+          DETOUR_REPEAT_MIN_M +
+          Math.floor(Math.random() * (DETOUR_REPEAT_MAX_M - DETOUR_REPEAT_MIN_M + 1));
+        updatedNextDetourDist = pathDist + forkS + repeatGap;
+      }
+    }
+
     // 6. Biome-specific verges, fences/rails & landmark scenery
     if (biome === 'park') {
       this.buildParkScenery(
@@ -1513,7 +1564,8 @@ export class TrackManager {
         isFirst,
         isQuickTurn,
         parkZone ?? 'sidewalk',
-        animatedProps
+        animatedProps,
+        detourCutout
       );
     } else {
       this.buildCanyonScenery(
@@ -1522,7 +1574,8 @@ export class TrackManager {
         junctionKind,
         isFirst,
         isQuickTurn,
-        tumbleweeds
+        tumbleweeds,
+        detourCutout
       );
     }
 
@@ -1551,6 +1604,17 @@ export class TrackManager {
       signMesh,
     };
 
+    if (detourCutout) {
+      const detour = createSecretDetourEntrance(
+        this.nextDetourId++,
+        biome,
+        detourCutout.side,
+        detourCutout.forkS
+      );
+      group.add(detour.mesh);
+      segment.secretDetours.push(detour);
+    }
+
     this.segmentPathDist.set(segment.id, pathDist);
     this.segmentOrder.set(segment.id, segOrder);
     const out = this.populateGameplayItems(
@@ -1561,11 +1625,11 @@ export class TrackManager {
       cloneTreatSchedule(treatSchedule),
       remainingStraightAfterSeg,
       cloneLayer3Carryover(layer3Carryover),
-      nextDetourEligibleDist
+      updatedNextDetourDist
     );
     this.segmentTreatSchedules.set(segment.id, out.treatSchedule);
     this.segmentLayer3State.set(segment.id, out.layer3Carryover);
-    this.segmentDetourState.set(segment.id, out.nextDetourEligibleDist);
+    this.segmentDetourState.set(segment.id, updatedNextDetourDist);
 
     this.scene.add(group);
     this.segments.push(segment);
@@ -1605,12 +1669,14 @@ export class TrackManager {
     isFirst: boolean,
     isQuickTurn: boolean,
     parkZone: ParkZoneId,
-    animatedProps: AnimatedSceneryProp[]
+    animatedProps: AnimatedSceneryProp[],
+    detourCutout: DetourSceneryCutout | null = null
   ): void {
     const isStraight = junctionKind === 'straight';
     const grassWidth = isQuickTurn ? 16 : 24;
     const grassMat = getToonMaterial(0xffffff, { map: createGrassTexture() });
     const makeGrassPatch = (w: number, d: number, x: number, z: number) => {
+      if (w <= 0.2 || d <= 0.2) return;
       const geo = this.createTiledBoxGeometry(
         w,
         0.24,
@@ -1624,8 +1690,39 @@ export class TrackManager {
       group.add(mesh);
     };
 
-    makeGrassPatch(grassWidth, length, -(TRACK_WIDTH / 2 + grassWidth / 2), -length / 2);
-    makeGrassPatch(grassWidth, length, TRACK_WIDTH / 2 + grassWidth / 2, -length / 2);
+    for (const side of [-1, 1] as const) {
+      if (detourCutout && detourCutout.side === side) {
+        const gStart = Math.max(0, detourCutout.gullyStartS);
+        const gEnd = Math.min(length, detourCutout.gullyEndS);
+        // 1. Before gully (full width)
+        if (gStart > 0.2) {
+          makeGrassPatch(grassWidth, gStart, side * (TRACK_WIDTH / 2 + grassWidth / 2), -gStart / 2);
+        }
+        // 2. After gully (full width)
+        const afterLen = length - gEnd;
+        if (afterLen > 0.2) {
+          makeGrassPatch(
+            grassWidth,
+            afterLen,
+            side * (TRACK_WIDTH / 2 + grassWidth / 2),
+            -(gEnd + afterLen / 2)
+          );
+        }
+        // 3. Outer strip beyond DETOUR_GULLY_OUTER_X alongside the gully
+        const outerStripW = TRACK_WIDTH / 2 + grassWidth - DETOUR_GULLY_OUTER_X;
+        const gullyLen = gEnd - gStart;
+        if (outerStripW > 0.2 && gullyLen > 0.2) {
+          makeGrassPatch(
+            outerStripW,
+            gullyLen,
+            side * (DETOUR_GULLY_OUTER_X + outerStripW / 2),
+            -(gStart + gullyLen / 2)
+          );
+        }
+      } else {
+        makeGrassPatch(grassWidth, length, side * (TRACK_WIDTH / 2 + grassWidth / 2), -length / 2);
+      }
+    }
 
     if (isFirst) {
       makeGrassPatch(TRACK_WIDTH + grassWidth * 2, 18, 0, 9);
@@ -1643,6 +1740,7 @@ export class TrackManager {
     }
 
     const addZoneEdge = (x: number, centerZ: number, runLen: number) => {
+      if (runLen < 1.2) return;
       if (parkZone === 'sidewalk') {
         this.addSidewalkCurbRun(group, x, centerZ, runLen);
       } else if (parkZone === 'fitness') {
@@ -1678,8 +1776,21 @@ export class TrackManager {
         ? length
         : length - 0.8;
     const edgeCenterZ = isFirst ? -(length - 14) / 2 : -length / 2;
-    for (const side of [-1, 1]) {
-      addZoneEdge(side * (TRACK_WIDTH / 2 + 0.16), edgeCenterZ, edgeRunLen);
+    for (const side of [-1, 1] as const) {
+      const edgeX = side * (TRACK_WIDTH / 2 + 0.16);
+      if (detourCutout && detourCutout.side === side) {
+        const gapStart = Math.max(0, detourCutout.forkS - 3.0);
+        const gapEnd = Math.min(edgeRunLen, detourCutout.forkS + 4.5);
+        if (gapStart >= 1.2) {
+          addZoneEdge(edgeX, -gapStart / 2, gapStart);
+        }
+        const remLen = edgeRunLen - gapEnd;
+        if (remLen >= 1.2) {
+          addZoneEdge(edgeX, -(gapEnd + remLen / 2), remLen);
+        }
+      } else {
+        addZoneEdge(edgeX, edgeCenterZ, edgeRunLen);
+      }
     }
 
     if (isFirst) {
@@ -1724,6 +1835,14 @@ export class TrackManager {
       for (const side of [-1, 1]) {
         const z = -cursor - (side === 1 ? 3 : 0);
         if (z < -(length - 5)) continue;
+        if (
+          detourCutout &&
+          detourCutout.side === side &&
+          -z >= detourCutout.gullyStartS - 7 &&
+          -z <= detourCutout.gullyEndS + 7
+        ) {
+          continue;
+        }
 
         if (parkZone === 'sidewalk') {
           if ((idx + (side > 0 ? 1 : 0)) % 2 === 0) {
@@ -2423,13 +2542,15 @@ export class TrackManager {
     junctionKind: JunctionKind,
     isFirst: boolean,
     isQuickTurn: boolean,
-    tumbleweeds: TumbleweedProp[]
+    tumbleweeds: TumbleweedProp[],
+    detourCutout: DetourSceneryCutout | null = null
   ): void {
     const isStraight = junctionKind === 'straight';
     const desertWidth = isQuickTurn ? 18 : 34;
     const sandMat = getToonMaterial(0xffffff, { map: createDesertSandTexture() });
 
     const makeSandPatch = (w: number, d: number, x: number, z: number) => {
+      if (w <= 0.2 || d <= 0.2) return;
       const geo = this.createTiledBoxGeometry(
         w,
         0.24,
@@ -2443,8 +2564,36 @@ export class TrackManager {
       group.add(mesh);
     };
 
-    makeSandPatch(desertWidth, length, -(TRACK_WIDTH / 2 + desertWidth / 2), -length / 2);
-    makeSandPatch(desertWidth, length, TRACK_WIDTH / 2 + desertWidth / 2, -length / 2);
+    for (const side of [-1, 1] as const) {
+      if (detourCutout && detourCutout.side === side) {
+        const gStart = Math.max(0, detourCutout.gullyStartS);
+        const gEnd = Math.min(length, detourCutout.gullyEndS);
+        if (gStart > 0.2) {
+          makeSandPatch(desertWidth, gStart, side * (TRACK_WIDTH / 2 + desertWidth / 2), -gStart / 2);
+        }
+        const afterLen = length - gEnd;
+        if (afterLen > 0.2) {
+          makeSandPatch(
+            desertWidth,
+            afterLen,
+            side * (TRACK_WIDTH / 2 + desertWidth / 2),
+            -(gEnd + afterLen / 2)
+          );
+        }
+        const outerStripW = TRACK_WIDTH / 2 + desertWidth - DETOUR_GULLY_OUTER_X;
+        const gullyLen = gEnd - gStart;
+        if (outerStripW > 0.2 && gullyLen > 0.2) {
+          makeSandPatch(
+            outerStripW,
+            gullyLen,
+            side * (DETOUR_GULLY_OUTER_X + outerStripW / 2),
+            -(gStart + gullyLen / 2)
+          );
+        }
+      } else {
+        makeSandPatch(desertWidth, length, side * (TRACK_WIDTH / 2 + desertWidth / 2), -length / 2);
+      }
+    }
 
     if (isFirst) {
       makeSandPatch(TRACK_WIDTH + desertWidth * 2, 18, 0, 9);
@@ -2489,7 +2638,7 @@ export class TrackManager {
       );
     }
 
-    // Low rustic desert highway timber guardrails
+    // Low rustic desert highway timber guardrails (with open gap for Secret Detour fork)
     const railRunLen = isFirst
       ? isStraight
         ? length + 14
@@ -2498,8 +2647,21 @@ export class TrackManager {
         ? length
         : length - 0.8;
     const railCenterZ = isFirst ? -(length - 14) / 2 : -length / 2;
-    for (const side of [-1, 1]) {
-      this.addCanyonGuardrailRun(group, side * (TRACK_WIDTH / 2 + 0.15), railCenterZ, railRunLen);
+    for (const side of [-1, 1] as const) {
+      const railX = side * (TRACK_WIDTH / 2 + 0.15);
+      if (detourCutout && detourCutout.side === side) {
+        const gapStart = Math.max(0, detourCutout.forkS - 3.0);
+        const gapEnd = Math.min(railRunLen, detourCutout.forkS + 4.5);
+        if (gapStart >= 1.2) {
+          this.addCanyonGuardrailRun(group, railX, -gapStart / 2, gapStart);
+        }
+        const remLen = railRunLen - gapEnd;
+        if (remLen >= 1.2) {
+          this.addCanyonGuardrailRun(group, railX, -(gapEnd + remLen / 2), remLen);
+        }
+      } else {
+        this.addCanyonGuardrailRun(group, railX, railCenterZ, railRunLen);
+      }
     }
 
     // Dogcatcher peek boulder & desert scrub + dramatic canyon framing on segment 0
@@ -2531,6 +2693,14 @@ export class TrackManager {
         isFirst && i === 0
           ? -11
           : -(14 + ((i + 0.5) / twCount) * Math.max(20, length - 24));
+      if (
+        detourCutout &&
+        detourCutout.side === side &&
+        -baseZ >= detourCutout.gullyStartS - 7 &&
+        -baseZ <= detourCutout.gullyEndS + 7
+      ) {
+        continue;
+      }
       const twMesh = this.buildTumbleweed();
       twMesh.scale.setScalar(1.15);
       twMesh.position.set(baseX, 0.54, baseZ);
@@ -2554,6 +2724,14 @@ export class TrackManager {
       for (const side of [-1, 1]) {
         const z = -cursor - (side === 1 ? 4 : 0);
         if (z < -(length - 5)) continue;
+        if (
+          detourCutout &&
+          detourCutout.side === side &&
+          -z >= detourCutout.gullyStartS - 7 &&
+          -z <= detourCutout.gullyEndS + 7
+        ) {
+          continue;
+        }
 
         if ((idx + (side > 0 ? 1 : 0)) % 3 === 0) {
           // Overhanging red cliff with ACME anvil perched on top (image_3.png!)
@@ -3475,15 +3653,6 @@ export class TrackManager {
     carryover.formationIndex = (carryover.formationIndex + bandCount) % 3;
   }
 
-  private isLaneBlockedByDetour(
-    detours: SecretDetourInstance[],
-    lane: number,
-    s: number,
-    pad = DETOUR_MOUTH_CLEAR_PAD
-  ): boolean {
-    return detours.some((d) => d.lane === lane && Math.abs(s - d.s) <= pad);
-  }
-
   private populateGameplayItems(
     segment: TrackSegment,
     isFirst: boolean,
@@ -3630,6 +3799,7 @@ export class TrackManager {
       !isFirst &&
       !segment.isQuickTurn &&
       !hasParkSetPiece &&
+      segment.secretDetours.length === 0 &&
       pathDist >= layer3Carryover.nextEligibleDist &&
       segment.junctionKind === 'straight'
     ) {
@@ -3763,104 +3933,29 @@ export class TrackManager {
       }
     }
 
-    // Secret Detour: Natural, unlabelled side-entrance on outer lane (-1 or +1) of straight runs
-    let detourLaneExcluded: number | null = null;
-    const canHostDetour =
-      !isFirst &&
-      !segment.isQuickTurn &&
-      segment.length >= DETOUR_MIN_SEG_LEN &&
-      !hasParkSetPiece &&
-      !hasIceCreamRush &&
-      pathDist + segment.length - DETOUR_TURN_END_CLEARANCE >= nextDetourEligibleDist;
-    if (canHostDetour) {
-      const minDetourS = 24;
-      const maxDetourS =
-        segment.junctionKind === 'straight'
-          ? segment.length - 16
-          : segment.length - DETOUR_TURN_END_CLEARANCE;
-      if (maxDetourS >= minDetourS) {
-        let chosenS: number | null = null;
-        let chosenLane: -1 | 1 | null = null;
-        const candidateSValues: number[] = [];
-        const targetOffset = Math.max(
-          minDetourS,
-          Math.min(maxDetourS, nextDetourEligibleDist - pathDist)
+    // Keep Layer 2 platforms clear of the off-road Secret Detour fork approach on detour.side
+    if (segment.secretDetours.length > 0 && segment.lanePlatforms.length > 0) {
+      const keptPlatforms: LanePlatformInstance[] = [];
+      for (const plat of segment.lanePlatforms) {
+        const blocksFork = segment.secretDetours.some(
+          (d) =>
+            plat.lane === d.side &&
+            plat.endS >= d.forkS - 8 &&
+            plat.startS <= d.forkS + 10
         );
-        candidateSValues.push(targetOffset);
-        candidateSValues.push((minDetourS + maxDetourS) * 0.5);
-        candidateSValues.push(minDetourS + 4);
-        candidateSValues.push(maxDetourS - 2);
-
-        const outerOrder: Array<-1 | 1> = Math.random() < 0.5 ? [-1, 1] : [1, -1];
-        for (const cs of candidateSValues) {
-          if (cs < minDetourS || cs > maxDetourS) continue;
-          if (pathDist + cs < nextDetourEligibleDist) continue;
-          if (isInReservedZone(cs, DETOUR_MOUTH_CLEAR_PAD, DETOUR_MOUTH_CLEAR_PAD)) continue;
-          const centerExitBlocked = this.isLaneBlockedByLayer2(
-            segment.lanePlatforms,
-            0,
-            cs + 4,
-            4,
-            4
-          );
-          if (centerExitBlocked) continue;
-          for (const lane of outerOrder) {
-            if (lane === trampLaneExcluded) continue;
-            const blockedByL2 = this.isLaneBlockedByLayer2(
-              segment.lanePlatforms,
-              lane,
-              cs,
-              12,
-              12
-            );
-            if (!blockedByL2) {
-              chosenS = cs;
-              chosenLane = lane;
-              break;
-            }
-          }
-          if (chosenS !== null && chosenLane !== null) break;
-        }
-
-        if (chosenS !== null && chosenLane !== null) {
-          const detour = createSecretDetourEntrance(
-            this.nextDetourId++,
-            segment.biome,
-            chosenLane,
-            chosenS
-          );
-          segment.group.add(detour.mesh);
-          segment.secretDetours.push(detour);
-          detourLaneExcluded = chosenLane;
-
-          // 4 subtle curving breadcrumb bones inviting players into the open tunnel mouth
-          // (independent of TreatScheduleState, zero text/glow)
-          const curvePts: Array<[number, number]> = [
-            [chosenS - 11.5, chosenLane * 0.45 * LANE_WIDTH],
-            [chosenS - 8.5, chosenLane * 0.72 * LANE_WIDTH],
-            [chosenS - 5.5, chosenLane * 0.92 * LANE_WIDTH],
-            [chosenS - 2.6, LANE_OFFSETS[chosenLane + 1]],
-          ];
-          for (const [bs, bx] of curvePts) {
-            if (bs >= 4) {
-              this.addCollectible(segment, 'bone', chosenLane, bx, bs, 0.55);
-            }
-          }
-
-          const repeatGap =
-            DETOUR_REPEAT_MIN_M +
-            Math.floor(Math.random() * (DETOUR_REPEAT_MAX_M - DETOUR_REPEAT_MIN_M + 1));
-          nextDetourEligibleDist = pathDist + chosenS + repeatGap;
+        if (blocksFork) {
+          segment.group.remove(plat.mesh);
+          disposeObject3DResources(plat.mesh);
+        } else {
+          keptPlatforms.push(plat);
         }
       }
+      segment.lanePlatforms = keptPlatforms;
     }
 
-    // Lanes completely free of Layer 2 platforms, trampolines, and Secret Detours (safe for oncoming hazards)
+    // Lanes completely free of Layer 2 platforms & trampolines (off-road Secret Detours leave all 3 main lanes clear)
     const unoccupiedLanes = [-1, 0, 1].filter(
-      (l) =>
-        l !== trampLaneExcluded &&
-        l !== detourLaneExcluded &&
-        !segment.lanePlatforms.some((p) => p.lane === l)
+      (l) => l !== trampLaneExcluded && !segment.lanePlatforms.some((p) => p.lane === l)
     );
     const allowIncoming = baseAllowIncoming && unoccupiedLanes.length > 0;
 
@@ -4237,12 +4332,9 @@ export class TrackManager {
       Math.random() * (preset.obstacleSpacingMax - preset.obstacleSpacingMin);
 
     // Strictly keep all ground obstacles, sprinklers, and Canyon anvils outside Layer 2 footprints
-    // and outside Secret Detour mouths ([detourS - 10, detourS + 10] in the detour lane)
-    if (segment.lanePlatforms.length > 0 || segment.secretDetours.length > 0) {
+    if (segment.lanePlatforms.length > 0) {
       const freeLanes = [-1, 0, 1].filter(
-        (l) =>
-          !this.isLaneBlockedByLayer2(segment.lanePlatforms, l, s, 4.5, 4.5) &&
-          !this.isLaneBlockedByDetour(segment.secretDetours, l, s, DETOUR_MOUTH_CLEAR_PAD)
+        (l) => !this.isLaneBlockedByLayer2(segment.lanePlatforms, l, s, 4.5, 4.5)
       );
       if (freeLanes.length === 0) {
         return s + Math.min(spacing, 12);
