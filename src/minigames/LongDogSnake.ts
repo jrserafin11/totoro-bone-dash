@@ -1,0 +1,1161 @@
+import {
+  SNAKE_DURATION_SEC,
+  SNAKE_GRID_SIZE,
+  SNAKE_JACKPOT_BONUS_BONES,
+  SNAKE_JACKPOT_BONUS_SCORE,
+  SNAKE_LEAD_IN_SEC,
+  SNAKE_PER_BONE_BONUS,
+  SNAKE_PER_BONE_SCORE,
+  SNAKE_RESULT_BANNER_SEC,
+  SNAKE_STEP_INTERVAL_MIN,
+  SNAKE_STEP_INTERVAL_START,
+  SNAKE_SWIPE_THRESHOLD_PX,
+  SNAKE_TARGET_BONES,
+} from '../game/config';
+import type { MinigameHandle, MinigameModule, MinigameResult } from './MinigameHost';
+
+export type SnakeDir = 'up' | 'down' | 'left' | 'right';
+
+export interface SnakeCell {
+  x: number;
+  y: number;
+}
+
+export type SnakeEndReason = 'none' | 'jackpot' | 'timeout' | 'wall_bonk' | 'self_bonk';
+export type SnakePhase = 'lead_in' | 'playing' | 'ended';
+
+export interface LongDogSnakeState {
+  gridSize: number;
+  segments: SnakeCell[];
+  prevSegments: SnakeCell[];
+  direction: SnakeDir;
+  directionQueue: SnakeDir[];
+  bone: SnakeCell | null;
+  bonesEaten: number;
+  targetBones: number;
+  timeRemaining: number;
+  leadInRemaining: number;
+  stepAccum: number;
+  phase: SnakePhase;
+  endReason: SnakeEndReason;
+  lastAtePos: SnakeCell | null;
+}
+
+const DIR_DELTAS: Record<SnakeDir, SnakeCell> = {
+  up: { x: 0, y: -1 },
+  down: { x: 0, y: 1 },
+  left: { x: -1, y: 0 },
+  right: { x: 1, y: 0 },
+};
+
+const DIR_ANGLES: Record<SnakeDir, number> = {
+  right: 0,
+  down: Math.PI / 2,
+  left: Math.PI,
+  up: -Math.PI / 2,
+};
+
+export function isOppositeSnakeDir(a: SnakeDir, b: SnakeDir): boolean {
+  return (
+    (a === 'up' && b === 'down') ||
+    (a === 'down' && b === 'up') ||
+    (a === 'left' && b === 'right') ||
+    (a === 'right' && b === 'left')
+  );
+}
+
+export function getSnakeStepInterval(bonesEaten: number): number {
+  const denom = Math.max(1, SNAKE_TARGET_BONES - 1);
+  const t = Math.max(0, Math.min(1, bonesEaten / denom));
+  return SNAKE_STEP_INTERVAL_START + (SNAKE_STEP_INTERVAL_MIN - SNAKE_STEP_INTERVAL_START) * t;
+}
+
+export function spawnSnakeBone(
+  segments: readonly SnakeCell[],
+  gridSize: number,
+  rng: () => number = Math.random
+): SnakeCell | null {
+  const occupied = new Set<number>();
+  for (const seg of segments) {
+    occupied.add(seg.y * gridSize + seg.x);
+  }
+  const free: SnakeCell[] = [];
+  for (let y = 0; y < gridSize; y++) {
+    for (let x = 0; x < gridSize; x++) {
+      if (!occupied.has(y * gridSize + x)) {
+        free.push({ x, y });
+      }
+    }
+  }
+  if (free.length === 0) return null;
+  const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * free.length);
+  return free[idx];
+}
+
+export function createLongDogSnakeState(rng: () => number = Math.random): LongDogSnakeState {
+  const midY = Math.floor(SNAKE_GRID_SIZE / 2);
+  const startSegments: SnakeCell[] = [
+    { x: 4, y: midY },
+    { x: 3, y: midY },
+    { x: 2, y: midY },
+  ];
+  const preferredBone: SnakeCell = { x: 8, y: midY };
+  const preferredOccupied = startSegments.some(
+    (s) => s.x === preferredBone.x && s.y === preferredBone.y
+  );
+  const bone = preferredOccupied
+    ? spawnSnakeBone(startSegments, SNAKE_GRID_SIZE, rng)
+    : preferredBone;
+
+  return {
+    gridSize: SNAKE_GRID_SIZE,
+    segments: startSegments.map((s) => ({ ...s })),
+    prevSegments: startSegments.map((s) => ({ ...s })),
+    direction: 'right',
+    directionQueue: [],
+    bone,
+    bonesEaten: 0,
+    targetBones: SNAKE_TARGET_BONES,
+    timeRemaining: SNAKE_DURATION_SEC,
+    leadInRemaining: SNAKE_LEAD_IN_SEC,
+    stepAccum: 0,
+    phase: 'lead_in',
+    endReason: 'none',
+    lastAtePos: null,
+  };
+}
+
+export function queueSnakeDirection(state: LongDogSnakeState, dir: SnakeDir): boolean {
+  if (state.phase === 'ended') return false;
+  if (state.directionQueue.length >= 2) return false;
+  const lastDir =
+    state.directionQueue.length > 0
+      ? state.directionQueue[state.directionQueue.length - 1]
+      : state.direction;
+  if (dir === lastDir || isOppositeSnakeDir(lastDir, dir)) return false;
+  state.directionQueue.push(dir);
+  return true;
+}
+
+export function stepSnakeGrid(
+  state: LongDogSnakeState,
+  rng: () => number = Math.random
+): { ateBone: boolean; ended: boolean } {
+  state.lastAtePos = null;
+  if (state.phase === 'ended') {
+    return { ateBone: false, ended: true };
+  }
+
+  if (state.directionQueue.length > 0) {
+    const nextDir = state.directionQueue.shift()!;
+    if (!isOppositeSnakeDir(state.direction, nextDir)) {
+      state.direction = nextDir;
+    }
+  }
+
+  const head = state.segments[0];
+  const delta = DIR_DELTAS[state.direction];
+  const nextHead: SnakeCell = { x: head.x + delta.x, y: head.y + delta.y };
+
+  if (
+    nextHead.x < 0 ||
+    nextHead.x >= state.gridSize ||
+    nextHead.y < 0 ||
+    nextHead.y >= state.gridSize
+  ) {
+    state.phase = 'ended';
+    state.endReason = 'wall_bonk';
+    state.prevSegments = state.segments.map((s) => ({ ...s }));
+    return { ateBone: false, ended: true };
+  }
+
+  const willEat =
+    state.bone !== null && nextHead.x === state.bone.x && nextHead.y === state.bone.y;
+
+  // Exclude the vacating tail tip when not growing so chasing your own tail feels fair
+  const checkLength = willEat ? state.segments.length : state.segments.length - 1;
+  for (let i = 0; i < checkLength; i++) {
+    if (state.segments[i].x === nextHead.x && state.segments[i].y === nextHead.y) {
+      state.phase = 'ended';
+      state.endReason = 'self_bonk';
+      state.prevSegments = state.segments.map((s) => ({ ...s }));
+      return { ateBone: false, ended: true };
+    }
+  }
+
+  const prev = state.segments.map((s) => ({ ...s }));
+  if (willEat) {
+    const tail = prev[prev.length - 1];
+    prev.push({ ...tail });
+  }
+  state.prevSegments = prev;
+
+  state.segments.unshift(nextHead);
+  if (!willEat) {
+    state.segments.pop();
+    return { ateBone: false, ended: false };
+  }
+
+  state.bonesEaten += 1;
+  state.lastAtePos = { ...nextHead };
+
+  if (state.bonesEaten >= state.targetBones) {
+    state.bone = null;
+    state.phase = 'ended';
+    state.endReason = 'jackpot';
+    return { ateBone: true, ended: true };
+  }
+
+  state.bone = spawnSnakeBone(state.segments, state.gridSize, rng);
+  return { ateBone: true, ended: false };
+}
+
+export function advanceSnakeSimulation(
+  state: LongDogSnakeState,
+  dt: number,
+  rng: () => number = Math.random
+): { stepsTaken: number; ateBones: number; ended: boolean; startedPlaying: boolean } {
+  let stepsTaken = 0;
+  let ateBones = 0;
+  let startedPlaying = false;
+
+  if (state.phase === 'ended' || dt <= 0) {
+    return { stepsTaken, ateBones, ended: state.phase === 'ended', startedPlaying };
+  }
+
+  let remDt = dt;
+  if (state.phase === 'lead_in') {
+    if (remDt < state.leadInRemaining) {
+      state.leadInRemaining -= remDt;
+      return { stepsTaken, ateBones, ended: false, startedPlaying };
+    }
+    remDt -= state.leadInRemaining;
+    state.leadInRemaining = 0;
+    state.phase = 'playing';
+    startedPlaying = true;
+  }
+
+  state.timeRemaining = Math.max(0, state.timeRemaining - remDt);
+  state.stepAccum += remDt;
+
+  while (state.phase === 'playing') {
+    const interval = getSnakeStepInterval(state.bonesEaten);
+    if (state.stepAccum < interval) break;
+    state.stepAccum -= interval;
+    const stepRes = stepSnakeGrid(state, rng);
+    stepsTaken += 1;
+    if (stepRes.ateBone) ateBones += 1;
+    if (stepRes.ended) {
+      return { stepsTaken, ateBones, ended: true, startedPlaying };
+    }
+  }
+
+  if (state.phase === 'playing' && state.timeRemaining <= 0) {
+    state.phase = 'ended';
+    state.endReason = 'timeout';
+    state.prevSegments = state.segments.map((s) => ({ ...s }));
+    return { stepsTaken, ateBones, ended: true, startedPlaying };
+  }
+
+  return { stepsTaken, ateBones, ended: false, startedPlaying };
+}
+
+export function buildSnakeResult(
+  state: Pick<LongDogSnakeState, 'bonesEaten' | 'endReason'>,
+  scoreMultiplier: number
+): MinigameResult {
+  const mult = Math.max(1, scoreMultiplier);
+  const eatenBones = state.bonesEaten * SNAKE_PER_BONE_BONUS;
+  const eatenScore = state.bonesEaten * SNAKE_PER_BONE_SCORE * mult;
+
+  if (state.endReason === 'jackpot') {
+    return {
+      cleared: true,
+      bonusBones: eatenBones + SNAKE_JACKPOT_BONUS_BONES,
+      bonusScore: eatenScore + SNAKE_JACKPOT_BONUS_SCORE * mult,
+      refillPower: true,
+      headline: 'JACKPOT! LONG DOG!',
+    };
+  }
+  if (state.endReason === 'timeout') {
+    return {
+      cleared: false,
+      bonusBones: eatenBones,
+      bonusScore: eatenScore,
+      refillPower: false,
+      headline: "TIME'S UP!",
+    };
+  }
+  return {
+    cleared: false,
+    bonusBones: eatenBones,
+    bonusScore: eatenScore,
+    refillPower: false,
+    headline: 'TANGLED UP!',
+  };
+}
+
+interface SparkleParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  size: number;
+}
+
+interface FloatingPopup {
+  x: number;
+  y: number;
+  text: string;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+export function createLongDogSnakeMinigame(): MinigameModule {
+  return {
+    id: 'long_dog_snake',
+    label: 'Long-Dog Snake',
+    supportedStages: ['park', 'canyon'],
+    mount(ctx, complete): MinigameHandle {
+      const isPark = ctx.stageId === 'park';
+      const state = createLongDogSnakeState();
+      const mult = Math.max(1, ctx.scoreMultiplier);
+
+      const shell = document.createElement('div');
+      shell.className = `snake-shell ${isPark ? 'is-park' : 'is-canyon'}`;
+      shell.innerHTML = `
+        <div class="snake-hud">
+          <div class="snake-title-pill">${isPark ? '🌿 GARDEN HEDGE TUNNEL' : '⛏️ ACME GOLD MINE'}</div>
+          <div class="snake-stats-row">
+            <div class="snake-bone-pill" id="snake-bone-pill">🦴 0/${SNAKE_TARGET_BONES}</div>
+            <div class="snake-timer-wrap">
+              <div class="snake-timer-bar">
+                <div class="snake-timer-fill" id="snake-timer-fill" style="width: 100%"></div>
+              </div>
+              <div class="snake-timer-text" id="snake-timer-text">${SNAKE_DURATION_SEC.toFixed(1)}s</div>
+            </div>
+          </div>
+        </div>
+        <div class="snake-board-wrap ${isPark ? 'is-park' : 'is-canyon'}" id="snake-board-wrap">
+          <canvas class="snake-canvas" id="snake-canvas"></canvas>
+          <div class="snake-lead-badge" id="snake-lead-badge">GO!</div>
+          <div class="snake-result-banner hidden" id="snake-result-banner"></div>
+        </div>
+        <div class="snake-hint">
+          <span class="snake-hint-touch">SWIPE TO STEER • EAT ${SNAKE_TARGET_BONES} BONES!</span>
+          <span class="snake-hint-desktop">SWIPE OR ARROWS / WASD TO STEER</span>
+        </div>
+      `;
+      ctx.container.appendChild(shell);
+
+      const boardWrap = shell.querySelector('#snake-board-wrap') as HTMLElement;
+      const canvas = shell.querySelector('#snake-canvas') as HTMLCanvasElement;
+      const bonePill = shell.querySelector('#snake-bone-pill') as HTMLElement;
+      const timerFill = shell.querySelector('#snake-timer-fill') as HTMLElement;
+      const timerText = shell.querySelector('#snake-timer-text') as HTMLElement;
+      const leadBadge = shell.querySelector('#snake-lead-badge') as HTMLElement;
+      const resultBanner = shell.querySelector('#snake-result-banner') as HTMLElement;
+      const c2d = canvas.getContext('2d');
+
+      let boardPx = 320;
+      const resizeCanvas = (): void => {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const isNarrow = vw <= 720;
+        const horizPad = isNarrow ? 28 : 48;
+        const vertReserve = isNarrow ? 176 : 196;
+        const maxBoard = isNarrow ? 390 : 460;
+        boardPx = Math.max(220, Math.min(vw - horizPad, vh - vertReserve, maxBoard));
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        boardWrap.style.width = `${boardPx}px`;
+        boardWrap.style.height = `${boardPx}px`;
+        canvas.width = Math.round(boardPx * dpr);
+        canvas.height = Math.round(boardPx * dpr);
+        canvas.style.width = `${boardPx}px`;
+        canvas.style.height = `${boardPx}px`;
+        if (c2d) {
+          c2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+      };
+      resizeCanvas();
+
+      const sparkles: SparkleParticle[] = [];
+      const popups: FloatingPopup[] = [];
+      let paused = false;
+      let disposed = false;
+      let finished = false;
+      let endBannerShown = false;
+      let endTimer = 0;
+      let animTime = 0;
+      let happyTongueTimer = 0;
+      let shakeTimer = 0;
+      let lastFrameMs = performance.now();
+      let rafId = 0;
+
+      ctx.soundManager.playMinigameStart();
+
+      const spawnChompFx = (cell: SnakeCell, isJackpot: boolean): void => {
+        const border = Math.round(boardPx * 0.068);
+        const tile = (boardPx - border * 2) / state.gridSize;
+        const cx = border + (cell.x + 0.5) * tile;
+        const cy = border + (cell.y + 0.5) * tile;
+        const count = isJackpot ? 24 : 10;
+        const palette = isJackpot
+          ? ['#ffd43b', '#ff6b9d', '#38bdf8', '#70e000', '#fff7ed']
+          : ['#ffd43b', '#fff7ed', '#ff922b'];
+        for (let i = 0; i < count; i++) {
+          const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+          const spd = (isJackpot ? 95 : 55) + Math.random() * 85;
+          sparkles.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - (isJackpot ? 30 : 12),
+            life: 0,
+            maxLife: 0.42 + Math.random() * 0.28,
+            color: palette[i % palette.length],
+            size: isJackpot ? 5 + Math.random() * 4 : 3.5 + Math.random() * 2.5,
+          });
+        }
+        popups.push({
+          x: cx,
+          y: cy - tile * 0.35,
+          text: isJackpot ? 'JACKPOT!' : `+${SNAKE_PER_BONE_BONUS} 🦴`,
+          life: 0,
+          maxLife: isJackpot ? 1.0 : 0.72,
+          color: isJackpot ? '#ffd43b' : '#ffffff',
+        });
+      };
+
+      const updateHud = (): void => {
+        bonePill.textContent = `🦴 ${state.bonesEaten}/${state.targetBones}`;
+        const pct = Math.max(0, Math.min(100, (state.timeRemaining / SNAKE_DURATION_SEC) * 100));
+        timerFill.style.width = `${pct.toFixed(1)}%`;
+        timerFill.classList.toggle('is-warn', state.timeRemaining < 6 && state.timeRemaining >= 3);
+        timerFill.classList.toggle('is-urgent', state.timeRemaining < 3);
+        timerText.textContent = `${state.timeRemaining.toFixed(1)}s`;
+        leadBadge.classList.toggle('hidden', state.phase !== 'lead_in');
+      };
+
+      const showEndBanner = (): void => {
+        if (endBannerShown) return;
+        endBannerShown = true;
+        const result = buildSnakeResult(state, mult);
+        const modClass =
+          state.endReason === 'jackpot'
+            ? 'is-jackpot'
+            : state.endReason === 'timeout'
+              ? 'is-timeout'
+              : 'is-bonk';
+        resultBanner.className = `snake-result-banner ${modClass}`;
+        resultBanner.innerHTML = `
+          <div class="snake-res-title">${result.headline}</div>
+          <div class="snake-res-pills">
+            <span>🦴 +${result.bonusBones}</span>
+            <span>⭐ +${Math.floor(result.bonusScore)}</span>
+            ${result.refillPower ? '<span class="is-power">⚡ POWER FULL!</span>' : ''}
+          </div>
+        `;
+        if (state.endReason === 'jackpot') {
+          ctx.soundManager.playMinigameJackpot();
+          spawnChompFx(state.segments[0], true);
+        } else if (state.endReason === 'wall_bonk' || state.endReason === 'self_bonk') {
+          ctx.soundManager.playMinigameBonk();
+          shakeTimer = 0.28;
+        }
+      };
+
+      const drawBoardBackground = (ctx2d: CanvasRenderingContext2D, border: number, inner: number, tile: number): void => {
+        // Outer themed border frame
+        if (isPark) {
+          ctx2d.fillStyle = '#257029';
+          ctx2d.fillRect(0, 0, boardPx, boardPx);
+
+          // Leafy hedge bumps along border
+          const step = border * 1.15;
+          for (let pos = border * 0.5; pos <= boardPx - border * 0.4; pos += step) {
+            const drawBump = (bx: number, by: number, shade: string) => {
+              ctx2d.fillStyle = shade;
+              ctx2d.beginPath();
+              ctx2d.arc(bx, by, border * 0.56, 0, Math.PI * 2);
+              ctx2d.fill();
+            };
+            drawBump(pos, border * 0.44, '#3da843');
+            drawBump(pos, boardPx - border * 0.44, '#2d8a34');
+            drawBump(border * 0.44, pos, '#3da843');
+            drawBump(boardPx - border * 0.44, pos, '#2d8a34');
+          }
+
+          // Corner blossoms
+          const flowerCols = ['#ffd43b', '#ff6b9d', '#fff7ed', '#ffd43b'];
+          const corners = [
+            [border * 0.52, border * 0.52],
+            [boardPx - border * 0.52, border * 0.52],
+            [border * 0.52, boardPx - border * 0.52],
+            [boardPx - border * 0.52, boardPx - border * 0.52],
+          ];
+          for (let i = 0; i < corners.length; i++) {
+            ctx2d.fillStyle = flowerCols[i];
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = 2;
+            ctx2d.beginPath();
+            ctx2d.arc(corners[i][0], corners[i][1], Math.max(4, border * 0.24), 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+          }
+
+          // Courtyard grass checkerboard
+          for (let y = 0; y < state.gridSize; y++) {
+            for (let x = 0; x < state.gridSize; x++) {
+              ctx2d.fillStyle = (x + y) % 2 === 0 ? '#6bc445' : '#5bb239';
+              ctx2d.fillRect(border + x * tile, border + y * tile, tile + 0.5, tile + 0.5);
+              if ((x * 7 + y * 13) % 9 === 0) {
+                ctx2d.fillStyle = 'rgba(255,255,255,0.28)';
+                ctx2d.beginPath();
+                ctx2d.arc(
+                  border + (x + 0.28) * tile,
+                  border + (y + 0.72) * tile,
+                  Math.max(1.5, tile * 0.08),
+                  0,
+                  Math.PI * 2
+                );
+                ctx2d.fill();
+              }
+            }
+          }
+        } else {
+          // Red Rock Canyon ACME Gold Mine wood-beam border
+          ctx2d.fillStyle = '#4e2c16';
+          ctx2d.fillRect(0, 0, boardPx, boardPx);
+
+          // Timber grain & iron corner bolts
+          ctx2d.strokeStyle = '#2e180b';
+          ctx2d.lineWidth = 2;
+          ctx2d.strokeRect(border * 0.3, border * 0.3, boardPx - border * 0.6, boardPx - border * 0.6);
+
+          const corners = [
+            [border * 0.5, border * 0.5],
+            [boardPx - border * 0.5, border * 0.5],
+            [border * 0.5, boardPx - border * 0.5],
+            [boardPx - border * 0.5, boardPx - border * 0.5],
+          ];
+          for (const [cx, cy] of corners) {
+            ctx2d.fillStyle = '#737b8c';
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = 2;
+            ctx2d.beginPath();
+            ctx2d.arc(cx, cy, Math.max(4, border * 0.24), 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+          }
+
+          // Warm wood-plank / sandstone checkerboard
+          for (let y = 0; y < state.gridSize; y++) {
+            for (let x = 0; x < state.gridSize; x++) {
+              ctx2d.fillStyle = (x + y) % 2 === 0 ? '#bd7744' : '#a46132';
+              ctx2d.fillRect(border + x * tile, border + y * tile, tile + 0.5, tile + 0.5);
+              ctx2d.strokeStyle = 'rgba(46, 24, 11, 0.22)';
+              ctx2d.lineWidth = 1;
+              ctx2d.strokeRect(border + x * tile, border + y * tile, tile, tile);
+            }
+          }
+
+          // Warm corner lantern glow pools
+          for (const [cx, cy] of [
+            [border, border],
+            [boardPx - border, border],
+            [border, boardPx - border],
+            [boardPx - border, boardPx - border],
+          ]) {
+            const grad = ctx2d.createRadialGradient(cx, cy, 2, cx, cy, tile * 2.5);
+            grad.addColorStop(0, 'rgba(255, 212, 59, 0.24)');
+            grad.addColorStop(1, 'rgba(255, 169, 43, 0)');
+            ctx2d.fillStyle = grad;
+            ctx2d.fillRect(border, border, inner, inner);
+          }
+        }
+
+        // Crisp inner board outline
+        ctx2d.strokeStyle = '#18181b';
+        ctx2d.lineWidth = 3.5;
+        ctx2d.strokeRect(border, border, inner, inner);
+      };
+
+      const drawBone = (ctx2d: CanvasRenderingContext2D, border: number, tile: number): void => {
+        if (!state.bone) return;
+        const bob = Math.sin(animTime * 6.5) * tile * 0.08;
+        const cx = border + (state.bone.x + 0.5) * tile;
+        const cy = border + (state.bone.y + 0.5) * tile + bob;
+        const scale = 1 + Math.sin(animTime * 5) * 0.06;
+
+        // Ground shadow
+        ctx2d.fillStyle = 'rgba(24, 24, 27, 0.26)';
+        ctx2d.beginPath();
+        ctx2d.ellipse(cx, border + (state.bone.y + 0.8) * tile, tile * 0.3, tile * 0.12, 0, 0, Math.PI * 2);
+        ctx2d.fill();
+
+        ctx2d.save();
+        ctx2d.translate(cx, cy);
+        ctx2d.rotate(-0.35 + Math.sin(animTime * 3.8) * 0.12);
+        ctx2d.scale(scale, scale);
+
+        const shaftW = tile * 0.44;
+        const shaftH = tile * 0.18;
+        const knobR = tile * 0.135;
+
+        ctx2d.fillStyle = '#fff9eb';
+        ctx2d.strokeStyle = '#18181b';
+        ctx2d.lineWidth = Math.max(2, tile * 0.085);
+        ctx2d.lineJoin = 'round';
+
+        // Outer ink pass
+        const drawShape = (): void => {
+          ctx2d.beginPath();
+          ctx2d.roundRect(-shaftW / 2, -shaftH / 2, shaftW, shaftH, 4);
+          ctx2d.arc(-shaftW / 2, -shaftH * 0.55, knobR, 0, Math.PI * 2);
+          ctx2d.arc(-shaftW / 2, shaftH * 0.55, knobR, 0, Math.PI * 2);
+          ctx2d.arc(shaftW / 2, -shaftH * 0.55, knobR, 0, Math.PI * 2);
+          ctx2d.arc(shaftW / 2, shaftH * 0.55, knobR, 0, Math.PI * 2);
+        };
+
+        // Solid silhouette outline then clean cream fill
+        ctx2d.fillStyle = '#18181b';
+        ctx2d.beginPath();
+        ctx2d.roundRect(-shaftW / 2 - 2, -shaftH / 2 - 2, shaftW + 4, shaftH + 4, 6);
+        ctx2d.fill();
+        for (const [kx, ky] of [
+          [-shaftW / 2, -shaftH * 0.55],
+          [-shaftW / 2, shaftH * 0.55],
+          [shaftW / 2, -shaftH * 0.55],
+          [shaftW / 2, shaftH * 0.55],
+        ]) {
+          ctx2d.beginPath();
+          ctx2d.arc(kx, ky, knobR + 2.2, 0, Math.PI * 2);
+          ctx2d.fill();
+        }
+        ctx2d.fillStyle = '#fff9eb';
+        drawShape();
+        ctx2d.fill();
+
+        // Sparkle highlight dot
+        const sparkA = 0.45 + 0.55 * Math.abs(Math.sin(animTime * 5.2));
+        ctx2d.fillStyle = `rgba(255, 212, 59, ${sparkA.toFixed(2)})`;
+        const sx = shaftW * 0.42;
+        const sy = -shaftH * 1.4;
+        const sr = tile * 0.14;
+        ctx2d.beginPath();
+        ctx2d.moveTo(sx, sy - sr);
+        ctx2d.quadraticCurveTo(sx, sy, sx + sr, sy);
+        ctx2d.quadraticCurveTo(sx, sy, sx, sy + sr);
+        ctx2d.quadraticCurveTo(sx, sy, sx - sr, sy);
+        ctx2d.quadraticCurveTo(sx, sy, sx, sy - sr);
+        ctx2d.fill();
+
+        ctx2d.restore();
+      };
+
+      const drawTotoro = (ctx2d: CanvasRenderingContext2D, border: number, tile: number): void => {
+        const interval = getSnakeStepInterval(state.bonesEaten);
+        const alpha =
+          state.phase === 'playing' ? Math.max(0, Math.min(1, state.stepAccum / interval)) : 1;
+
+        const points: Array<{ x: number; y: number }> = state.segments.map((seg, i) => {
+          const prev = state.prevSegments[i] ?? seg;
+          const ix = prev.x + (seg.x - prev.x) * alpha;
+          const iy = prev.y + (seg.y - prev.y) * alpha;
+          return {
+            x: border + (ix + 0.5) * tile,
+            y: border + (iy + 0.5) * tile,
+          };
+        });
+
+        const bodyW = tile * 0.68;
+
+        // Soft shadow underneath stretched body
+        ctx2d.save();
+        ctx2d.lineCap = 'round';
+        ctx2d.lineJoin = 'round';
+        ctx2d.strokeStyle = 'rgba(24, 24, 27, 0.25)';
+        ctx2d.lineWidth = bodyW + 2;
+        ctx2d.beginPath();
+        for (let i = points.length - 1; i >= 0; i--) {
+          const px = points[i].x;
+          const py = points[i].y + tile * 0.14;
+          if (i === points.length - 1) ctx2d.moveTo(px, py);
+          else ctx2d.lineTo(px, py);
+        }
+        ctx2d.stroke();
+
+        // Wagging tail behind final segment
+        if (points.length >= 2) {
+          const tail = points[points.length - 1];
+          const prev = points[points.length - 2];
+          const tailAng = Math.atan2(tail.y - prev.y, tail.x - prev.x);
+          const wag = Math.sin(animTime * 18) * 0.45;
+          ctx2d.save();
+          ctx2d.translate(tail.x, tail.y);
+          ctx2d.rotate(tailAng + wag);
+          ctx2d.strokeStyle = '#18181b';
+          ctx2d.lineWidth = tile * 0.24;
+          ctx2d.beginPath();
+          ctx2d.moveTo(0, 0);
+          ctx2d.lineTo(tile * 0.42, 0);
+          ctx2d.stroke();
+          ctx2d.strokeStyle = '#222228';
+          ctx2d.lineWidth = tile * 0.14;
+          ctx2d.beginPath();
+          ctx2d.moveTo(0, 0);
+          ctx2d.lineTo(tile * 0.4, 0);
+          ctx2d.stroke();
+          ctx2d.restore();
+        }
+
+        // Tiny stubby tan paws peeking out along alternating body tiles
+        ctx2d.fillStyle = '#d98236';
+        ctx2d.strokeStyle = '#18181b';
+        ctx2d.lineWidth = Math.max(1.5, tile * 0.06);
+        for (let i = 1; i < points.length; i++) {
+          const cur = points[i];
+          const ahead = points[i - 1];
+          const ang = Math.atan2(ahead.y - cur.y, ahead.x - cur.x);
+          const nx = -Math.sin(ang);
+          const ny = Math.cos(ang);
+          const stride = Math.sin(animTime * 14 + i * 1.4) * tile * 0.06;
+          for (const side of [-1, 1]) {
+            if ((i + (side > 0 ? 1 : 0)) % 2 !== 0 && i !== 1 && i !== points.length - 1) continue;
+            const px = cur.x + nx * side * bodyW * 0.56 + Math.cos(ang) * stride * side;
+            const py = cur.y + ny * side * bodyW * 0.56 + Math.sin(ang) * stride * side;
+            ctx2d.beginPath();
+            ctx2d.arc(px, py, tile * 0.115, 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+          }
+        }
+
+        // Continuous ink-outlined black-and-tan dachshund body tube
+        const strokeBodyPath = (): void => {
+          ctx2d.beginPath();
+          for (let i = points.length - 1; i >= 0; i--) {
+            if (i === points.length - 1) ctx2d.moveTo(points[i].x, points[i].y);
+            else ctx2d.lineTo(points[i].x, points[i].y);
+          }
+          ctx2d.stroke();
+        };
+        ctx2d.strokeStyle = '#18181b';
+        ctx2d.lineWidth = bodyW + 6;
+        strokeBodyPath();
+
+        ctx2d.strokeStyle = '#222228';
+        ctx2d.lineWidth = bodyW;
+        strokeBodyPath();
+
+        ctx2d.strokeStyle = '#d98236';
+        ctx2d.lineWidth = bodyW * 0.34;
+        strokeBodyPath();
+
+        // Subtle warm tan belly highlight stripe
+        ctx2d.strokeStyle = '#f2aa63';
+        ctx2d.lineWidth = bodyW * 0.12;
+        strokeBodyPath();
+        ctx2d.restore();
+
+        // Expressive black-and-tan dachshund head
+        const head = points[0];
+        const nearBone =
+          state.bone !== null &&
+          Math.abs(state.segments[0].x - state.bone.x) +
+            Math.abs(state.segments[0].y - state.bone.y) <=
+            3;
+        const isBonked = state.endReason === 'wall_bonk' || state.endReason === 'self_bonk';
+        const showTongue = (nearBone || happyTongueTimer > 0) && !isBonked;
+
+        ctx2d.save();
+        ctx2d.translate(head.x, head.y);
+        ctx2d.rotate(DIR_ANGLES[state.direction]);
+
+        // Floppy bouncing black ears
+        const earFlap = Math.sin(animTime * 16) * 0.16;
+        for (const side of [-1, 1]) {
+          ctx2d.save();
+          ctx2d.translate(-tile * 0.06, side * tile * 0.34);
+          ctx2d.rotate(side * (0.45 + earFlap));
+          ctx2d.fillStyle = '#1a1a20';
+          ctx2d.strokeStyle = '#18181b';
+          ctx2d.lineWidth = 2.5;
+          ctx2d.beginPath();
+          ctx2d.ellipse(-tile * 0.1, side * tile * 0.12, tile * 0.28, tile * 0.145, 0, 0, Math.PI * 2);
+          ctx2d.fill();
+          ctx2d.stroke();
+          ctx2d.restore();
+        }
+
+        // Rounded cranium
+        ctx2d.fillStyle = '#222228';
+        ctx2d.strokeStyle = '#18181b';
+        ctx2d.lineWidth = 3;
+        ctx2d.beginPath();
+        ctx2d.ellipse(0, 0, tile * 0.4, tile * 0.36, 0, 0, Math.PI * 2);
+        ctx2d.fill();
+        ctx2d.stroke();
+
+        // Happy pink tongue peeking past snout when hungry/chomping
+        if (showTongue) {
+          ctx2d.fillStyle = '#ff6b9d';
+          ctx2d.strokeStyle = '#18181b';
+          ctx2d.lineWidth = 2;
+          ctx2d.beginPath();
+          ctx2d.ellipse(
+            tile * 0.56,
+            Math.sin(animTime * 18) * tile * 0.03,
+            tile * 0.14,
+            tile * 0.09,
+            0,
+            0,
+            Math.PI * 2
+          );
+          ctx2d.fill();
+          ctx2d.stroke();
+        }
+
+        // Long tan dachshund snout / muzzle
+        ctx2d.fillStyle = '#d98236';
+        ctx2d.strokeStyle = '#18181b';
+        ctx2d.lineWidth = 2.6;
+        ctx2d.beginPath();
+        ctx2d.ellipse(tile * 0.28, 0, tile * 0.26, tile * 0.2, 0, 0, Math.PI * 2);
+        ctx2d.fill();
+        ctx2d.stroke();
+
+        // Shiny black button nose
+        ctx2d.fillStyle = '#18181b';
+        ctx2d.beginPath();
+        ctx2d.ellipse(tile * 0.49, 0, tile * 0.09, tile * 0.08, 0, 0, Math.PI * 2);
+        ctx2d.fill();
+        ctx2d.fillStyle = '#ffffff';
+        ctx2d.beginPath();
+        ctx2d.arc(tile * 0.47, -tile * 0.028, tile * 0.025, 0, Math.PI * 2);
+        ctx2d.fill();
+
+        // Tan eyebrows
+        ctx2d.fillStyle = '#d98236';
+        for (const side of [-1, 1]) {
+          ctx2d.beginPath();
+          ctx2d.ellipse(-tile * 0.04, side * tile * 0.16, tile * 0.075, tile * 0.045, 0, 0, Math.PI * 2);
+          ctx2d.fill();
+        }
+
+        // Cartoon eyes (spiral X's when bonked, expressive pupils otherwise)
+        for (const side of [-1, 1]) {
+          const ex = tile * 0.09;
+          const ey = side * tile * 0.16;
+          if (isBonked) {
+            ctx2d.strokeStyle = '#fff';
+            ctx2d.lineWidth = 2.2;
+            ctx2d.beginPath();
+            ctx2d.moveTo(ex - tile * 0.06, ey - tile * 0.06);
+            ctx2d.lineTo(ex + tile * 0.06, ey + tile * 0.06);
+            ctx2d.moveTo(ex + tile * 0.06, ey - tile * 0.06);
+            ctx2d.lineTo(ex - tile * 0.06, ey + tile * 0.06);
+            ctx2d.stroke();
+          } else {
+            ctx2d.fillStyle = '#ffffff';
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = 1.6;
+            ctx2d.beginPath();
+            ctx2d.arc(ex, ey, tile * 0.085, 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+            ctx2d.fillStyle = '#18181b';
+            ctx2d.beginPath();
+            ctx2d.arc(ex + tile * 0.028, ey, tile * 0.045, 0, Math.PI * 2);
+            ctx2d.fill();
+          }
+        }
+        ctx2d.restore();
+
+        // Orbiting cartoon dizzy stars on wall/self bonk
+        if (isBonked) {
+          for (let i = 0; i < 3; i++) {
+            const a = animTime * 5.5 + (i * Math.PI * 2) / 3;
+            const sx = head.x + Math.cos(a) * tile * 0.56;
+            const sy = head.y - tile * 0.42 + Math.sin(a) * tile * 0.22;
+            ctx2d.save();
+            ctx2d.translate(sx, sy);
+            ctx2d.rotate(animTime * 4 + i);
+            ctx2d.fillStyle = '#ffd43b';
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = 1.8;
+            ctx2d.beginPath();
+            for (let p = 0; p < 5; p++) {
+              const pa = (p * Math.PI * 2) / 5 - Math.PI / 2;
+              const ia = pa + Math.PI / 5;
+              const ro = tile * 0.16;
+              const ri = tile * 0.07;
+              if (p === 0) ctx2d.moveTo(Math.cos(pa) * ro, Math.sin(pa) * ro);
+              else ctx2d.lineTo(Math.cos(pa) * ro, Math.sin(pa) * ro);
+              ctx2d.lineTo(Math.cos(ia) * ri, Math.sin(ia) * ri);
+            }
+            ctx2d.closePath();
+            ctx2d.fill();
+            ctx2d.stroke();
+            ctx2d.restore();
+          }
+        }
+      };
+
+      const render = (dt: number): void => {
+        if (!c2d) return;
+        const border = Math.round(boardPx * 0.068);
+        const inner = boardPx - border * 2;
+        const tile = inner / state.gridSize;
+
+        c2d.save();
+        if (shakeTimer > 0) {
+          const mag = (shakeTimer / 0.28) * 6;
+          c2d.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+        }
+
+        drawBoardBackground(c2d, border, inner, tile);
+        drawBone(c2d, border, tile);
+        drawTotoro(c2d, border, tile);
+
+        // Update & draw sparkle particles
+        for (let i = sparkles.length - 1; i >= 0; i--) {
+          const p = sparkles[i];
+          p.life += dt;
+          if (p.life >= p.maxLife) {
+            sparkles.splice(i, 1);
+            continue;
+          }
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 120 * dt;
+          const a = 1 - p.life / p.maxLife;
+          c2d.globalAlpha = a;
+          c2d.fillStyle = p.color;
+          c2d.strokeStyle = '#18181b';
+          c2d.lineWidth = 1.5;
+          c2d.beginPath();
+          c2d.arc(p.x, p.y, p.size * a + 1, 0, Math.PI * 2);
+          c2d.fill();
+          c2d.stroke();
+        }
+        c2d.globalAlpha = 1;
+
+        // Floating cartoon chomp popups
+        for (let i = popups.length - 1; i >= 0; i--) {
+          const pop = popups[i];
+          pop.life += dt;
+          if (pop.life >= pop.maxLife) {
+            popups.splice(i, 1);
+            continue;
+          }
+          pop.y -= 34 * dt;
+          const a = 1 - Math.pow(pop.life / pop.maxLife, 2);
+          c2d.save();
+          c2d.globalAlpha = a;
+          c2d.font = `900 ${Math.round(Math.max(13, tile * 0.52))}px "Fredoka", system-ui, sans-serif`;
+          c2d.textAlign = 'center';
+          c2d.lineWidth = 4;
+          c2d.strokeStyle = '#18181b';
+          c2d.strokeText(pop.text, pop.x, pop.y);
+          c2d.fillStyle = pop.color;
+          c2d.fillText(pop.text, pop.x, pop.y);
+          c2d.restore();
+        }
+
+        c2d.restore();
+      };
+
+      const finish = (): void => {
+        if (finished || disposed) return;
+        finished = true;
+        complete(buildSnakeResult(state, mult));
+      };
+
+      // Controls: keyboard (capture phase, preserving KeyM mute)
+      const onKeyDown = (e: KeyboardEvent): void => {
+        if (paused || disposed || finished) return;
+        let dir: SnakeDir | null = null;
+        switch (e.code) {
+          case 'ArrowUp':
+          case 'KeyW':
+            dir = 'up';
+            break;
+          case 'ArrowDown':
+          case 'KeyS':
+            dir = 'down';
+            break;
+          case 'ArrowLeft':
+          case 'KeyA':
+            dir = 'left';
+            break;
+          case 'ArrowRight':
+          case 'KeyD':
+            dir = 'right';
+            break;
+          default:
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        queueSnakeDirection(state, dir);
+      };
+
+      // Controls: responsive continuous one-thumb touch swipes
+      let touchStartX = 0;
+      let touchStartY = 0;
+      let touchActive = false;
+
+      const handleSwipeDelta = (dx: number, dy: number): boolean => {
+        if (Math.hypot(dx, dy) < SNAKE_SWIPE_THRESHOLD_PX) return false;
+        const dir: SnakeDir =
+          Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+        queueSnakeDirection(state, dir);
+        return true;
+      };
+
+      const onTouchStart = (e: TouchEvent): void => {
+        if (paused || e.touches.length === 0) return;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        touchActive = true;
+      };
+
+      const onTouchMove = (e: TouchEvent): void => {
+        if (paused || !touchActive || e.touches.length === 0) return;
+        e.preventDefault();
+        const tx = e.touches[0].clientX;
+        const ty = e.touches[0].clientY;
+        if (handleSwipeDelta(tx - touchStartX, ty - touchStartY)) {
+          // Reset origin so rapid L-turn swipes register cleanly in one continuous thumb stroke
+          touchStartX = tx;
+          touchStartY = ty;
+        }
+      };
+
+      const onTouchEnd = (): void => {
+        touchActive = false;
+      };
+
+      // Pointer drag fallback for mouse/trackpad testing
+      let pointerDown = false;
+      let ptrX = 0;
+      let ptrY = 0;
+      const onPointerDown = (e: PointerEvent): void => {
+        if (e.pointerType === 'touch' || paused) return;
+        pointerDown = true;
+        ptrX = e.clientX;
+        ptrY = e.clientY;
+      };
+      const onPointerMove = (e: PointerEvent): void => {
+        if (e.pointerType === 'touch' || !pointerDown || paused) return;
+        if (handleSwipeDelta(e.clientX - ptrX, e.clientY - ptrY)) {
+          ptrX = e.clientX;
+          ptrY = e.clientY;
+        }
+      };
+      const onPointerUp = (): void => {
+        pointerDown = false;
+      };
+
+      const onVisibilityChange = (): void => {
+        if (document.hidden) {
+          lastFrameMs = performance.now();
+        }
+      };
+
+      window.addEventListener('keydown', onKeyDown, true);
+      window.addEventListener('resize', resizeCanvas);
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      shell.addEventListener('touchstart', onTouchStart, { passive: true });
+      shell.addEventListener('touchmove', onTouchMove, { passive: false });
+      shell.addEventListener('touchend', onTouchEnd, { passive: true });
+      shell.addEventListener('touchcancel', onTouchEnd, { passive: true });
+      shell.addEventListener('pointerdown', onPointerDown);
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+
+      let resizeObserver: ResizeObserver | null = null;
+      if (typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(() => resizeCanvas());
+        resizeObserver.observe(ctx.container);
+      }
+
+      updateHud();
+      render(0);
+
+      const tick = (now: number): void => {
+        if (disposed || finished) return;
+        const dt = Math.min(0.08, Math.max(0, (now - lastFrameMs) / 1000));
+        lastFrameMs = now;
+
+        if (!paused && !document.hidden) {
+          animTime += dt;
+          if (happyTongueTimer > 0) happyTongueTimer = Math.max(0, happyTongueTimer - dt);
+          if (shakeTimer > 0) shakeTimer = Math.max(0, shakeTimer - dt);
+
+          if (state.phase !== 'ended') {
+            const sim = advanceSnakeSimulation(state, dt);
+            if (sim.ateBones > 0) {
+              happyTongueTimer = 0.45;
+              if (state.endReason !== 'jackpot') {
+                ctx.soundManager.playSnakeChomp(state.segments.length);
+                if (state.lastAtePos) {
+                  spawnChompFx(state.lastAtePos, false);
+                }
+              }
+            }
+            if (sim.ended) {
+              showEndBanner();
+            }
+          } else {
+            endTimer += dt;
+            if (endTimer >= SNAKE_RESULT_BANNER_SEC) {
+              finish();
+              return;
+            }
+          }
+
+          updateHud();
+          render(dt);
+        }
+
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+
+      return {
+        setPaused(nextPaused: boolean): void {
+          paused = nextPaused;
+          lastFrameMs = performance.now();
+        },
+        dispose(): void {
+          disposed = true;
+          finished = true;
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
+          resizeObserver?.disconnect();
+          resizeObserver = null;
+          window.removeEventListener('keydown', onKeyDown, true);
+          window.removeEventListener('resize', resizeCanvas);
+          document.removeEventListener('visibilitychange', onVisibilityChange);
+          shell.removeEventListener('touchstart', onTouchStart);
+          shell.removeEventListener('touchmove', onTouchMove);
+          shell.removeEventListener('touchend', onTouchEnd);
+          shell.removeEventListener('touchcancel', onTouchEnd);
+          shell.removeEventListener('pointerdown', onPointerDown);
+          window.removeEventListener('pointermove', onPointerMove);
+          window.removeEventListener('pointerup', onPointerUp);
+          shell.remove();
+        },
+      };
+    },
+  };
+}

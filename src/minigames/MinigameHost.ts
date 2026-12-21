@@ -1,6 +1,7 @@
 import type { SoundManager } from '../audio/SoundManager';
 import type { MinigameRewardResult } from '../game/config';
 import type { BiomeId } from '../game/types';
+import { createLongDogSnakeMinigame } from './LongDogSnake';
 
 export type MinigameResult = MinigameRewardResult;
 
@@ -25,7 +26,7 @@ export interface MinigameModule {
 }
 
 /**
- * Pluggable host for Secret Detour bonus minigames (ready for Long-Dog Snake next).
+ * Pluggable host for Secret Detour bonus minigames (defaults to Long-Dog Snake).
  * Manages the full-screen fade curtain (#minigame-fade-overlay) and isolated DOM mount
  * (#minigame-host-root) inside #hud-root without modifying locked Ready/Playing/Pause UI.
  */
@@ -33,6 +34,7 @@ export class MinigameHost {
   private readonly hostRoot: HTMLElement;
   private readonly fadeOverlay: HTMLElement;
   private readonly modules: MinigameModule[] = [];
+  private readonly defaultModules: MinigameModule[] = [createLongDogSnakeMinigame()];
   private activeHandle: MinigameHandle | null = null;
   private activeComplete: ((result: MinigameResult) => void) | null = null;
   private activeFinished = false;
@@ -74,6 +76,7 @@ export class MinigameHost {
 
   public setFadeOpacity(alpha: number): void {
     const clamped = Math.max(0, Math.min(1, alpha));
+    this.fadeOverlay.style.transition = '';
     this.fadeOverlay.style.opacity = clamped.toFixed(3);
     this.fadeOverlay.style.pointerEvents = clamped > 0.02 ? 'auto' : 'none';
   }
@@ -91,12 +94,16 @@ export class MinigameHost {
   ): string {
     this.abort();
 
-    const eligible = this.modules.filter(
+    const customEligible = this.modules.filter(
       (m) => !m.supportedStages || m.supportedStages.includes(stageId)
     );
+    const defaultEligible = this.defaultModules.filter(
+      (m) => !m.supportedStages || m.supportedStages.includes(stageId)
+    );
+    const pool = customEligible.length > 0 ? customEligible : defaultEligible;
     const chosen: MinigameModule =
-      eligible.length > 0
-        ? eligible[Math.floor(Math.random() * eligible.length)]
+      pool.length > 0
+        ? pool[Math.floor(Math.random() * pool.length)]
         : createFallbackStashMinigame();
 
     this.hostRoot.innerHTML = '';
@@ -110,6 +117,7 @@ export class MinigameHost {
       this.activeFinished = true;
       const cb = this.activeComplete;
       this.activeComplete = null;
+      this.setFadeOpacity(1);
       this.cleanupActiveHandle();
       cb?.(result);
     };
@@ -126,6 +134,12 @@ export class MinigameHost {
     if (this.paused) {
       this.activeHandle.setPaused?.(true);
     }
+
+    // Reveal the newly mounted minigame cleanly so the fade curtain never blocks controls
+    this.fadeOverlay.style.transition = 'opacity 0.22s ease';
+    this.fadeOverlay.style.opacity = '0';
+    this.fadeOverlay.style.pointerEvents = 'none';
+
     return chosen.id;
   }
 

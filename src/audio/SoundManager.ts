@@ -428,6 +428,87 @@ export class SoundManager {
     }
   }
 
+  public playMinigameStart(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99];
+    for (let i = 0; i < notes.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.06;
+      osc.frequency.setValueAtTime(notes[i], t);
+      gain.gain.setValueAtTime(0.11, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    }
+  }
+
+  public playSnakeChomp(length: number): void {
+    this.playNoise(0.045, 1900, 0.08);
+    const base = 360 + Math.min(Math.max(0, length), 14) * 34;
+    this.playTone(base, base + 180, 0.11, 'triangle', 0.13);
+  }
+
+  public playMinigameJackpot(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    for (let i = 0; i < notes.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.07;
+      const dur = i === notes.length - 1 ? 0.42 : 0.18;
+      osc.frequency.setValueAtTime(notes[i], t);
+      gain.gain.setValueAtTime(0.13, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.03);
+    }
+    // Warm final chord shimmer
+    const chord = [783.99, 1046.5];
+    const chordStart = now + 0.28;
+    for (const freq of chord) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, chordStart);
+      gain.gain.setValueAtTime(0.06, chordStart);
+      gain.gain.exponentialRampToValueAtTime(0.001, chordStart + 0.48);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(chordStart);
+      osc.stop(chordStart + 0.5);
+    }
+  }
+
+  public playMinigameBonk(): void {
+    this.playNoise(0.08, 420, 0.1);
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.09);
+    osc.frequency.exponentialRampToValueAtTime(180, now + 0.18);
+    osc.frequency.exponentialRampToValueAtTime(78, now + 0.34);
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.38);
+  }
+
   private getReadyContext(): AudioContext | null {
     if (this.muted) return null;
     const ctx = this.ensureContext();

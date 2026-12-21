@@ -584,6 +584,25 @@ export class GameEngine {
     return this.minigameHost;
   }
 
+  public triggerDevMinigame(stage?: BiomeId): void {
+    this.resetRunState();
+    const targetStage: BiomeId = stage ?? this.stageProfile.selected;
+    this.activeSegment = this.trackManager.reset(this.pace, targetStage);
+    this.applyBiomeAtmosphere(targetStage, true);
+    this.readyBone.group.visible = false;
+    this.totoroS = 14;
+    this.lateralX = 0;
+    this.targetLane = 0;
+    this.totoroWorldPos.copy(this.segmentPointToWorld(this.activeSegment, this.totoroS, 0, 0));
+    this.totoro.root.position.copy(this.totoroWorldPos);
+    this.applyChaseCamera(0, true);
+    this.state = 'MINIGAME';
+    this.detourPhase = 'fading_in';
+    this.detourPhaseTimer = 0;
+    this.minigamePaused = false;
+    this.minigameHost.setFadeOpacity(0);
+  }
+
   private detectWebGLQualityBudget(): WebGLQualityBudget {
     const isCoarsePointer =
       typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
