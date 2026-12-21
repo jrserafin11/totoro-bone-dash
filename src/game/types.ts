@@ -1,6 +1,13 @@
 import type * as THREE from 'three';
 
-export type GameState = 'READY' | 'INTRO' | 'PLAYING' | 'PAUSED' | 'CAPTURED' | 'GAMEOVER';
+export type GameState =
+  | 'READY'
+  | 'INTRO'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'MINIGAME'
+  | 'CAPTURED'
+  | 'GAMEOVER';
 
 export type PaceMode = 'chill' | 'classic' | 'turbo';
 export type PacePresetId = PaceMode;
@@ -300,6 +307,18 @@ export interface Layer3SkywayInstance {
   mesh: THREE.Group;
 }
 
+export interface SecretDetourInstance {
+  id: number;
+  biome: BiomeId;
+  lane: -1 | 1;
+  centerX: number;
+  s: number;
+  halfWidth: number;
+  halfDepth: number;
+  entered: boolean;
+  mesh: THREE.Group;
+}
+
 export interface TrackSegment {
   id: number;
   origin: THREE.Vector3;
@@ -315,6 +334,7 @@ export interface TrackSegment {
   skyPlatforms: SkyPlatformInstance[];
   layer3Skyways: Layer3SkywayInstance[];
   trampolines: TrampolineInstance[];
+  secretDetours: SecretDetourInstance[];
   tumbleweeds: TumbleweedProp[];
   animatedProps: AnimatedSceneryProp[];
   leftBranch: TrackSegment | null;

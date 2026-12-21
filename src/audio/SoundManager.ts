@@ -401,6 +401,33 @@ export class SoundManager {
     return this.ctx;
   }
 
+  public playDetourEnter(): void {
+    // Playful cartoon tunnel whoosh
+    this.playTone(420, 140, 0.28, 'sine', 0.14);
+    this.playTone(620, 210, 0.22, 'triangle', 0.08);
+    this.playNoise(0.24, 520, 0.09);
+  }
+
+  public playDetourExit(): void {
+    // Upbeat pop-out fanfare
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    const now = ctx.currentTime;
+    for (let i = 0; i < notes.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.065;
+      osc.frequency.setValueAtTime(notes[i], t);
+      gain.gain.setValueAtTime(0.11, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.21);
+    }
+  }
+
   private getReadyContext(): AudioContext | null {
     if (this.muted) return null;
     const ctx = this.ensureContext();

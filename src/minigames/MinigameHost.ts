@@ -1,0 +1,259 @@
+import type { SoundManager } from '../audio/SoundManager';
+import type { MinigameRewardResult } from '../game/config';
+import type { BiomeId } from '../game/types';
+
+export type MinigameResult = MinigameRewardResult;
+
+export interface MinigameContext {
+  stageId: BiomeId;
+  scoreMultiplier: number;
+  bankMult: number;
+  soundManager: SoundManager;
+  container: HTMLElement;
+}
+
+export interface MinigameHandle {
+  setPaused?: (paused: boolean) => void;
+  dispose: () => void;
+}
+
+export interface MinigameModule {
+  id: string;
+  label: string;
+  supportedStages?: BiomeId[];
+  mount: (ctx: MinigameContext, complete: (result: MinigameResult) => void) => MinigameHandle;
+}
+
+/**
+ * Pluggable host for Secret Detour bonus minigames (ready for Long-Dog Snake next).
+ * Manages the full-screen fade curtain (#minigame-fade-overlay) and isolated DOM mount
+ * (#minigame-host-root) inside #hud-root without modifying locked Ready/Playing/Pause UI.
+ */
+export class MinigameHost {
+  private readonly hostRoot: HTMLElement;
+  private readonly fadeOverlay: HTMLElement;
+  private readonly modules: MinigameModule[] = [];
+  private activeHandle: MinigameHandle | null = null;
+  private activeComplete: ((result: MinigameResult) => void) | null = null;
+  private activeFinished = false;
+  private paused = false;
+
+  constructor(hudRoot: HTMLElement) {
+    this.hostRoot = document.createElement('div');
+    this.hostRoot.id = 'minigame-host-root';
+    this.hostRoot.className = 'minigame-host-root hidden';
+    hudRoot.appendChild(this.hostRoot);
+
+    this.fadeOverlay = document.createElement('div');
+    this.fadeOverlay.id = 'minigame-fade-overlay';
+    this.fadeOverlay.className = 'minigame-fade-overlay';
+    this.fadeOverlay.style.opacity = '0';
+    this.fadeOverlay.style.pointerEvents = 'none';
+    hudRoot.appendChild(this.fadeOverlay);
+  }
+
+  public register(module: MinigameModule): void {
+    const existingIdx = this.modules.findIndex((m) => m.id === module.id);
+    if (existingIdx >= 0) {
+      this.modules[existingIdx] = module;
+    } else {
+      this.modules.push(module);
+    }
+  }
+
+  public unregister(id: string): void {
+    const idx = this.modules.findIndex((m) => m.id === id);
+    if (idx >= 0) {
+      this.modules.splice(idx, 1);
+    }
+  }
+
+  public getRegisteredModules(): readonly MinigameModule[] {
+    return this.modules;
+  }
+
+  public setFadeOpacity(alpha: number): void {
+    const clamped = Math.max(0, Math.min(1, alpha));
+    this.fadeOverlay.style.opacity = clamped.toFixed(3);
+    this.fadeOverlay.style.pointerEvents = clamped > 0.02 ? 'auto' : 'none';
+  }
+
+  public isActive(): boolean {
+    return this.activeHandle !== null;
+  }
+
+  public launch(
+    stageId: BiomeId,
+    scoreMultiplier: number,
+    bankMult: number,
+    soundManager: SoundManager,
+    onComplete: (result: MinigameResult) => void
+  ): string {
+    this.abort();
+
+    const eligible = this.modules.filter(
+      (m) => !m.supportedStages || m.supportedStages.includes(stageId)
+    );
+    const chosen: MinigameModule =
+      eligible.length > 0
+        ? eligible[Math.floor(Math.random() * eligible.length)]
+        : createFallbackStashMinigame();
+
+    this.hostRoot.innerHTML = '';
+    this.hostRoot.classList.remove('hidden');
+    this.activeFinished = false;
+    this.activeComplete = onComplete;
+    this.paused = false;
+
+    const completeOnce = (result: MinigameResult): void => {
+      if (this.activeFinished) return;
+      this.activeFinished = true;
+      const cb = this.activeComplete;
+      this.activeComplete = null;
+      this.cleanupActiveHandle();
+      cb?.(result);
+    };
+
+    const ctx: MinigameContext = {
+      stageId,
+      scoreMultiplier,
+      bankMult,
+      soundManager,
+      container: this.hostRoot,
+    };
+
+    this.activeHandle = chosen.mount(ctx, completeOnce);
+    if (this.paused) {
+      this.activeHandle.setPaused?.(true);
+    }
+    return chosen.id;
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    this.activeHandle?.setPaused?.(paused);
+  }
+
+  public abort(): void {
+    this.activeFinished = true;
+    this.activeComplete = null;
+    this.cleanupActiveHandle();
+  }
+
+  private cleanupActiveHandle(): void {
+    const handle = this.activeHandle;
+    this.activeHandle = null;
+    if (handle) {
+      try {
+        handle.dispose();
+      } catch {
+        // Ensure DOM teardown even if a pluggable minigame throws during dispose
+      }
+    }
+    this.hostRoot.innerHTML = '';
+    this.hostRoot.classList.add('hidden');
+  }
+
+  public dispose(): void {
+    this.abort();
+    this.setFadeOpacity(0);
+    this.hostRoot.remove();
+    this.fadeOverlay.remove();
+  }
+}
+
+/**
+ * Clean temporary placeholder minigame used whenever no custom MinigameModule
+ * (e.g., Long-Dog Snake) is registered yet. Completes cleanly on tap/Space/Enter
+ * or after 1.8s (pause-safe), cleaning up all DOM nodes, listeners, and timers.
+ */
+function createFallbackStashMinigame(): MinigameModule {
+  return {
+    id: 'fallback_secret_stash',
+    label: 'Secret Stash',
+    mount(ctx, complete): MinigameHandle {
+      const isPark = ctx.stageId === 'park';
+      const bonusBones = 8;
+      const bonusScore = 150 * Math.max(1, ctx.scoreMultiplier);
+
+      const card = document.createElement('div');
+      card.className = 'minigame-fallback-card';
+      card.innerHTML = `
+        <div class="mg-fallback-badge">${isPark ? '🌿 GARDEN TUNNEL' : '⛏️ ACME GOLD MINE'}</div>
+        <div class="mg-fallback-title">SECRET STASH FOUND!</div>
+        <div class="mg-fallback-rewards">
+          <span>🦴 +${bonusBones} Bones</span>
+          <span>⭐ +${Math.floor(bonusScore)}</span>
+          <span>⚡ Power Full!</span>
+        </div>
+        <button type="button" class="comic-btn primary mg-fallback-btn" id="btn-mg-fallback-go">
+          GRAB STASH &amp; DASH!
+        </button>
+      `;
+      ctx.container.appendChild(card);
+
+      let elapsed = 0;
+      let paused = false;
+      let finished = false;
+      let lastTick = performance.now();
+      let rafId = 0;
+
+      const finish = (): void => {
+        if (finished) return;
+        finished = true;
+        complete({
+          cleared: true,
+          bonusBones,
+          bonusScore,
+          refillPower: true,
+          headline: 'SECRET STASH!',
+        });
+      };
+
+      const btn = card.querySelector('#btn-mg-fallback-go') as HTMLButtonElement | null;
+      const onClick = (e: Event): void => {
+        e.stopPropagation();
+        finish();
+      };
+      const onKeyDown = (e: KeyboardEvent): void => {
+        if (paused) return;
+        if (e.code === 'Space' || e.code === 'Enter') {
+          e.preventDefault();
+          finish();
+        }
+      };
+
+      btn?.addEventListener('click', onClick);
+      window.addEventListener('keydown', onKeyDown, true);
+
+      const tick = (now: number): void => {
+        if (finished) return;
+        const dt = Math.min(0.1, Math.max(0, (now - lastTick) / 1000));
+        lastTick = now;
+        if (!paused) {
+          elapsed += dt;
+          if (elapsed >= 1.8) {
+            finish();
+            return;
+          }
+        }
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+
+      return {
+        setPaused(nextPaused: boolean): void {
+          paused = nextPaused;
+          lastTick = performance.now();
+        },
+        dispose(): void {
+          finished = true;
+          cancelAnimationFrame(rafId);
+          btn?.removeEventListener('click', onClick);
+          window.removeEventListener('keydown', onKeyDown, true);
+          card.remove();
+        },
+      };
+    },
+  };
+}

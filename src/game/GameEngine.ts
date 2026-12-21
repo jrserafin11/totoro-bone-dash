@@ -10,12 +10,15 @@ import {
   setTextureMaxAnisotropy,
 } from '../rendering/ToonMaterials';
 import { HUD } from '../ui/HUD';
+import { MinigameHost, type MinigameResult } from '../minigames/MinigameHost';
 import { ParticleSystem } from '../vfx/ParticleSystem';
 import { TrackManager } from '../world/TrackManager';
 import { setLayer3OverheadOpacity } from '../world/SkyPlatforms';
+import { createSecretDetourExitArch } from '../world/SecretDetours';
 import {
   ACCESSORIES,
   accumulatePowerCharge,
+  applyMinigameRewards,
   BARK_BLAST_RANGE,
   BARK_BLAST_SFX_COOLDOWN,
   BARK_DURATION,
@@ -34,6 +37,7 @@ import {
   clamp,
   collectForwardBlastTargets,
   computeBarkBlastReward,
+  computeDetourExitSpeedScale,
   computeEffectiveRunSpeed,
   computeGlideHoverTargetY,
   computeLayer3FinishJackpot,
@@ -44,6 +48,11 @@ import {
   computeTreatRewards,
   computeTurnWindows,
   DANGER_DECAY_DURATION,
+  DETOUR_ENTER_DASH_SEC,
+  DETOUR_EXIT_GRACE_SEC,
+  DETOUR_EXIT_RAMP_SEC,
+  DETOUR_EXIT_SAFE_RUNWAY_M,
+  DETOUR_FADE_SEC,
   dirForward,
   dirRight,
   dirYaw,
@@ -79,6 +88,7 @@ import {
   SCENE_FOG_NEAR,
   shouldAwardBurrowTunnelBonus,
   shouldAwardGlideSkyHop,
+  shouldTriggerSecretDetourEntry,
   SKY_PLATFORM_DROPOFF_GRACE_SEC,
   SKYDOME_RADIUS,
   SLIDE_DURATION,
@@ -127,6 +137,7 @@ import type {
   PaceMode,
   PowerLoadoutProfile,
   PowerUpId,
+  SecretDetourInstance,
   StageId,
   StageProfile,
   StampProfile,
@@ -272,6 +283,7 @@ export class GameEngine {
   private readonly sound: SoundManager;
   private readonly hud: HUD;
   private readonly input: InputManager;
+  private readonly minigameHost: MinigameHost;
 
   private state: GameState = 'READY';
   private pace: PaceMode;
@@ -343,6 +355,17 @@ export class GameEngine {
   private burrowTimer = 0;
   private burrowPopupGraceTimer = 0;
   private burrowTrailAccum = 0;
+  // Secret Detour & pluggable MINIGAME transition state
+  private detourPhase: 'none' | 'entering' | 'fading_in' | 'active' | 'fading_out' = 'none';
+  private detourPhaseTimer = 0;
+  private activeDetour: SecretDetourInstance | null = null;
+  private detourStartPos = new THREE.Vector3();
+  private detourTargetPos = new THREE.Vector3();
+  private detourTargetYaw = 0;
+  private detourExitGraceTimer = 0;
+  private detourExitRampTimer = 0;
+  private pendingExitPopup: { text: string; color: string } | null = null;
+  private minigamePaused = false;
   private boneStreak = 0;
   private footstepAccum = 0;
   private zoneBannerTimer = 0;
@@ -534,8 +557,10 @@ export class GameEngine {
         this.hud.update(this.buildHudSnapshot(), 0, this.camera);
       },
       isGameOverState: () => this.state === 'GAMEOVER',
+      isMinigameState: () => this.state === 'MINIGAME',
       getReadyBoneTarget: () => this.readyBone.group,
     });
+    this.minigameHost = new MinigameHost(hudRoot);
 
     this.unbindWebGLLifecycle = bindWebGLLifecycle(canvas, document, {
       onContextLost: this.handleContextLost,
@@ -548,6 +573,10 @@ export class GameEngine {
 
     this.lastFrameTime = performance.now();
     this.loop(this.lastFrameTime);
+  }
+
+  public getMinigameHost(): MinigameHost {
+    return this.minigameHost;
   }
 
   private detectWebGLQualityBudget(): WebGLQualityBudget {
@@ -566,6 +595,7 @@ export class GameEngine {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
     this.unbindWebGLLifecycle();
+    this.minigameHost.dispose();
     this.trackManager.clearAll();
     this.input.dispose();
     this.renderer.dispose();
@@ -1286,6 +1316,15 @@ export class GameEngine {
     this.burrowTimer = 0;
     this.burrowPopupGraceTimer = 0;
     this.burrowTrailAccum = 0;
+    this.detourPhase = 'none';
+    this.detourPhaseTimer = 0;
+    this.activeDetour = null;
+    this.detourExitGraceTimer = 0;
+    this.detourExitRampTimer = 0;
+    this.pendingExitPopup = null;
+    this.minigamePaused = false;
+    this.minigameHost.abort();
+    this.minigameHost.setFadeOpacity(0);
     this.boneStreak = 0;
     this.footstepAccum = 0;
     this.zoneBannerTimer = 0;
@@ -1341,6 +1380,9 @@ export class GameEngine {
     if (this.state === 'PLAYING') {
       this.state = 'PAUSED';
       this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+    } else if (this.state === 'MINIGAME') {
+      this.minigamePaused = true;
+      this.minigameHost.setPaused(true);
     }
   };
 
@@ -1504,6 +1546,10 @@ export class GameEngine {
     this.updateCameraProjection();
     this.skyDome.position.copy(this.camera.position);
     this.renderer.render(this.scene, this.camera);
+    if (this.state === 'MINIGAME' && !document.hidden) {
+      this.minigamePaused = false;
+      this.minigameHost.setPaused(false);
+    }
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   };
 
@@ -1569,6 +1615,9 @@ export class GameEngine {
         break;
       case 'PLAYING':
         this.updatePlaying(dt);
+        break;
+      case 'MINIGAME':
+        this.updateMinigame(dt);
         break;
       case 'CAPTURED':
         this.updateCaptured(dt);
@@ -1720,6 +1769,12 @@ export class GameEngine {
     if (this.skyPlatformDropGraceTimer > 0) {
       this.skyPlatformDropGraceTimer = Math.max(0, this.skyPlatformDropGraceTimer - realDt);
     }
+    if (this.detourExitGraceTimer > 0) {
+      this.detourExitGraceTimer = Math.max(0, this.detourExitGraceTimer - realDt);
+    }
+    if (this.detourExitRampTimer > 0) {
+      this.detourExitRampTimer = Math.max(0, this.detourExitRampTimer - realDt);
+    }
     if (this.glideTimer > 0) {
       this.glideTimer = Math.max(0, this.glideTimer - realDt);
       if (this.glideTimer === 0) {
@@ -1814,7 +1869,9 @@ export class GameEngine {
       }
     }
 
-    const effectiveSpeed = computeEffectiveRunSpeed(this.speed, isZoomiesActive);
+    const effectiveSpeed =
+      computeEffectiveRunSpeed(this.speed, isZoomiesActive) *
+      computeDetourExitSpeedScale(this.detourExitRampTimer);
     const ds = effectiveSpeed * worldDt;
     const prevLateralX = this.lateralX;
     const prevPosY = this.posY;
@@ -2284,6 +2341,7 @@ export class GameEngine {
     this.particles.update(worldDt);
 
     const prevTotoroSInSeg = didTurn ? Math.max(0, this.totoroS - ds) : this.totoroS - ds;
+    if (this.checkSecretDetourEntry(prevTotoroSInSeg)) return;
     this.checkTrampolines(prevTotoroSInSeg, prevLateralX, prevPosY);
     this.checkLayer3FinishArch(prevTotoroSInSeg);
     if (this.checkLayer2Collisions(prevTotoroSInSeg, prevLateralX)) return;
@@ -2292,6 +2350,237 @@ export class GameEngine {
 
     this.updateLightsAround(this.totoroWorldPos);
     this.applyChaseCamera(realDt, false);
+  }
+
+  private checkSecretDetourEntry(prevTotoroS: number): boolean {
+    if (this.detourPhase !== 'none') return false;
+    const detours = this.activeSegment.secretDetours;
+    if (!detours || detours.length === 0) return false;
+
+    for (const detour of detours) {
+      if (
+        !shouldTriggerSecretDetourEntry({
+          prevS: prevTotoroS,
+          currS: this.totoroS,
+          lateralX: this.lateralX,
+          posY: this.posY,
+          detour,
+        })
+      ) {
+        continue;
+      }
+
+      detour.entered = true;
+      this.activeDetour = detour;
+      this.state = 'MINIGAME';
+      this.detourPhase = 'entering';
+      this.detourPhaseTimer = 0;
+      this.minigamePaused = false;
+      this.detourStartPos.copy(this.totoroWorldPos);
+      this.detourTargetPos.copy(
+        this.segmentPointToWorld(
+          this.activeSegment,
+          detour.s + 1.65,
+          detour.centerX + detour.lane * 0.25,
+          0
+        )
+      );
+      this.detourTargetYaw = this.targetYaw + detour.lane * -0.14;
+      this.bufferedTurn = 0;
+      this.zoomiesAutoBuffered = false;
+      this.jumpBufferTimer = 0;
+      this.sound.playDetourEnter();
+      this.totoro.triggerSquash(0.88, 1.18, 1.12);
+      this.particles.spawnDustPuff(this.totoroWorldPos, 8);
+      this.minigameHost.setFadeOpacity(0);
+      return true;
+    }
+    return false;
+  }
+
+  private updateMinigame(dt: number): void {
+    if (this.detourPhase === 'entering') {
+      this.detourPhaseTimer += dt;
+      const t = clamp(this.detourPhaseTimer / DETOUR_ENTER_DASH_SEC, 0, 1);
+      const eased = 1 - Math.pow(1 - t, 2);
+      this.totoroWorldPos.lerpVectors(this.detourStartPos, this.detourTargetPos, eased);
+      this.totoro.root.position.copy(this.totoroWorldPos);
+      const dashYaw = lerp(this.currentYaw, this.detourTargetYaw, eased);
+      this.totoro.root.rotation.set(0, dashYaw, 0);
+      this.totoro.updateRunAnimation(
+        dt,
+        this.speed * 1.15,
+        false,
+        false,
+        0,
+        'excited',
+        false,
+        false,
+        this.stampProfile.grandSweepUnlocked
+      );
+      this.particles.update(dt);
+      this.updateLightsAround(this.totoroWorldPos);
+      this.applyChaseCamera(dt, false);
+
+      if (t >= 1) {
+        this.detourPhase = 'fading_in';
+        this.detourPhaseTimer = 0;
+      }
+      return;
+    }
+
+    if (this.detourPhase === 'fading_in') {
+      this.detourPhaseTimer += dt;
+      const alpha = clamp(this.detourPhaseTimer / DETOUR_FADE_SEC, 0, 1);
+      this.minigameHost.setFadeOpacity(alpha);
+      this.particles.update(dt);
+      if (alpha >= 1) {
+        this.detourPhase = 'active';
+        this.detourPhaseTimer = 0;
+        const mult = this.getScoreMultiplier();
+        const bankMult = this.getTreatBankMultiplier();
+        this.minigameHost.launch(
+          this.currentBiome,
+          mult,
+          bankMult,
+          this.sound,
+          (result) => this.handleMinigameComplete(result)
+        );
+      }
+      return;
+    }
+
+    if (this.detourPhase === 'active') {
+      if (this.minigamePaused && !this.contextLost && !document.hidden) {
+        this.minigamePaused = false;
+        this.minigameHost.setPaused(false);
+      }
+      return;
+    }
+
+    if (this.detourPhase === 'fading_out') {
+      this.detourPhaseTimer += dt;
+      const t = clamp(this.detourPhaseTimer / DETOUR_FADE_SEC, 0, 1);
+      this.minigameHost.setFadeOpacity(1 - t);
+      this.totoro.updateRunAnimation(
+        dt,
+        this.speed * 0.72,
+        false,
+        false,
+        0,
+        'excited',
+        false,
+        false,
+        this.stampProfile.grandSweepUnlocked
+      );
+      this.particles.update(dt);
+      this.updateLightsAround(this.totoroWorldPos);
+      this.applyChaseCamera(dt, false);
+
+      if (t >= 1) {
+        this.minigameHost.setFadeOpacity(0);
+        this.detourPhase = 'none';
+        this.activeDetour = null;
+        this.detourExitGraceTimer = DETOUR_EXIT_GRACE_SEC;
+        this.detourExitRampTimer = DETOUR_EXIT_RAMP_SEC;
+        this.state = 'PLAYING';
+        const popup = this.pendingExitPopup ?? { text: 'BACK ON TRACK!', color: '#ffd43b' };
+        this.pendingExitPopup = null;
+        this.hud.spawnPopup(
+          popup.text,
+          popup.color,
+          this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.0, 0)),
+          1.22
+        );
+      }
+    }
+  }
+
+  private handleMinigameComplete(result: MinigameResult): void {
+    if (this.state !== 'MINIGAME') return;
+
+    const selectedPower = this.getSelectedPowerId();
+    const selectedDef = getPowerUpDef(selectedPower);
+    const rewarded = applyMinigameRewards({
+      score: this.score,
+      bestScore: this.bestScore,
+      bones: this.bones,
+      bankBones: this.bank.bones,
+      bankMult: this.getTreatBankMultiplier(),
+      powerCharge: this.powerCharge,
+      selectedPowerChargeMax: selectedDef.chargeBones,
+      result,
+    });
+
+    this.score = rewarded.score;
+    if (rewarded.isNewBest) {
+      this.bestScore = rewarded.bestScore;
+      this.isNewBest = true;
+      try {
+        localStorage.setItem(STORAGE_KEYS.bestScore, String(this.bestScore));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    this.bones = rewarded.bones;
+    this.bank.bones = rewarded.bankBones;
+    this.powerCharge = rewarded.powerCharge;
+    if (rewarded.addedRunBones > 0) {
+      this.saveBank();
+      this.recordMissionProgress('grab_bones', rewarded.addedRunBones);
+    }
+
+    // Never end the run on minigame completion/loss; always exit safely with danger cleared
+    this.dangerLevel = 0;
+    this.dangerTimer = 0;
+    this.tripShockTimer = 0;
+    this.dogGap = this.getChaseDist() + 7.5;
+    this.excitedTimer = Math.max(this.excitedTimer, 1.4);
+
+    // Position Totoro cleanly on center lane past the tunnel mouth and clear a 48m safe runway
+    const exitBaseS = this.activeDetour
+      ? Math.max(this.totoroS + 2, this.activeDetour.s + 3.2)
+      : this.totoroS + 2;
+    const maxSafeSegS = Math.max(6, this.activeSegment.length - 8);
+    const exitS = Math.min(exitBaseS, maxSafeSegS);
+
+    this.trackManager.clearSafeExitRunway(this.activeSegment, exitS, DETOUR_EXIT_SAFE_RUNWAY_M);
+
+    const exitArch = createSecretDetourExitArch(this.currentBiome);
+    exitArch.position.set(0, 0, -Math.max(1, exitS - 0.8));
+    this.activeSegment.group.add(exitArch);
+
+    this.totoroS = exitS;
+    this.lateralX = 0;
+    this.targetLane = 0;
+    this.lastLaneVelocity = 0;
+    this.posY = 0;
+    this.velY = 0;
+    this.currentSupportY = 0;
+    this.slideTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.bufferedTurn = 0;
+    this.currentYaw = this.targetYaw;
+    this.totoroWorldPos.copy(this.segmentPointToWorld(this.activeSegment, exitS, 0, 0));
+    this.totoro.root.position.copy(this.totoroWorldPos);
+    this.totoro.root.rotation.set(0, this.targetYaw, 0);
+    this.dogLateralX = 0;
+    this.dogYaw = this.targetYaw;
+    this.applyChaseCamera(0, true);
+    this.updateLightsAround(this.totoroWorldPos);
+    this.particles.spawnDustPuff(this.totoroWorldPos, 10);
+    this.sound.playDetourExit();
+
+    const parts: string[] = ['BACK ON TRACK!'];
+    if (rewarded.addedRunBones > 0) parts.push(`+${rewarded.addedRunBones} 🦴`);
+    if (result.refillPower) parts.push('POWER FULL!');
+    this.pendingExitPopup = {
+      text: parts.join(' '),
+      color: result.refillPower ? '#ffd43b' : '#70e000',
+    };
+
+    this.detourPhase = 'fading_out';
+    this.detourPhaseTimer = 0;
   }
 
   private executeStraightAdvance(): void {
@@ -2550,6 +2839,12 @@ export class GameEngine {
         return false;
       }
 
+      if (this.detourExitGraceTimer > 0) {
+        this.targetLane = safeLane;
+        this.lateralX = bounceX;
+        return false;
+      }
+
       if (this.bubbleIFrames > 0 || this.isBubbleActive()) {
         const bubbleHit = resolveBubbleGuardHit(
           this.bubbleHitsLeft,
@@ -2682,7 +2977,11 @@ export class GameEngine {
       return false;
     }
 
-    if (this.burrowPopupGraceTimer > 0 || this.glideLandingGraceTimer > 0) {
+    if (
+      this.burrowPopupGraceTimer > 0 ||
+      this.glideLandingGraceTimer > 0 ||
+      this.detourExitGraceTimer > 0
+    ) {
       this.posY = plat.topY;
       this.velY = 0;
       this.currentSupportY = plat.topY;
@@ -2876,6 +3175,7 @@ export class GameEngine {
       if (Math.abs(latAtHit - obs.centerX) > obs.halfWidth + 0.36) continue;
       if (tMaxYAtHit <= obs.minY || tMinYAtHit >= obs.maxY) continue;
       if (this.burrowPopupGraceTimer > 0) continue;
+      if (this.detourExitGraceTimer > 0) continue;
       if (this.glideLandingGraceTimer > 0 && (obs.kind !== 'anvil' || obs.minY <= 0.05)) continue;
       if (this.skyPlatformDropGraceTimer > 0 && (obs.kind !== 'anvil' || obs.minY <= 0.05)) continue;
 

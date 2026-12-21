@@ -17,6 +17,7 @@ export interface InputCallbacks {
   isModalOpen: () => boolean;
   onCloseModal: () => void;
   isGameOverState: () => boolean;
+  isMinigameState?: () => boolean;
   getReadyBoneTarget: () => THREE.Object3D | null;
 }
 
@@ -79,6 +80,10 @@ export class InputManager {
 
     if (code === 'KeyM' || key === 'm') {
       this.callbacks.onMuteToggle();
+      return;
+    }
+
+    if (this.callbacks.isMinigameState?.()) {
       return;
     }
 
@@ -159,6 +164,7 @@ export class InputManager {
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
+    if (this.callbacks.isMinigameState?.()) return;
     if (e.pointerType === 'touch') return; // Handled via touch handlers for crisp swipe & tap
     if (!this.callbacks.isReadyState()) return;
     if (this.raycastReadyBone(e.clientX, e.clientY)) {
@@ -167,6 +173,7 @@ export class InputManager {
   };
 
   private handleTouchStart = (e: TouchEvent): void => {
+    if (this.callbacks.isMinigameState?.()) return;
     if (e.touches.length === 0) return;
     const t = e.touches[0];
     this.touchStartX = t.clientX;
@@ -175,6 +182,7 @@ export class InputManager {
   };
 
   private handleTouchMove = (e: TouchEvent): void => {
+    if (this.callbacks.isMinigameState?.()) return;
     if (e.touches.length === 0) return;
     e.preventDefault();
 

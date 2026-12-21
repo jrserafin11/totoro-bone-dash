@@ -1442,3 +1442,104 @@ export function bindWebGLLifecycle(
   };
 }
 
+// Secret Detour (Crash Bandicoot-style unlabelled side-entrances & safe exit runway)
+export const DETOUR_FIRST_MIN_M = 650;
+export const DETOUR_FIRST_MAX_M = 900;
+export const DETOUR_REPEAT_MIN_M = 950;
+export const DETOUR_REPEAT_MAX_M = 1300;
+export const DETOUR_MIN_SEG_LEN = 64;
+export const DETOUR_TURN_END_CLEARANCE = 22;
+export const DETOUR_MOUTH_CLEAR_PAD = 10;
+export const DETOUR_ENTRY_MAX_Y = 2.2;
+export const DETOUR_ENTER_DASH_SEC = 0.42;
+export const DETOUR_FADE_SEC = 0.30;
+export const DETOUR_EXIT_SAFE_RUNWAY_M = 48;
+export const DETOUR_EXIT_GRACE_SEC = 2.2;
+export const DETOUR_EXIT_RAMP_SEC = 1.6;
+export const DETOUR_EXIT_RAMP_START_SCALE = 0.65;
+
+export interface DetourEntryCheckInput {
+  prevS: number;
+  currS: number;
+  lateralX: number;
+  posY: number;
+  detour: {
+    s: number;
+    centerX: number;
+    halfWidth: number;
+    halfDepth: number;
+    entered: boolean;
+  };
+}
+
+export function shouldTriggerSecretDetourEntry(input: DetourEntryCheckInput): boolean {
+  if (input.detour.entered) return false;
+  if (input.posY >= DETOUR_ENTRY_MAX_Y) return false;
+  const swept = testSweptRelativeS(
+    input.prevS,
+    input.currS,
+    input.detour.s,
+    input.detour.s,
+    input.detour.halfDepth + 0.55
+  );
+  if (!swept.overlapsS) return false;
+  return Math.abs(input.lateralX - input.detour.centerX) <= input.detour.halfWidth + 0.38;
+}
+
+export function computeDetourExitSpeedScale(rampRemainingSec: number): number {
+  if (rampRemainingSec <= 0 || DETOUR_EXIT_RAMP_SEC <= 0) return 1.0;
+  const progress = clamp(1 - rampRemainingSec / DETOUR_EXIT_RAMP_SEC, 0, 1);
+  // Smooth ease-out curve from DETOUR_EXIT_RAMP_START_SCALE (0.65) -> 1.0
+  const eased = 1 - Math.pow(1 - progress, 2);
+  return DETOUR_EXIT_RAMP_START_SCALE + (1 - DETOUR_EXIT_RAMP_START_SCALE) * eased;
+}
+
+export interface MinigameRewardResult {
+  cleared: boolean;
+  bonusBones: number;
+  bonusScore: number;
+  refillPower: boolean;
+  headline: string;
+}
+
+export function applyMinigameRewards(input: {
+  score: number;
+  bestScore: number;
+  bones: number;
+  bankBones: number;
+  bankMult: number;
+  powerCharge: number;
+  selectedPowerChargeMax: number;
+  result: MinigameRewardResult;
+}): {
+  score: number;
+  bestScore: number;
+  isNewBest: boolean;
+  bones: number;
+  bankBones: number;
+  addedRunBones: number;
+  addedBankBones: number;
+  powerCharge: number;
+} {
+  const addedRunBones = Math.max(0, Math.floor(input.result.bonusBones));
+  const addedBankBones = addedRunBones * Math.max(1, input.bankMult);
+  const addedScore = Math.max(0, Math.floor(input.result.bonusScore));
+  const score = input.score + addedScore;
+  const isNewBest = score > input.bestScore;
+  const bestScore = isNewBest ? Math.floor(score) : input.bestScore;
+  const powerCharge = input.result.refillPower
+    ? Math.max(input.powerCharge, input.selectedPowerChargeMax)
+    : input.powerCharge;
+  return {
+    score,
+    bestScore,
+    isNewBest,
+    bones: input.bones + addedRunBones,
+    bankBones: input.bankBones + addedBankBones,
+    addedRunBones,
+    addedBankBones,
+    powerCharge,
+  };
+}
+
+

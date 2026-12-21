@@ -1610,3 +1610,55 @@ export function createRampChevronTexture(): THREE.CanvasTexture {
   rampChevronTex = tex;
   return tex;
 }
+
+let mineSignTex: THREE.CanvasTexture | null = null;
+export function createMineSignTexture(): THREE.CanvasTexture {
+  if (mineSignTex) return mineSignTex;
+  const [canvas, ctx] = makeCanvas(256, 96);
+
+  // Weathered timber plank (no glow, no "BONUS" text)
+  ctx.fillStyle = '#a46b39';
+  ctx.fillRect(0, 0, 256, 96);
+
+  // Horizontal wood grain lines
+  ctx.fillStyle = '#8b5428';
+  ctx.fillRect(0, 14, 256, 5);
+  ctx.fillRect(0, 48, 256, 4);
+  ctx.fillRect(0, 74, 256, 6);
+
+  // Subtle top plank highlight
+  ctx.fillStyle = '#bc824e';
+  ctx.fillRect(0, 4, 256, 6);
+
+  // Thick cartoon ink border
+  ctx.strokeStyle = '#18141c';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 246, 86);
+
+  // Corner nail heads
+  ctx.fillStyle = '#2b2430';
+  for (const [nx, ny] of [
+    [20, 20],
+    [236, 20],
+    [20, 76],
+    [236, 76],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(nx, ny, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Painted dark timber letters "MINE"
+  ctx.fillStyle = '#1b1410';
+  ctx.font = '900 50px "Trebuchet MS", "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('MINE', 128, 52);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  mineSignTex = tex;
+  return tex;
+}
+

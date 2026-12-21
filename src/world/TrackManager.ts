@@ -3,6 +3,14 @@ import {
   claimScheduledSpecialTreat,
   cloneTreatSchedule,
   createInitialTreatSchedule,
+  DETOUR_EXIT_SAFE_RUNWAY_M,
+  DETOUR_FIRST_MAX_M,
+  DETOUR_FIRST_MIN_M,
+  DETOUR_MIN_SEG_LEN,
+  DETOUR_MOUTH_CLEAR_PAD,
+  DETOUR_REPEAT_MAX_M,
+  DETOUR_REPEAT_MIN_M,
+  DETOUR_TURN_END_CLEARANCE,
   dirForward,
   dirRight,
   dirYaw,
@@ -66,6 +74,7 @@ import type {
   OncomingObstacleKind,
   PaceMode,
   ParkZoneId,
+  SecretDetourInstance,
   TrackHazardEvent,
   TrackSegment,
   TumbleweedProp,
@@ -115,6 +124,7 @@ import {
   createLanePlatform,
   createLayer3SkywayChunk,
 } from './SkyPlatforms';
+import { createSecretDetourEntrance } from './SecretDetours';
 
 interface Layer3Carryover {
   nextEligibleDist: number;
@@ -355,6 +365,7 @@ export class TrackManager {
   private nextLanePlatformId = 1;
   private nextLayer3Id = 1;
   private nextLayer3GroupId = 1;
+  private nextDetourId = 1;
   private layer2ConvoyCountThisRun = 0;
   private simTime = 0;
   private segments: TrackSegment[] = [];
@@ -369,6 +380,7 @@ export class TrackManager {
   private segmentPlans = new Map<number, SegmentPlan>();
   private segmentTreatSchedules = new Map<number, TreatScheduleState>();
   private segmentLayer3State = new Map<number, Layer3Carryover>();
+  private segmentDetourState = new Map<number, number>();
 
   public static isGrassLawnSegment(segment: TrackSegment): boolean {
     return segment.biome === 'park' && segment.parkZone === 'meadow';
@@ -403,6 +415,9 @@ export class TrackManager {
     const firstJunction: JunctionKind = Math.random() < 0.5 ? 'left' : 'right';
     const initialSchedule = createInitialTreatSchedule();
     const initialLayer3 = createInitialLayer3Carryover();
+    const initialDetourDist =
+      DETOUR_FIRST_MIN_M +
+      Math.floor(Math.random() * (DETOUR_FIRST_MAX_M - DETOUR_FIRST_MIN_M + 1));
 
     const root = this.createSegment(
       new THREE.Vector3(0, 0, 0),
@@ -416,7 +431,8 @@ export class TrackManager {
       false,
       initialSchedule,
       0,
-      initialLayer3
+      initialLayer3,
+      initialDetourDist
     );
 
     this.segmentPlans.set(root.id, {
@@ -1034,10 +1050,58 @@ export class TrackManager {
     this.segmentPlans.clear();
     this.segmentTreatSchedules.clear();
     this.segmentLayer3State.clear();
+    this.segmentDetourState.clear();
     this.nextLayer3Id = 1;
     this.nextLayer3GroupId = 1;
+    this.nextDetourId = 1;
     this.simTime = 0;
     this.layer2ConvoyCountThisRun = 0;
+  }
+
+  /**
+   * Clears ground obstacles and oncoming hazards for runwayMeters ahead of startS
+   * (across activeSegment and consecutive chained straight segments) after exiting
+   * a Secret Detour. Preserves Layer 2/3 platforms, track structure, and collectibles.
+   */
+  public clearSafeExitRunway(
+    activeSegment: TrackSegment,
+    startS: number,
+    runwayMeters = DETOUR_EXIT_SAFE_RUNWAY_M
+  ): number {
+    let clearedCount = 0;
+    let cur: TrackSegment | null = activeSegment;
+    let offset = 0;
+    const minAbs = startS - 2;
+    const maxAbs = startS + runwayMeters;
+    let depth = 0;
+
+    while (cur && depth <= STRAIGHT_LOOKAHEAD_DEPTH) {
+      const segMax = offset + cur.length;
+
+      for (const obs of cur.obstacles) {
+        if (obs.hit) continue;
+        const absS = offset + obs.s;
+        const inWindow = absS >= minAbs && absS <= maxAbs;
+        const oncomingThreatAhead =
+          isOncomingObstacleKind(obs.kind) && absS >= minAbs && obs.s >= startS - offset - 2;
+        if (inWindow || oncomingThreatAhead) {
+          obs.hit = true;
+          obs.cleared = true;
+          obs.activated = false;
+          obs.mesh.visible = false;
+          if (obs.kind === 'anvil') {
+            obs.anvilState = 'landed';
+          }
+          clearedCount++;
+        }
+      }
+
+      offset = segMax;
+      cur = cur.junctionKind === 'straight' ? cur.straightBranch : null;
+      depth++;
+    }
+
+    return clearedCount;
   }
 
   private computeBiomeAt(): BiomeId {
@@ -1100,6 +1164,8 @@ export class TrackManager {
       this.segmentTreatSchedules.get(segment.id) ?? createInitialTreatSchedule();
     const parentLayer3 =
       this.segmentLayer3State.get(segment.id) ?? createInitialLayer3Carryover();
+    const parentDetourDist =
+      this.segmentDetourState.get(segment.id) ?? DETOUR_FIRST_MIN_M;
 
     if (segment.junctionKind === 'straight') {
       if (!segment.straightBranch) {
@@ -1126,7 +1192,8 @@ export class TrackManager {
           true,
           cloneTreatSchedule(parentSchedule),
           spec.nextPlan.remainingStraightMeters,
-          cloneLayer3Carryover(parentLayer3)
+          cloneLayer3Carryover(parentLayer3),
+          parentDetourDist
         );
         this.segmentPlans.set(segment.straightBranch.id, spec.nextPlan);
       }
@@ -1183,7 +1250,8 @@ export class TrackManager {
           false,
           cloneTreatSchedule(parentSchedule),
           spec.nextPlan.remainingStraightMeters,
-          freshTurnLayer3()
+          freshTurnLayer3(),
+          parentDetourDist
         );
         this.segmentPlans.set(segment.leftBranch.id, spec.nextPlan);
         if (segment.leftBranch.junctionKind === 'straight') {
@@ -1219,7 +1287,8 @@ export class TrackManager {
           false,
           cloneTreatSchedule(parentSchedule),
           spec.nextPlan.remainingStraightMeters,
-          freshTurnLayer3()
+          freshTurnLayer3(),
+          parentDetourDist
         );
         this.segmentPlans.set(segment.rightBranch.id, spec.nextPlan);
         if (segment.rightBranch.junctionKind === 'straight') {
@@ -1311,6 +1380,7 @@ export class TrackManager {
     this.segmentPlans.delete(seg.id);
     this.segmentTreatSchedules.delete(seg.id);
     this.segmentLayer3State.delete(seg.id);
+    this.segmentDetourState.delete(seg.id);
     this.stubbedSegIds.delete(seg.id);
     const idx = this.segments.indexOf(seg);
     if (idx !== -1) {
@@ -1330,7 +1400,8 @@ export class TrackManager {
     isStraightContinuation = false,
     treatSchedule: TreatScheduleState = createInitialTreatSchedule(),
     remainingStraightAfterSeg = 0,
-    layer3Carryover: Layer3Carryover = createInitialLayer3Carryover()
+    layer3Carryover: Layer3Carryover = createInitialLayer3Carryover(),
+    nextDetourEligibleDist = DETOUR_FIRST_MIN_M
   ): TrackSegment {
     const biome = this.computeBiomeAt();
     const parkZone: ParkZoneId | undefined =
@@ -1470,6 +1541,7 @@ export class TrackManager {
       skyPlatforms: [],
       layer3Skyways: [],
       trampolines: [],
+      secretDetours: [],
       tumbleweeds,
       animatedProps,
       leftBranch: null,
@@ -1488,10 +1560,12 @@ export class TrackManager {
       isStraightContinuation,
       cloneTreatSchedule(treatSchedule),
       remainingStraightAfterSeg,
-      cloneLayer3Carryover(layer3Carryover)
+      cloneLayer3Carryover(layer3Carryover),
+      nextDetourEligibleDist
     );
     this.segmentTreatSchedules.set(segment.id, out.treatSchedule);
     this.segmentLayer3State.set(segment.id, out.layer3Carryover);
+    this.segmentDetourState.set(segment.id, out.nextDetourEligibleDist);
 
     this.scene.add(group);
     this.segments.push(segment);
@@ -3262,7 +3336,8 @@ export class TrackManager {
     endS: number,
     chunkOffsetStart: number,
     isEndChunk: boolean,
-    carryover: Layer3Carryover
+    carryover: Layer3Carryover,
+    totalPlacedSpan: number
   ): void {
     const itemY = LAYER3_SKYWAY_Y + LAYER3_BONE_OFFSET_Y;
     const chunkLen = endS - startS;
@@ -3279,10 +3354,6 @@ export class TrackManager {
     // Place dedicated Sky Salmon scheduled inside this chunk (independent of TreatScheduleState!)
     while (carryover.skySalmonSpawnedCount < carryover.skySalmonOffsets.length) {
       const off = carryover.skySalmonOffsets[carryover.skySalmonSpawnedCount];
-      if (off < chunkOffsetStart) {
-        carryover.skySalmonSpawnedCount++;
-        continue;
-      }
       if (off > chunkOffsetEnd && !isEndChunk) {
         break;
       }
@@ -3292,14 +3363,19 @@ export class TrackManager {
           : Math.random() < 0.5
             ? -1
             : 1;
-      const localS = off <= chunkOffsetEnd ? startS + (off - chunkOffsetStart) : endS - 7;
+      const localS =
+        off < chunkOffsetStart
+          ? startS + 2.0
+          : off <= chunkOffsetEnd
+            ? startS + (off - chunkOffsetStart)
+            : endS - 7;
       addSkyTreat('salmon', localS, lane);
       carryover.skySalmonSpawnedCount++;
     }
 
     // Guarantee >=1 Sky Salmon per Skyway (>=2 on >=200m Skyways) on the end chunk
     const requiredSalmons =
-      Math.max(carryover.targetSpanMeters, chunkOffsetEnd) >= 200 ? 2 : 1;
+      Math.max(carryover.targetSpanMeters, totalPlacedSpan) >= 200 ? 2 : 1;
     while (isEndChunk && carryover.skySalmonSpawnedCount < requiredSalmons) {
       const fallbackS =
         carryover.skySalmonSpawnedCount === 0
@@ -3399,6 +3475,15 @@ export class TrackManager {
     carryover.formationIndex = (carryover.formationIndex + bandCount) % 3;
   }
 
+  private isLaneBlockedByDetour(
+    detours: SecretDetourInstance[],
+    lane: number,
+    s: number,
+    pad = DETOUR_MOUTH_CLEAR_PAD
+  ): boolean {
+    return detours.some((d) => d.lane === lane && Math.abs(s - d.s) <= pad);
+  }
+
   private populateGameplayItems(
     segment: TrackSegment,
     isFirst: boolean,
@@ -3406,8 +3491,13 @@ export class TrackManager {
     isStraightContinuation: boolean,
     treatSchedule: TreatScheduleState,
     remainingStraightAfterSeg = 0,
-    layer3Carryover: Layer3Carryover = createInitialLayer3Carryover()
-  ): { treatSchedule: TreatScheduleState; layer3Carryover: Layer3Carryover } {
+    layer3Carryover: Layer3Carryover = createInitialLayer3Carryover(),
+    nextDetourEligibleDist = DETOUR_FIRST_MIN_M
+  ): {
+    treatSchedule: TreatScheduleState;
+    layer3Carryover: Layer3Carryover;
+    nextDetourEligibleDist: number;
+  } {
     const startSafeS = isFirst ? 22 : 11;
     const endSafeS = segment.length - 12.5;
     const isDesert = segment.biome !== 'park';
@@ -3501,7 +3591,8 @@ export class TrackManager {
           chunkEndS - (isEndChunk ? 2.8 : 1.0),
           chunkOffsetStart,
           isEndChunk,
-          layer3Carryover
+          layer3Carryover,
+          layer3Carryover.placedSpanMeters
         );
 
         if (canContinueToNext) {
@@ -3621,7 +3712,8 @@ export class TrackManager {
           endS - (finishesHere ? 2.8 : 1.0),
           0,
           finishesHere,
-          layer3Carryover
+          layer3Carryover,
+          layer3Carryover.placedSpanMeters
         );
 
         if (finishesHere) {
@@ -3671,9 +3763,104 @@ export class TrackManager {
       }
     }
 
-    // Lanes completely free of Layer 2 platforms & trampolines across this segment (safe for oncoming hazards)
+    // Secret Detour: Natural, unlabelled side-entrance on outer lane (-1 or +1) of straight runs
+    let detourLaneExcluded: number | null = null;
+    const canHostDetour =
+      !isFirst &&
+      !segment.isQuickTurn &&
+      segment.length >= DETOUR_MIN_SEG_LEN &&
+      !hasParkSetPiece &&
+      !hasIceCreamRush &&
+      pathDist + segment.length - DETOUR_TURN_END_CLEARANCE >= nextDetourEligibleDist;
+    if (canHostDetour) {
+      const minDetourS = 24;
+      const maxDetourS =
+        segment.junctionKind === 'straight'
+          ? segment.length - 16
+          : segment.length - DETOUR_TURN_END_CLEARANCE;
+      if (maxDetourS >= minDetourS) {
+        let chosenS: number | null = null;
+        let chosenLane: -1 | 1 | null = null;
+        const candidateSValues: number[] = [];
+        const targetOffset = Math.max(
+          minDetourS,
+          Math.min(maxDetourS, nextDetourEligibleDist - pathDist)
+        );
+        candidateSValues.push(targetOffset);
+        candidateSValues.push((minDetourS + maxDetourS) * 0.5);
+        candidateSValues.push(minDetourS + 4);
+        candidateSValues.push(maxDetourS - 2);
+
+        const outerOrder: Array<-1 | 1> = Math.random() < 0.5 ? [-1, 1] : [1, -1];
+        for (const cs of candidateSValues) {
+          if (cs < minDetourS || cs > maxDetourS) continue;
+          if (pathDist + cs < nextDetourEligibleDist) continue;
+          if (isInReservedZone(cs, DETOUR_MOUTH_CLEAR_PAD, DETOUR_MOUTH_CLEAR_PAD)) continue;
+          const centerExitBlocked = this.isLaneBlockedByLayer2(
+            segment.lanePlatforms,
+            0,
+            cs + 4,
+            4,
+            4
+          );
+          if (centerExitBlocked) continue;
+          for (const lane of outerOrder) {
+            if (lane === trampLaneExcluded) continue;
+            const blockedByL2 = this.isLaneBlockedByLayer2(
+              segment.lanePlatforms,
+              lane,
+              cs,
+              12,
+              12
+            );
+            if (!blockedByL2) {
+              chosenS = cs;
+              chosenLane = lane;
+              break;
+            }
+          }
+          if (chosenS !== null && chosenLane !== null) break;
+        }
+
+        if (chosenS !== null && chosenLane !== null) {
+          const detour = createSecretDetourEntrance(
+            this.nextDetourId++,
+            segment.biome,
+            chosenLane,
+            chosenS
+          );
+          segment.group.add(detour.mesh);
+          segment.secretDetours.push(detour);
+          detourLaneExcluded = chosenLane;
+
+          // 4 subtle curving breadcrumb bones inviting players into the open tunnel mouth
+          // (independent of TreatScheduleState, zero text/glow)
+          const curvePts: Array<[number, number]> = [
+            [chosenS - 11.5, chosenLane * 0.45 * LANE_WIDTH],
+            [chosenS - 8.5, chosenLane * 0.72 * LANE_WIDTH],
+            [chosenS - 5.5, chosenLane * 0.92 * LANE_WIDTH],
+            [chosenS - 2.6, LANE_OFFSETS[chosenLane + 1]],
+          ];
+          for (const [bs, bx] of curvePts) {
+            if (bs >= 4) {
+              this.addCollectible(segment, 'bone', chosenLane, bx, bs, 0.55);
+            }
+          }
+
+          const repeatGap =
+            DETOUR_REPEAT_MIN_M +
+            Math.floor(Math.random() * (DETOUR_REPEAT_MAX_M - DETOUR_REPEAT_MIN_M + 1));
+          nextDetourEligibleDist = pathDist + chosenS + repeatGap;
+        }
+      }
+    }
+
+    // Lanes completely free of Layer 2 platforms, trampolines, and Secret Detours (safe for oncoming hazards)
     const unoccupiedLanes = [-1, 0, 1].filter(
-      (l) => l !== trampLaneExcluded && !segment.lanePlatforms.some((p) => p.lane === l)
+      (l) =>
+        l !== trampLaneExcluded &&
+        l !== detourLaneExcluded &&
+        !segment.lanePlatforms.some((p) => p.lane === l)
     );
     const allowIncoming = baseAllowIncoming && unoccupiedLanes.length > 0;
 
@@ -4021,7 +4208,7 @@ export class TrackManager {
       this.spawnBoneLine(segment, turnHintLane, segment.length - 8.5, 3, 2.6, 0.55);
     }
 
-    return { treatSchedule, layer3Carryover };
+    return { treatSchedule, layer3Carryover, nextDetourEligibleDist };
   }
 
   private spawnObstaclePatternRow(
@@ -4050,92 +4237,95 @@ export class TrackManager {
       Math.random() * (preset.obstacleSpacingMax - preset.obstacleSpacingMin);
 
     // Strictly keep all ground obstacles, sprinklers, and Canyon anvils outside Layer 2 footprints
-    if (segment.lanePlatforms.length > 0) {
+    // and outside Secret Detour mouths ([detourS - 10, detourS + 10] in the detour lane)
+    if (segment.lanePlatforms.length > 0 || segment.secretDetours.length > 0) {
       const freeLanes = [-1, 0, 1].filter(
-        (l) => !this.isLaneBlockedByLayer2(segment.lanePlatforms, l, s, 4.5, 4.5)
+        (l) =>
+          !this.isLaneBlockedByLayer2(segment.lanePlatforms, l, s, 4.5, 4.5) &&
+          !this.isLaneBlockedByDetour(segment.secretDetours, l, s, DETOUR_MOUTH_CLEAR_PAD)
       );
       if (freeLanes.length === 0) {
         return s + Math.min(spacing, 12);
       }
-      if (freeLanes.length === 1) {
-        const openLane = freeLanes[0];
-        const centerX = LANE_OFFSETS[openLane + 1];
-        const r = Math.random();
-        if (r < 0.35) {
-          // Pure ground bone / scheduled treat trail in the sole open ground lane
-          this.spawnScheduledOrBones(
-            segment,
-            treatSchedule,
-            pathDist,
-            s,
-            openLane,
-            0.72,
-            openLane,
-            s - 2.4,
-            3,
-            2.4,
-            0.55
-          );
-        } else if (safeSprinkler && r < 0.58) {
-          const obs = createSprinklerObstacle(s, openLane, centerX, 1);
-          this.addObstacle(segment, obs);
-          this.spawnScheduledOrBones(
-            segment,
-            treatSchedule,
-            pathDist,
-            s,
-            openLane,
-            Math.max(1.85, obs.maxY + 0.45),
-            openLane,
-            0,
-            0,
-            0,
-            0,
-            s
-          );
-        } else if (r < 0.72) {
-          const obs =
-            !isDesert && Math.random() < 0.5
-              ? createParkBenchObstacle(s, openLane, centerX)
-              : createHydrantObstacle(s, openLane, centerX);
-          this.addObstacle(segment, obs);
-          this.spawnScheduledOrBones(
-            segment,
-            treatSchedule,
-            pathDist,
-            s,
-            openLane,
-            Math.max(1.85, obs.maxY + 0.45),
-            openLane,
-            0,
-            0,
-            0,
-            0,
-            s
-          );
-        } else {
-          const obs =
-            !isDesert && (parkZone === 'meadow' || Math.random() < 0.45)
-              ? createParkBranchObstacle(s, openLane, centerX, 1)
-              : createClotheslineObstacle(s, openLane, centerX, 1);
-          this.addObstacle(segment, obs);
-          this.spawnScheduledOrBones(
-            segment,
-            treatSchedule,
-            pathDist,
-            s,
-            openLane,
-            0.42,
-            openLane,
-            s - 2.4,
-            3,
-            2.4,
-            0.42
-          );
+      if (freeLanes.length < 3) {
+        if (freeLanes.length === 1) {
+          const openLane = freeLanes[0];
+          const centerX = LANE_OFFSETS[openLane + 1];
+          const r = Math.random();
+          if (r < 0.35) {
+            // Pure ground bone / scheduled treat trail in the sole open ground lane
+            this.spawnScheduledOrBones(
+              segment,
+              treatSchedule,
+              pathDist,
+              s,
+              openLane,
+              0.72,
+              openLane,
+              s - 2.4,
+              3,
+              2.4,
+              0.55
+            );
+          } else if (safeSprinkler && r < 0.58) {
+            const obs = createSprinklerObstacle(s, openLane, centerX, 1);
+            this.addObstacle(segment, obs);
+            this.spawnScheduledOrBones(
+              segment,
+              treatSchedule,
+              pathDist,
+              s,
+              openLane,
+              Math.max(1.85, obs.maxY + 0.45),
+              openLane,
+              0,
+              0,
+              0,
+              0,
+              s
+            );
+          } else if (r < 0.72) {
+            const obs =
+              !isDesert && Math.random() < 0.5
+                ? createParkBenchObstacle(s, openLane, centerX)
+                : createHydrantObstacle(s, openLane, centerX);
+            this.addObstacle(segment, obs);
+            this.spawnScheduledOrBones(
+              segment,
+              treatSchedule,
+              pathDist,
+              s,
+              openLane,
+              Math.max(1.85, obs.maxY + 0.45),
+              openLane,
+              0,
+              0,
+              0,
+              0,
+              s
+            );
+          } else {
+            const obs =
+              !isDesert && (parkZone === 'meadow' || Math.random() < 0.45)
+                ? createParkBranchObstacle(s, openLane, centerX, 1)
+                : createClotheslineObstacle(s, openLane, centerX, 1);
+            this.addObstacle(segment, obs);
+            this.spawnScheduledOrBones(
+              segment,
+              treatSchedule,
+              pathDist,
+              s,
+              openLane,
+              0.42,
+              openLane,
+              s - 2.4,
+              3,
+              2.4,
+              0.42
+            );
+          }
+          return s + spacing;
         }
-        return s + spacing;
-      }
-      if (freeLanes.length === 2) {
         const shuffled =
           Math.random() < 0.5 ? [freeLanes[0], freeLanes[1]] : [freeLanes[1], freeLanes[0]];
         const obsLane = shuffled[0];
