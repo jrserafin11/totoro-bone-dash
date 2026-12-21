@@ -2442,7 +2442,7 @@ export class GameEngine {
       this.detourPhaseTimer += dt;
       const u = clamp(this.detourPhaseTimer / DETOUR_VEER_DURATION_SEC, 0, 1);
       const sample = evaluateDetourSpline(detour.side, detour.forkS, u, detour.trailLength);
-      const blendRaw = clamp(u / 0.16, 0, 1);
+      const blendRaw = clamp(u / 0.12, 0, 1);
       const smoothBlend = blendRaw * blendRaw * (3 - 2 * blendRaw);
 
       const curX = lerp(this.detourEntryLocalX, sample.x, smoothBlend);
@@ -2460,7 +2460,7 @@ export class GameEngine {
 
       this.totoro.updateRunAnimation(
         dt,
-        this.speed * 1.15,
+        clamp(Math.max(16.5, this.speed * 1.05), 16.5, 24),
         false,
         false,
         0,
@@ -2475,7 +2475,7 @@ export class GameEngine {
       const mult = this.getScoreMultiplier();
       const bankMult = this.getTreatBankMultiplier();
       for (const tb of detour.trailBones) {
-        if (!tb.collected && u >= tb.t - 0.03) {
+        if (!tb.collected && u >= tb.t - 0.025) {
           tb.collected = true;
           tb.mesh.visible = false;
           const rewards = computeTreatRewards('bone', mult, bankMult);
@@ -2527,12 +2527,12 @@ export class GameEngine {
       // Smoothly pan, lower, and orbit the chase camera down into the hollow/ravine
       const aspect = window.innerWidth / Math.max(1, window.innerHeight);
       const chaseDist = this.getChaseDist() * 0.92;
-      const desiredCamYaw = this.targetYaw + sample.yaw * 0.85 * smoothBlend;
+      const desiredCamYaw = this.targetYaw + sample.yaw * 0.88 * smoothBlend;
       const camFollowRate = 1 - Math.exp(-8.5 * dt);
       this.camYaw = lerp(this.camYaw, desiredCamYaw, camFollowRate);
 
       const curveFwd = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
-      const camHeight = (aspect < 1 ? 3.45 : 3.05) + curY * 0.88;
+      const camHeight = (aspect < 1 ? 3.5 : 3.1) + curY * 0.9;
       const desiredCamPos = this.totoroWorldPos
         .clone()
         .setY(camHeight)
@@ -2541,7 +2541,7 @@ export class GameEngine {
       const lookSample = evaluateDetourSpline(
         detour.side,
         detour.forkS,
-        Math.min(1, u + 0.18),
+        Math.min(1, u + 0.14),
         detour.trailLength
       );
       const desiredLook = this.segmentPointToWorld(

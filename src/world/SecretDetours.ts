@@ -21,7 +21,9 @@ import {
   getToonMaterial,
 } from '../rendering/ToonMaterials';
 
-const BONE_T_SAMPLES = [0.06, 0.16, 0.26, 0.36, 0.46, 0.56, 0.66, 0.76, 0.86];
+const BONE_T_SAMPLES = [
+  0.05, 0.12, 0.19, 0.26, 0.33, 0.40, 0.47, 0.54, 0.61, 0.68, 0.75, 0.82, 0.89,
+];
 
 function smoothstep01(t: number): number {
   const u = Math.max(0, Math.min(1, t));
@@ -31,22 +33,22 @@ function smoothstep01(t: number): number {
 /**
  * Builds the sculpted sunken hollow / ravine basin geometry stitched cleanly
  * to the flat roadside ground plane at y = -0.10 so flat grass/sand NEVER clips
- * across the dipped (-2.0m) S-curving detour trail or tunnel mouth.
+ * across the dipped (-2.2m) extended S-curving detour trail or tunnel mouth.
  * Winding strictly produces upward +Y normals.
  */
 function buildGullyBasinGeometry(side: -1 | 1): THREE.BufferGeometry {
-  const nx = 18;
-  const nz = 26;
+  const nx = 22;
+  const nz = 32;
   const roadEdge = TRACK_WIDTH / 2; // 3.6
   const minX = side === -1 ? -DETOUR_GULLY_OUTER_X : roadEdge;
   const maxX = side === -1 ? -roadEdge : DETOUR_GULLY_OUTER_X;
   const zStart = DETOUR_GULLY_START_PAD; // +3.0 (before forkS)
-  const zEnd = -(DETOUR_TRAIL_LENGTH + DETOUR_GULLY_END_PAD); // -49.0
+  const zEnd = -(DETOUR_TRAIL_LENGTH + DETOUR_GULLY_END_PAD); // -56.5
 
   // Sample spline centerline once in local group coords (forkS = 0)
   const samples: Array<{ x: number; y: number; z: number }> = [];
-  for (let i = 0; i <= 60; i++) {
-    const s = evaluateDetourSpline(side, 0, i / 60, DETOUR_TRAIL_LENGTH, DETOUR_DIP_DEPTH);
+  for (let i = 0; i <= 80; i++) {
+    const s = evaluateDetourSpline(side, 0, i / 80, DETOUR_TRAIL_LENGTH, DETOUR_DIP_DEPTH);
     samples.push({ x: s.x, y: s.y, z: s.z });
   }
 
@@ -84,7 +86,7 @@ function buildGullyBasinGeometry(side: -1 | 1): THREE.BufferGeometry {
       const edgeZStart = smoothstep01((zStart - z) / 2.2);
       const edgeZEnd = smoothstep01((z - zEnd) / 3.0);
       const outerDist = side === 1 ? maxX - x : x - minX;
-      const edgeOuter = smoothstep01(outerDist / 3.0);
+      const edgeOuter = smoothstep01(outerDist / 3.2);
 
       // Road curb edge stitches tightly to -0.10 everywhere OUTSIDE the open fork gap [z in -5.5..1.8]
       const inGapZ = z <= 1.8 && z >= -5.5;
@@ -132,7 +134,7 @@ function buildGullyBasinGeometry(side: -1 | 1): THREE.BufferGeometry {
  * Winding strictly produces upward +Y normals.
  */
 function buildTrailRibbonGeometry(side: -1 | 1): THREE.BufferGeometry {
-  const segs = 40;
+  const segs = 54;
   const halfWidth = 1.45; // 2.9m wide winding trail
   const positions = new Float32Array((segs + 1) * 2 * 3);
   const uvs = new Float32Array((segs + 1) * 2 * 2);
@@ -160,7 +162,7 @@ function buildTrailRibbonGeometry(side: -1 | 1): THREE.BufferGeometry {
     positions[ri * 3 + 1] = y;
     positions[ri * 3 + 2] = sp.z + rz * halfWidth;
 
-    const vCoord = u * 7.5;
+    const vCoord = u * 10.5;
     uvs[li * 2] = 0;
     uvs[li * 2 + 1] = vCoord;
     uvs[ri * 2] = 1;
@@ -189,7 +191,7 @@ function buildTrailRibbonGeometry(side: -1 | 1): THREE.BufferGeometry {
  * Natural, cartoon-inked, non-glowing off-road Secret Detour entrance system.
  * Places the Garden Hedge Tunnel (Sunny Park) or ACME Gold Mine Cave (Red Rock Canyon)
  * strictly OFF the main 3 lanes in a sculpted sunken hollow/ravine connected by a scenic
- * S-curving, steeper-dip (-2.0m), bone-lined trail branching cleanly off an open curb gap.
+ * extended S-curving, steeper-dip (-2.2m), bone-lined trail branching cleanly off an open curb gap.
  * Strictly uses shared cached geometries, materials, and textures (0 glow, 0 "BONUS", 0 leaks).
  */
 export function createSecretDetourEntrance(
@@ -215,7 +217,7 @@ export function createSecretDetourEntrance(
   basinMesh.receiveShadow = true;
   group.add(basinMesh);
 
-  // 2. Smooth 3D S-curving trail ribbon following the exact dip down to y = -2.0m
+  // 2. Smooth 3D S-curving trail ribbon following the exact dip down to y = -2.2m
   const ribbonGeo = getSharedGeometry(`detour:trail_ribbon_${side}`, () =>
     buildTrailRibbonGeometry(side)
   );
@@ -242,7 +244,7 @@ export function createSecretDetourEntrance(
   }
   group.add(mouthGroup);
 
-  // 5. Inviting curved trail of 9 white cartoon bones following the exact 3D S-curve & dip
+  // 5. Inviting curved trail of 13 white cartoon bones following the exact 3D S-curve & dip
   const trailBones: DetourTrailBone[] = [];
   for (let i = 0; i < BONE_T_SAMPLES.length; i++) {
     const t = BONE_T_SAMPLES[i];
@@ -306,8 +308,8 @@ function buildForkFramingAndBankAccents(
     group.add(cap);
   }
 
-  // Scattered natural embankment details hugging both sides of the dipped S-curve
-  const bankOffsets = [0.16, 0.28, 0.40, 0.52, 0.64, 0.76, 0.88];
+  // Scattered natural embankment details hugging both sides of the extended dipped S-curve
+  const bankOffsets = [0.12, 0.21, 0.30, 0.39, 0.48, 0.57, 0.66, 0.75, 0.84, 0.92];
   if (isPark) {
     const puffGeo = getSharedGeometry(
       'detour:bank_bush',
@@ -330,6 +332,7 @@ function buildForkFramingAndBankAccents(
       for (const edge of [-1, 1]) {
         const bx = sp.x + rx * edge * 2.35;
         const bz = sp.z + rz * edge * 2.35;
+        if (bx * side < 4.5) continue;
         const bush = new THREE.Mesh(puffGeo, (i + (edge > 0 ? 1 : 0)) % 2 === 0 ? bushDark : bushLight);
         bush.position.set(bx, sp.y + 0.22, bz);
         bush.scale.set(1.05, 0.78, 1.05);
@@ -363,6 +366,7 @@ function buildForkFramingAndBankAccents(
       for (const edge of [-1, 1]) {
         const bx = sp.x + rx * edge * 2.25;
         const bz = sp.z + rz * edge * 2.25;
+        if (bx * side < 4.5) continue;
         if ((i + (edge > 0 ? 1 : 0)) % 2 === 0) {
           const rock = new THREE.Mesh(rockGeo, i % 4 === 0 ? rockWarm : rockDark);
           rock.position.set(bx, sp.y + 0.30, bz);

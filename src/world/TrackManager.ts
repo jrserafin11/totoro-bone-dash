@@ -1566,9 +1566,9 @@ export class TrackManager {
       !hasIncomingLayer3ForDetour &&
       !isPossibleIceCreamSeg
     ) {
-      const minForkS = 12;
+      const minForkS = isStraight ? 7 : 10;
       const maxForkS = isStraight
-        ? length - DETOUR_TRAIL_LENGTH - DETOUR_GULLY_END_PAD - 1
+        ? length - DETOUR_TRAIL_LENGTH - DETOUR_GULLY_END_PAD - 0.5
         : length - DETOUR_TRAIL_LENGTH - DETOUR_TURN_END_CLEARANCE;
       if (maxForkS >= minForkS && pathDist + maxForkS >= effectiveEligibleDist) {
         const forkS = Math.max(minForkS, Math.min(maxForkS, effectiveEligibleDist - pathDist));
@@ -1869,8 +1869,8 @@ export class TrackManager {
         if (
           detourCutout &&
           detourCutout.side === side &&
-          -z >= detourCutout.gullyStartS - 7 &&
-          -z <= detourCutout.gullyEndS + 7
+          -z >= detourCutout.gullyStartS - 8 &&
+          -z <= detourCutout.gullyEndS + 8
         ) {
           continue;
         }
@@ -2727,8 +2727,8 @@ export class TrackManager {
       if (
         detourCutout &&
         detourCutout.side === side &&
-        -baseZ >= detourCutout.gullyStartS - 7 &&
-        -baseZ <= detourCutout.gullyEndS + 7
+        -baseZ >= detourCutout.gullyStartS - 8 &&
+        -baseZ <= detourCutout.gullyEndS + 8
       ) {
         continue;
       }
@@ -2758,8 +2758,8 @@ export class TrackManager {
         if (
           detourCutout &&
           detourCutout.side === side &&
-          -z >= detourCutout.gullyStartS - 7 &&
-          -z <= detourCutout.gullyEndS + 7
+          -z >= detourCutout.gullyStartS - 8 &&
+          -z <= detourCutout.gullyEndS + 8
         ) {
           continue;
         }

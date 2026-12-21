@@ -1455,12 +1455,12 @@ export const DETOUR_ENTRY_MAX_Y = 2.2;
 export const DETOUR_FORK_ENTRY_BEFORE = 6;
 export const DETOUR_FORK_ENTRY_AFTER = 8;
 export const DETOUR_EARLY_SWIPE_BUFFER_SEC = 0.45;
-export const DETOUR_TRAIL_LENGTH = 44;
-export const DETOUR_DIP_DEPTH = -2.0;
-export const DETOUR_VEER_DURATION_SEC = 2.3;
+export const DETOUR_TRAIL_LENGTH = 52;
+export const DETOUR_DIP_DEPTH = -2.2;
+export const DETOUR_VEER_DURATION_SEC = 3.8;
 export const DETOUR_GULLY_START_PAD = 3.0;
-export const DETOUR_GULLY_END_PAD = 5.0;
-export const DETOUR_GULLY_OUTER_X = 21.0;
+export const DETOUR_GULLY_END_PAD = 4.5;
+export const DETOUR_GULLY_OUTER_X = 25.0;
 export const DETOUR_FADE_SEC = 0.30;
 export const DETOUR_EXIT_SAFE_RUNWAY_M = 48;
 export const DETOUR_EXIT_GRACE_SEC = 2.2;
@@ -1480,9 +1480,9 @@ export interface DetourSplineSample {
 }
 
 /**
- * Evaluates the off-road S-curving, steeper-dip (-2.0m) Secret Detour spline.
- * Exits the open road curb at x = side * 3.6, sweeps outward to |x| ~= 14.95,
- * and curves back inward to the sunken tunnel mouth at |x| = 11.5 over trailLength.
+ * Evaluates the extended, windier off-road S-curving, steeper-dip (-2.2m) Secret Detour spline.
+ * Exits the open road curb at x = side * 3.6, sweeps outward to |x| ~= 19.98, weaves back inward,
+ * and enters the sunken tunnel mouth at |x| = 12.2 (~60.6u 3D arc length over trailLength = 52m).
  */
 export function evaluateDetourSpline(
   side: -1 | 1,
@@ -1492,14 +1492,14 @@ export function evaluateDetourSpline(
   dipDepth = DETOUR_DIP_DEPTH
 ): DetourSplineSample {
   const u = clamp(t, 0, 1);
-  const sScale = trailLength / 44;
+  const sScale = trailLength / 52;
   const p0x = 3.6;
-  const p1x = 15.0;
-  const p2x = 18.4;
-  const p3x = 11.5;
+  const p1x = 26.0;
+  const p2x = 18.0;
+  const p3x = 12.2;
   const p0s = 0;
   const p1s = 12 * sScale;
-  const p2s = 29 * sScale;
+  const p2s = 38 * sScale;
   const p3s = trailLength;
 
   const inv = 1 - u;
@@ -1508,17 +1508,30 @@ export function evaluateDetourSpline(
   const u2 = u * u;
   const u3 = u2 * u;
 
-  const xAbs = inv3 * p0x + 3 * inv2 * u * p1x + 3 * inv * u2 * p2x + u3 * p3x;
+  const xBase = inv3 * p0x + 3 * inv2 * u * p1x + 3 * inv * u2 * p2x + u3 * p3x;
   const ds = inv3 * p0s + 3 * inv2 * u * p1s + 3 * inv * u2 * p2s + u3 * p3s;
 
-  const dxAbs =
+  const dxBase =
     3 * inv2 * (p1x - p0x) + 6 * inv * u * (p2x - p1x) + 3 * u2 * (p3x - p2x);
   const dds =
     3 * inv2 * (p1s - p0s) + 6 * inv * u * (p2s - p1s) + 3 * u2 * (p3s - p2s);
 
-  // Smooth steeper roller-coaster dip descending to dipDepth (-2.0m) and leveling at mouth
-  const dipStart = 0.06;
-  const dipSpan = 0.78;
+  // Smooth vanishing S-sway for an extra winding adventure bend while keeping u=0 and u=1 anchored
+  const swayAmp = 3.5;
+  const sinPi = Math.sin(Math.PI * u);
+  const cosPi = Math.cos(Math.PI * u);
+  const sin2Pi = Math.sin(2 * Math.PI * u);
+  const cos2Pi = Math.cos(2 * Math.PI * u);
+  const sway = swayAmp * sin2Pi * sinPi;
+  const dSway =
+    swayAmp * (2 * Math.PI * cos2Pi * sinPi + Math.PI * sin2Pi * cosPi);
+
+  const xAbs = xBase + sway;
+  const dxAbs = dxBase + dSway;
+
+  // Smooth steeper roller-coaster dip descending to dipDepth (-2.2m) and leveling at mouth
+  const dipStart = 0.05;
+  const dipSpan = 0.80;
   const dipU = clamp((u - dipStart) / dipSpan, 0, 1);
   const smoothDip = dipU * dipU * (3 - 2 * dipU);
   const y = dipDepth * smoothDip;
