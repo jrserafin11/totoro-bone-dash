@@ -682,6 +682,8 @@ interface Layer3MaterialSet {
   goldArch: THREE.MeshToonMaterial;
   banner: THREE.MeshToonMaterial;
   star: THREE.MeshBasicMaterial;
+  secretTrim: THREE.MeshToonMaterial;
+  secretGlow: THREE.MeshBasicMaterial;
   outline: THREE.MeshBasicMaterial;
 }
 
@@ -737,6 +739,8 @@ function getLayer3Materials(): Layer3MaterialSet {
   const goldArch = makeLayer3Toon(0xffd43b);
   const banner = makeLayer3Toon(0xff4757);
   const star = makeLayer3Basic(0xfff3b0);
+  const secretTrim = makeLayer3Toon(0x38bdf8);
+  const secretGlow = makeLayer3Basic(0x7dd3fc);
   const outline = makeLayer3Basic(0x161221, THREE.BackSide);
 
   layer3Materials = {
@@ -755,6 +759,8 @@ function getLayer3Materials(): Layer3MaterialSet {
       goldArch,
       banner,
       star,
+      secretTrim,
+      secretGlow,
       outline,
     ],
     parkDeck,
@@ -771,6 +777,8 @@ function getLayer3Materials(): Layer3MaterialSet {
     goldArch,
     banner,
     star,
+    secretTrim,
+    secretGlow,
     outline,
   };
   return layer3Materials;
@@ -830,7 +838,8 @@ export function createLayer3SkywayChunk(
   endS: number,
   isStartChunk: boolean,
   isEndChunk: boolean,
-  trampoline: TrampolineInstance | null
+  trampoline: TrampolineInstance | null,
+  isGlideSecret = false
 ): Layer3SkywayInstance {
   const chunkLen = Math.max(8, endS - startS);
   const centerS = (startS + endS) * 0.5;
@@ -859,7 +868,7 @@ export function createLayer3SkywayChunk(
 
   // Shared overhead trim beams & safety rails (auto-translucent!)
   const trimMat = isPark ? mats.parkTrim : mats.canyonTrim;
-  const railMat = isPark ? mats.parkRail : mats.canyonRail;
+  const railMat = isGlideSecret ? mats.secretTrim : isPark ? mats.parkRail : mats.canyonRail;
   const postMat = isPark ? mats.parkPost : mats.canyonPost;
 
   const beamGeo = getSharedGeometry('l3:unit_beam', () => new THREE.BoxGeometry(0.28, 0.36, 1));
@@ -894,6 +903,34 @@ export function createLayer3SkywayChunk(
     rail.scale.z = chunkLen;
     addLayer3Outline(rail, 1.04, mats.outline);
     group.add(rail);
+  }
+
+  // Subtle sky-blue leading-edge trim & twin wing crests marking Glide-Only Secret Skyways
+  if (isGlideSecret && isStartChunk) {
+    const leadBarGeo = getSharedGeometry(
+      'l3:secret_lead_bar',
+      () => new THREE.BoxGeometry(TRACK_WIDTH + 0.35, 0.24, 0.32)
+    );
+    const wingCrestGeo = getSharedGeometry(
+      'l3:secret_wing_crest',
+      () => new THREE.OctahedronGeometry(0.28, 0)
+    );
+    const leadZ = chunkLen / 2;
+
+    const leadBar = new THREE.Mesh(leadBarGeo, mats.secretTrim);
+    leadBar.position.set(0, LAYER3_SKYWAY_Y - 0.02, leadZ);
+    leadBar.name = 'secret_lead_bar';
+    addLayer3Outline(leadBar, 1.04, mats.outline);
+    group.add(leadBar);
+
+    for (const side of [-1, 1]) {
+      const crest = new THREE.Mesh(wingCrestGeo, mats.secretGlow);
+      crest.position.set(side * (TRACK_WIDTH / 2 - 0.18), LAYER3_SKYWAY_Y + 0.92, leadZ);
+      crest.scale.set(0.95, 1.35, 0.65);
+      crest.rotation.z = side * -0.25;
+      addLayer3Outline(crest, 1.09, mats.outline);
+      group.add(crest);
+    }
   }
 
   // Outer ground-to-skyway support pillars (solid shared toon, strictly OUTSIDE |x| = 4.3!)
@@ -1024,6 +1061,7 @@ export function createLayer3SkywayChunk(
     hasFinishArch: isEndChunk,
     finishArchS,
     finishArchClaimed: false,
+    isGlideSecret,
     trampoline,
     mesh: group,
   };

@@ -295,6 +295,7 @@ export interface Layer3SkywayInstance {
   hasFinishArch: boolean;
   finishArchS: number;
   finishArchClaimed: boolean;
+  isGlideSecret: boolean;
   trampoline: TrampolineInstance | null;
   mesh: THREE.Group;
 }

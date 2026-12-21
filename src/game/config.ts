@@ -196,15 +196,16 @@ export const SKY_PLATFORM_TRAMPOLINE_LEAD = 8.0;
 export const LAYER3_SKYWAY_Y = 5.6;
 export const LAYER3_DECK_THICKNESS = 0.26;
 export const LAYER3_TRAMPOLINE_LAUNCH_VEL = 26.2;
-export const LAYER3_TRAMPOLINE_LEAD = 9.0;
+export const LAYER3_TRAMPOLINE_LEAD = 10.0;
+export const LAYER3_TRAMPOLINE_SPAWN_CHANCE = 0.55;
 export const LAYER3_LANDING_TOLERANCE = 0.45;
-export const LAYER3_MIN_SPAN_M = 80;
-export const LAYER3_MAX_SPAN_M = 150;
+export const LAYER3_MIN_SPAN_M = 140;
+export const LAYER3_MAX_SPAN_M = 260;
 export const LAYER3_TURN_END_CLEARANCE = 22;
 export const LAYER3_DROPOFF_GRACE_SEC = 0.90;
 export const LAYER3_TRAMPOLINE_BONUS = 50;
-export const LAYER3_FINISH_JACKPOT_SCORE = 150;
-export const LAYER3_FINISH_JACKPOT_BONES = 5;
+export const LAYER3_FINISH_JACKPOT_SCORE = 250;
+export const LAYER3_FINISH_JACKPOT_BONES = 10;
 export const LAYER3_BONE_OFFSET_Y = 0.85;
 export const LAYER3_GLIDE_UPDRAFT_Y = LAYER3_SKYWAY_Y + 0.65;
 export const LAYER3_GHOST_OPACITY = 0.12;
@@ -1156,12 +1157,26 @@ export function resolveLayer3SupportY(
   for (const p of skyways) {
     const isEndChunk = (p as { isEndChunk?: boolean }).isEndChunk;
     const maxS = isEndChunk === false ? p.endS + 3.0 : p.endS + 0.35;
-    if (s < p.startS - 0.8 || s > maxS) continue;
+    if (s < p.startS - 1.2 || s > maxS) continue;
     if (prevY >= p.topY - LAYER3_LANDING_TOLERANCE) {
       return p.topY;
     }
   }
   return 0;
+}
+
+/**
+ * Pure reward calculator for crossing the Layer 3 Golden Finish Arch.
+ */
+export function computeLayer3FinishJackpot(
+  mult: number,
+  bankMult: number
+): { scoreGain: number; runBones: number; bankBones: number } {
+  return {
+    scoreGain: LAYER3_FINISH_JACKPOT_SCORE * mult,
+    runBones: LAYER3_FINISH_JACKPOT_BONES,
+    bankBones: LAYER3_FINISH_JACKPOT_BONES * bankMult,
+  };
 }
 
 /**

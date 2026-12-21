@@ -24,6 +24,7 @@ import {
   LAYER3_MIN_SPAN_M,
   LAYER3_SKYWAY_Y,
   LAYER3_TRAMPOLINE_LEAD,
+  LAYER3_TRAMPOLINE_SPAWN_CHANCE,
   LAYER3_TURN_END_CLEARANCE,
   ONCOMING_CLEARANCE_PAD,
   ONCOMING_ENGAGE_DIST,
@@ -122,6 +123,14 @@ interface Layer3Carryover {
   ribbonLane: number;
   ribbonDir: -1 | 1;
   dropOffClearUntilS: number;
+  isGlideSecret: boolean;
+  placedSpanMeters: number;
+  targetSpanMeters: number;
+  formationIndex: number;
+  skySalmonOffsets: number[];
+  skyChickenOffset: number | null;
+  skySalmonSpawnedCount: number;
+  skyChickenSpawned: boolean;
 }
 
 function createInitialLayer3Carryover(rng: () => number = Math.random): Layer3Carryover {
@@ -134,11 +143,22 @@ function createInitialLayer3Carryover(rng: () => number = Math.random): Layer3Ca
     ribbonLane: 0,
     ribbonDir: rng() < 0.5 ? -1 : 1,
     dropOffClearUntilS: 0,
+    isGlideSecret: false,
+    placedSpanMeters: 0,
+    targetSpanMeters: 0,
+    formationIndex: 0,
+    skySalmonOffsets: [],
+    skyChickenOffset: null,
+    skySalmonSpawnedCount: 0,
+    skyChickenSpawned: false,
   };
 }
 
 function cloneLayer3Carryover(src: Layer3Carryover): Layer3Carryover {
-  return { ...src };
+  return {
+    ...src,
+    skySalmonOffsets: [...src.skySalmonOffsets],
+  };
 }
 
 export interface SegmentPlan {
@@ -1129,6 +1149,13 @@ export class TrackManager {
       ...cloneLayer3Carryover(parentLayer3),
       remainingSkywayMeters: 0,
       dropOffClearUntilS: 0,
+      isGlideSecret: false,
+      placedSpanMeters: 0,
+      targetSpanMeters: 0,
+      skySalmonOffsets: [],
+      skyChickenOffset: null,
+      skySalmonSpawnedCount: 0,
+      skyChickenSpawned: false,
     });
 
     if (segment.junctionKind === 'left' || segment.junctionKind === 'tee') {
@@ -3121,8 +3148,8 @@ export class TrackManager {
         ? segment.length - 4
         : segment.length - LAYER2_TURN_END_CLEARANCE;
     for (const [z0, z1] of reservedClearZones) {
-      if (z0 <= 18) {
-        minStartS = Math.max(minStartS, z1 + 2);
+      if (z0 <= 22) {
+        minStartS = Math.max(minStartS, z1 + LAYER2_RAMP_LENGTH + 2);
       } else if (z1 >= segment.length - 26) {
         maxEndS = Math.min(maxEndS, z0 - 2);
       } else if (z0 - minStartS >= maxEndS - z1) {
@@ -3229,32 +3256,147 @@ export class TrackManager {
     return placedAny;
   }
 
-  private spawnLayer3BoneRibbon(
+  private spawnLayer3Rewards(
     segment: TrackSegment,
     startS: number,
     endS: number,
+    chunkOffsetStart: number,
+    isEndChunk: boolean,
     carryover: Layer3Carryover
   ): void {
-    const boneY = LAYER3_SKYWAY_Y + LAYER3_BONE_OFFSET_Y;
-    const step = 2.2;
-    let countOnLane = 0;
-    for (let bs = startS; bs <= endS; bs += step) {
-      const lane = carryover.ribbonLane;
-      this.addCollectible(segment, 'bone', lane, LANE_OFFSETS[lane + 1], bs, boneY);
-      countOnLane++;
-      if (countOnLane >= 4) {
-        countOnLane = 0;
-        let nextLane = lane + carryover.ribbonDir;
-        if (nextLane > 1) {
-          carryover.ribbonDir = -1;
-          nextLane = 0;
-        } else if (nextLane < -1) {
-          carryover.ribbonDir = 1;
-          nextLane = 0;
-        }
-        carryover.ribbonLane = nextLane;
+    const itemY = LAYER3_SKYWAY_Y + LAYER3_BONE_OFFSET_Y;
+    const chunkLen = endS - startS;
+    if (chunkLen <= 0.5) return;
+    const chunkOffsetEnd = chunkOffsetStart + chunkLen;
+    const placedTreats: Array<{ s: number; lane: number }> = [];
+
+    const addSkyTreat = (kind: 'salmon' | 'chicken', localS: number, lane: number): void => {
+      const clampedS = Math.max(startS + 1.5, Math.min(endS - 1.5, localS));
+      this.addCollectible(segment, kind, lane, LANE_OFFSETS[lane + 1], clampedS, itemY);
+      placedTreats.push({ s: clampedS, lane });
+    };
+
+    // Place dedicated Sky Salmon scheduled inside this chunk (independent of TreatScheduleState!)
+    while (carryover.skySalmonSpawnedCount < carryover.skySalmonOffsets.length) {
+      const off = carryover.skySalmonOffsets[carryover.skySalmonSpawnedCount];
+      if (off < chunkOffsetStart) {
+        carryover.skySalmonSpawnedCount++;
+        continue;
       }
+      if (off > chunkOffsetEnd && !isEndChunk) {
+        break;
+      }
+      const lane =
+        carryover.skySalmonSpawnedCount % 2 === 0
+          ? 0
+          : Math.random() < 0.5
+            ? -1
+            : 1;
+      const localS = off <= chunkOffsetEnd ? startS + (off - chunkOffsetStart) : endS - 7;
+      addSkyTreat('salmon', localS, lane);
+      carryover.skySalmonSpawnedCount++;
     }
+
+    // Guarantee >=1 Sky Salmon per Skyway (>=2 on >=200m Skyways) on the end chunk
+    const requiredSalmons =
+      Math.max(carryover.targetSpanMeters, chunkOffsetEnd) >= 200 ? 2 : 1;
+    while (isEndChunk && carryover.skySalmonSpawnedCount < requiredSalmons) {
+      const fallbackS =
+        carryover.skySalmonSpawnedCount === 0
+          ? Math.max(startS + 3, endS - 7)
+          : Math.max(startS + 3, endS - 15);
+      const lane = carryover.skySalmonSpawnedCount === 0 ? 0 : -1;
+      addSkyTreat('salmon', fallbackS, lane);
+      carryover.skySalmonSpawnedCount++;
+    }
+
+    // Place occasional dedicated Sky Chicken if scheduled inside this chunk
+    if (
+      !carryover.skyChickenSpawned &&
+      carryover.skyChickenOffset !== null &&
+      (carryover.skyChickenOffset <= chunkOffsetEnd || isEndChunk)
+    ) {
+      const rawLocalS =
+        carryover.skyChickenOffset <= chunkOffsetEnd
+          ? startS + (carryover.skyChickenOffset - chunkOffsetStart)
+          : Math.max(startS + 4, endS - 11);
+      const lane = placedTreats.some((t) => Math.abs(t.s - rawLocalS) < 12 && t.lane === 1)
+        ? -1
+        : 1;
+      addSkyTreat('chicken', rawLocalS, lane);
+      carryover.skyChickenSpawned = true;
+    }
+
+    const canPlaceBone = (s: number, lane: number): boolean =>
+      s >= startS &&
+      s <= endS &&
+      !placedTreats.some((t) => t.lane === lane && Math.abs(t.s - s) <= 2.0);
+
+    const addSkyBone = (s: number, lane: number): void => {
+      if (canPlaceBone(s, lane)) {
+        this.addCollectible(segment, 'bone', lane, LANE_OFFSETS[lane + 1], s, itemY);
+      }
+    };
+
+    // ~2x denser rotating high-reward Sky Bone formations switching every ~26m
+    let cursor = startS;
+    let bandCount = 0;
+    while (cursor <= endS) {
+      const bandEnd = Math.min(endS, cursor + 26);
+      const formation = (carryover.formationIndex + bandCount) % 3;
+
+      if (formation === 0) {
+        // Dense 3-lane weave (step 1.65m + paired side bone every 3rd step)
+        let stepIdx = 0;
+        for (let bs = cursor; bs <= bandEnd; bs += 1.65) {
+          const lane = carryover.ribbonLane;
+          addSkyBone(bs, lane);
+          if (stepIdx % 3 === 1) {
+            const pairLane = lane === 0 ? (stepIdx % 2 === 0 ? -1 : 1) : 0;
+            addSkyBone(bs, pairLane);
+          }
+          stepIdx++;
+          if (stepIdx % 3 === 0) {
+            let nextLane = lane + carryover.ribbonDir;
+            if (nextLane > 1) {
+              carryover.ribbonDir = -1;
+              nextLane = 0;
+            } else if (nextLane < -1) {
+              carryover.ribbonDir = 1;
+              nextLane = 0;
+            }
+            carryover.ribbonLane = nextLane;
+          }
+        }
+        cursor = bandEnd + 1.65;
+      } else if (formation === 1) {
+        // Parallel double-lane bone stream (step 2.05m)
+        const pairIdx = (carryover.formationIndex + bandCount + Math.floor(chunkOffsetStart / 30)) % 3;
+        const laneA = pairIdx === 0 ? -1 : pairIdx === 1 ? 0 : -1;
+        const laneB = pairIdx === 0 ? 0 : pairIdx === 1 ? 1 : 1;
+        for (let bs = cursor; bs <= bandEnd; bs += 2.05) {
+          addSkyBone(bs, laneA);
+          addSkyBone(bs, laneB);
+        }
+        cursor = bandEnd + 2.05;
+      } else {
+        // Repeating 3-lane diamond clusters (8 bones per 9.4m cycle)
+        for (let ds = cursor; ds <= bandEnd; ds += 9.4) {
+          addSkyBone(ds, 0);
+          addSkyBone(ds + 1.8, -1);
+          addSkyBone(ds + 1.8, 1);
+          addSkyBone(ds + 3.6, -1);
+          addSkyBone(ds + 3.6, 0);
+          addSkyBone(ds + 3.6, 1);
+          addSkyBone(ds + 5.4, -1);
+          addSkyBone(ds + 5.4, 1);
+          addSkyBone(ds + 7.2, 0);
+        }
+        cursor = bandEnd + 2.2;
+      }
+      bandCount++;
+    }
+    carryover.formationIndex = (carryover.formationIndex + bandCount) % 3;
   }
 
   private populateGameplayItems(
@@ -3311,7 +3453,7 @@ export class TrackManager {
       segment.length >= 60;
     const hasParkSetPiece = hasSprinklerGauntlet || hasIceCreamRush;
 
-    // Layer 3: Rare Long Elevated High Skyway Deck (y = 5.6, 80-150m across chained straights)
+    // Layer 3: Rare Long Elevated High Skyway Deck (y = 5.6, 140-260m across chained straights)
     const reservedClearZones: Array<[number, number]> = [];
     let trampLaneExcluded: number | null = null;
     if (layer3Carryover.dropOffClearUntilS > 0) {
@@ -3329,7 +3471,9 @@ export class TrackManager {
       if (maxEndS >= 10) {
         const canContinueToNext =
           segment.junctionKind === 'straight' &&
-          layer3Carryover.remainingSkywayMeters > segment.length + 10;
+          (layer3Carryover.remainingSkywayMeters >= segment.length + 12 ||
+            (layer3Carryover.remainingSkywayMeters > segment.length &&
+              layer3Carryover.placedSpanMeters + segment.length < LAYER3_MIN_SPAN_M));
         const chunkEndS = canContinueToNext
           ? segment.length
           : Math.min(maxEndS, Math.max(12, layer3Carryover.remainingSkywayMeters));
@@ -3342,15 +3486,21 @@ export class TrackManager {
           chunkEndS,
           false,
           isEndChunk,
-          null
+          null,
+          layer3Carryover.isGlideSecret
         );
         segment.group.add(skyway.mesh);
         segment.layer3Skyways.push(skyway);
 
-        this.spawnLayer3BoneRibbon(
+        const chunkOffsetStart = layer3Carryover.placedSpanMeters;
+        layer3Carryover.placedSpanMeters += chunkEndS;
+
+        this.spawnLayer3Rewards(
           segment,
           2.0,
           chunkEndS - (isEndChunk ? 2.8 : 1.0),
+          chunkOffsetStart,
+          isEndChunk,
           layer3Carryover
         );
 
@@ -3363,6 +3513,13 @@ export class TrackManager {
             layer3Carryover.dropOffClearUntilS = dropEnd - segment.length;
           }
           layer3Carryover.remainingSkywayMeters = 0;
+          layer3Carryover.isGlideSecret = false;
+          layer3Carryover.placedSpanMeters = 0;
+          layer3Carryover.targetSpanMeters = 0;
+          layer3Carryover.skySalmonOffsets = [];
+          layer3Carryover.skyChickenOffset = null;
+          layer3Carryover.skySalmonSpawnedCount = 0;
+          layer3Carryover.skyChickenSpawned = false;
           const cadence =
             LAYER3_CADENCE_MIN_M +
             Math.floor(Math.random() * (LAYER3_CADENCE_MAX_M - LAYER3_CADENCE_MIN_M + 1));
@@ -3370,6 +3527,13 @@ export class TrackManager {
         }
       } else {
         layer3Carryover.remainingSkywayMeters = 0;
+        layer3Carryover.isGlideSecret = false;
+        layer3Carryover.placedSpanMeters = 0;
+        layer3Carryover.targetSpanMeters = 0;
+        layer3Carryover.skySalmonOffsets = [];
+        layer3Carryover.skyChickenOffset = null;
+        layer3Carryover.skySalmonSpawnedCount = 0;
+        layer3Carryover.skyChickenSpawned = false;
       }
     } else if (
       !isFirst &&
@@ -3383,6 +3547,7 @@ export class TrackManager {
       const maxUsableSpan =
         segment.length + remainingStraightAfterSeg - startS - LAYER3_TURN_END_CLEARANCE;
       if (maxUsableSpan >= LAYER3_MIN_SPAN_M) {
+        const isGlideSecret = Math.random() >= LAYER3_TRAMPOLINE_SPAWN_CHANCE;
         const rolledSpan =
           LAYER3_MIN_SPAN_M +
           Math.floor(Math.random() * (LAYER3_MAX_SPAN_M - LAYER3_MIN_SPAN_M + 1));
@@ -3392,19 +3557,22 @@ export class TrackManager {
         const endS = finishesHere ? startS + targetSpan : segment.length;
 
         const trampLane = Math.floor(Math.random() * 3) - 1;
-        trampLaneExcluded = trampLane;
-        const tramp = createAcmeTrampoline(
-          this.nextLayer3Id,
-          trampLane,
-          LANE_OFFSETS[trampLane + 1],
-          trampS
-        );
-        segment.group.add(tramp.mesh);
-        segment.trampolines.push(tramp);
+        let tramp = null;
+        if (!isGlideSecret) {
+          trampLaneExcluded = trampLane;
+          tramp = createAcmeTrampoline(
+            this.nextLayer3Id,
+            trampS,
+            trampLane,
+            LANE_OFFSETS[trampLane + 1]
+          );
+          segment.group.add(tramp.mesh);
+          segment.trampolines.push(tramp);
 
-        // 3 bright lead-in guide bones straight into the ACME Super Trampoline
-        this.spawnBoneLine(segment, trampLane, trampS - 6.0, 3, 2.0, 0.55);
-        reservedClearZones.push([trampS - 6, trampS + 8]);
+          // 3 bright lead-in guide bones straight into the ACME Super Trampoline
+          this.spawnBoneLine(segment, trampLane, trampS - 6.0, 3, 2.0, 0.55);
+          reservedClearZones.push([trampS - 6, trampS + 8]);
+        }
 
         const groupId = this.nextLayer3GroupId++;
         const skyway: Layer3SkywayInstance = createLayer3SkywayChunk(
@@ -3415,18 +3583,44 @@ export class TrackManager {
           endS,
           true,
           finishesHere,
-          tramp
+          tramp,
+          isGlideSecret
         );
         segment.group.add(skyway.mesh);
         segment.layer3Skyways.push(skyway);
 
+        // Plan dedicated Sky Bonus Treats along [0, targetSpan] (100% independent of TreatScheduleState)
+        const skySalmonOffsets =
+          targetSpan >= 200
+            ? [Math.round(targetSpan * 0.30), Math.round(targetSpan * 0.74)]
+            : [Math.round(targetSpan * 0.48)];
+        let skyChickenOffset: number | null = null;
+        if (targetSpan >= 210 || (targetSpan >= 175 && Math.random() < 0.65)) {
+          const candidate = Math.round(targetSpan * 0.54);
+          const safeOffset = skySalmonOffsets.every((o) => Math.abs(o - candidate) >= 18)
+            ? candidate
+            : Math.round(targetSpan * 0.52);
+          skyChickenOffset = safeOffset;
+        }
+
         layer3Carryover.skywayGroupId = groupId;
+        layer3Carryover.isGlideSecret = isGlideSecret;
+        layer3Carryover.targetSpanMeters = targetSpan;
+        layer3Carryover.placedSpanMeters = endS - startS;
+        layer3Carryover.formationIndex = Math.floor(Math.random() * 3);
+        layer3Carryover.skySalmonOffsets = skySalmonOffsets;
+        layer3Carryover.skyChickenOffset = skyChickenOffset;
+        layer3Carryover.skySalmonSpawnedCount = 0;
+        layer3Carryover.skyChickenSpawned = false;
         layer3Carryover.ribbonLane = trampLane;
         layer3Carryover.ribbonDir = Math.random() < 0.5 ? -1 : 1;
-        this.spawnLayer3BoneRibbon(
+
+        this.spawnLayer3Rewards(
           segment,
           startS + 2.0,
           endS - (finishesHere ? 2.8 : 1.0),
+          0,
+          finishesHere,
           layer3Carryover
         );
 
@@ -3437,6 +3631,13 @@ export class TrackManager {
             layer3Carryover.dropOffClearUntilS = dropEnd - segment.length;
           }
           layer3Carryover.remainingSkywayMeters = 0;
+          layer3Carryover.isGlideSecret = false;
+          layer3Carryover.placedSpanMeters = 0;
+          layer3Carryover.targetSpanMeters = 0;
+          layer3Carryover.skySalmonOffsets = [];
+          layer3Carryover.skyChickenOffset = null;
+          layer3Carryover.skySalmonSpawnedCount = 0;
+          layer3Carryover.skyChickenSpawned = false;
           const cadence =
             LAYER3_CADENCE_MIN_M +
             Math.floor(Math.random() * (LAYER3_CADENCE_MAX_M - LAYER3_CADENCE_MIN_M + 1));

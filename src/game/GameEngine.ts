@@ -36,6 +36,7 @@ import {
   computeBarkBlastReward,
   computeEffectiveRunSpeed,
   computeGlideHoverTargetY,
+  computeLayer3FinishJackpot,
   computeRunSpeed,
   computeScoreMultiplier,
   computeSlowmoTimeScale,
@@ -60,8 +61,6 @@ import {
   LANE_WIDTH,
   LAYER2_DROPOFF_GRACE_SEC,
   LAYER3_DROPOFF_GRACE_SEC,
-  LAYER3_FINISH_JACKPOT_BONES,
-  LAYER3_FINISH_JACKPOT_SCORE,
   LAYER3_GHOST_OPACITY,
   LAYER3_SKYWAY_Y,
   LAYER3_TRAMPOLINE_BONUS,
@@ -2452,16 +2451,17 @@ export class GameEngine {
         p.finishArchClaimed = true;
         const mult = this.getScoreMultiplier();
         const bankMult = this.getTreatBankMultiplier();
-        this.score += LAYER3_FINISH_JACKPOT_SCORE * mult;
+        const reward = computeLayer3FinishJackpot(mult, bankMult);
+        this.score += reward.scoreGain;
         if (this.score > this.bestScore) {
           this.bestScore = Math.floor(this.score);
           this.isNewBest = true;
         }
-        this.bones += LAYER3_FINISH_JACKPOT_BONES;
-        this.bank.bones += LAYER3_FINISH_JACKPOT_BONES * bankMult;
+        this.bones += reward.runBones;
+        this.bank.bones += reward.bankBones;
         this.saveBank();
-        this.recordMissionProgress('grab_bones', LAYER3_FINISH_JACKPOT_BONES);
-        this.chargePower(LAYER3_FINISH_JACKPOT_BONES);
+        this.recordMissionProgress('grab_bones', reward.runBones);
+        this.chargePower(reward.runBones);
         this.excitedTimer = Math.max(this.excitedTimer, 1.6);
         this.sound.playStampEarned();
         const archWorld = this.segmentPointToWorld(
@@ -2483,7 +2483,7 @@ export class GameEngine {
           );
         }
         this.hud.spawnPopup(
-          `🏆 SKYWAY JACKPOT! +${LAYER3_FINISH_JACKPOT_BONES} 🦴`,
+          `🏆 SKYWAY JACKPOT! +${reward.runBones} 🦴`,
           '#ffd43b',
           archWorld.clone().add(new THREE.Vector3(0, 1.6, 0)),
           1.3
