@@ -10,8 +10,10 @@ import {
   DETOUR_GULLY_OUTER_X,
   DETOUR_GULLY_START_PAD,
   DETOUR_MIN_SEG_LEN,
-  DETOUR_REPEAT_MAX_M,
-  DETOUR_REPEAT_MIN_M,
+  DETOUR_PLAYED_COOLDOWN_MAX_M,
+  DETOUR_PLAYED_COOLDOWN_MIN_M,
+  DETOUR_SKIP_RETRY_MAX_M,
+  DETOUR_SKIP_RETRY_MIN_M,
   DETOUR_TRAIL_LENGTH,
   DETOUR_TURN_END_CLEARANCE,
   dirForward,
@@ -390,6 +392,7 @@ export class TrackManager {
   private segmentTreatSchedules = new Map<number, TreatScheduleState>();
   private segmentLayer3State = new Map<number, Layer3Carryover>();
   private segmentDetourState = new Map<number, number>();
+  private minNextDetourDist = 0;
 
   public static isGrassLawnSegment(segment: TrackSegment): boolean {
     return segment.biome === 'park' && segment.parkZone === 'meadow';
@@ -397,6 +400,29 @@ export class TrackManager {
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+  }
+
+  public getSegmentPathDist(segment: TrackSegment): number {
+    return this.segmentPathDist.get(segment.id) ?? 0;
+  }
+
+  /**
+   * Pushes the next Secret Detour candidate forward by the longer played breather
+   * (DETOUR_PLAYED_COOLDOWN_MIN_M..MAX_M) across both future and already pre-created
+   * lookahead segments when the player actually enters a detour.
+   */
+  public notifyDetourEntered(currentAbsDist: number): number {
+    const cooldown =
+      DETOUR_PLAYED_COOLDOWN_MIN_M +
+      Math.floor(Math.random() * (DETOUR_PLAYED_COOLDOWN_MAX_M - DETOUR_PLAYED_COOLDOWN_MIN_M + 1));
+    const pushedTarget = currentAbsDist + cooldown;
+    this.minNextDetourDist = Math.max(this.minNextDetourDist, pushedTarget);
+    for (const [segId, existing] of this.segmentDetourState.entries()) {
+      if (existing < this.minNextDetourDist) {
+        this.segmentDetourState.set(segId, this.minNextDetourDist);
+      }
+    }
+    return this.minNextDetourDist;
   }
 
   public getActiveSegmentStats(): {
@@ -414,6 +440,7 @@ export class TrackManager {
   public reset(pace: PaceMode, stage: BiomeId = 'park'): TrackSegment {
     this.clearAll();
     this.simTime = 0;
+    this.minNextDetourDist = 0;
     this.layer2ConvoyCountThisRun = 0;
     this.pace = pace;
     this.stage = stage;
@@ -1068,6 +1095,7 @@ export class TrackManager {
     this.segmentTreatSchedules.clear();
     this.segmentLayer3State.clear();
     this.segmentDetourState.clear();
+    this.minNextDetourDist = 0;
     this.nextLayer3Id = 1;
     this.nextLayer3GroupId = 1;
     this.nextDetourId = 1;
@@ -1181,8 +1209,10 @@ export class TrackManager {
       this.segmentTreatSchedules.get(segment.id) ?? createInitialTreatSchedule();
     const parentLayer3 =
       this.segmentLayer3State.get(segment.id) ?? createInitialLayer3Carryover();
-    const parentDetourDist =
-      this.segmentDetourState.get(segment.id) ?? DETOUR_FIRST_MIN_M;
+    const parentDetourDist = Math.max(
+      this.segmentDetourState.get(segment.id) ?? DETOUR_FIRST_MIN_M,
+      this.minNextDetourDist
+    );
 
     if (segment.junctionKind === 'straight') {
       if (!segment.straightBranch) {
@@ -1523,7 +1553,8 @@ export class TrackManager {
 
     // Decide off-road Secret Detour placement BEFORE scenery generation so ground/curbs/props carve cleanly
     let detourCutout: DetourSceneryCutout | null = null;
-    let updatedNextDetourDist = nextDetourEligibleDist;
+    const effectiveEligibleDist = Math.max(nextDetourEligibleDist, this.minNextDetourDist);
+    let updatedNextDetourDist = effectiveEligibleDist;
     const isPossibleIceCreamSeg =
       biome === 'park' && (parkZone ?? 'sidewalk') === 'sidewalk' && pathDist >= 385;
     const hasIncomingLayer3ForDetour =
@@ -1539,8 +1570,8 @@ export class TrackManager {
       const maxForkS = isStraight
         ? length - DETOUR_TRAIL_LENGTH - DETOUR_GULLY_END_PAD - 1
         : length - DETOUR_TRAIL_LENGTH - DETOUR_TURN_END_CLEARANCE;
-      if (maxForkS >= minForkS && pathDist + maxForkS >= nextDetourEligibleDist) {
-        const forkS = Math.max(minForkS, Math.min(maxForkS, nextDetourEligibleDist - pathDist));
+      if (maxForkS >= minForkS && pathDist + maxForkS >= effectiveEligibleDist) {
+        const forkS = Math.max(minForkS, Math.min(maxForkS, effectiveEligibleDist - pathDist));
         const side: -1 | 1 = Math.random() < 0.5 ? -1 : 1;
         detourCutout = {
           side,
@@ -1548,10 +1579,10 @@ export class TrackManager {
           gullyStartS: forkS - DETOUR_GULLY_START_PAD,
           gullyEndS: forkS + DETOUR_TRAIL_LENGTH + DETOUR_GULLY_END_PAD,
         };
-        const repeatGap =
-          DETOUR_REPEAT_MIN_M +
-          Math.floor(Math.random() * (DETOUR_REPEAT_MAX_M - DETOUR_REPEAT_MIN_M + 1));
-        updatedNextDetourDist = pathDist + forkS + repeatGap;
+        const skipRetryGap =
+          DETOUR_SKIP_RETRY_MIN_M +
+          Math.floor(Math.random() * (DETOUR_SKIP_RETRY_MAX_M - DETOUR_SKIP_RETRY_MIN_M + 1));
+        updatedNextDetourDist = pathDist + forkS + skipRetryGap;
       }
     }
 

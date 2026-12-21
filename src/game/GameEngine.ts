@@ -2400,6 +2400,11 @@ export class GameEngine {
       }
 
       detour.entered = true;
+      const currentTrackDist = Math.max(
+        this.distance,
+        this.trackManager.getSegmentPathDist(this.activeSegment) + detour.forkS
+      );
+      this.trackManager.notifyDetourEntered(currentTrackDist);
       this.activeDetour = detour;
       this.state = 'MINIGAME';
       this.detourPhase = 'entering';

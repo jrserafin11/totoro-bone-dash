@@ -1443,10 +1443,12 @@ export function bindWebGLLifecycle(
 }
 
 // Secret Detour (off-road S-curving sunken trails & deliberate outward-swipe entry)
-export const DETOUR_FIRST_MIN_M = 650;
-export const DETOUR_FIRST_MAX_M = 900;
-export const DETOUR_REPEAT_MIN_M = 950;
-export const DETOUR_REPEAT_MAX_M = 1300;
+export const DETOUR_FIRST_MIN_M = 450;
+export const DETOUR_FIRST_MAX_M = 650;
+export const DETOUR_SKIP_RETRY_MIN_M = 450;
+export const DETOUR_SKIP_RETRY_MAX_M = 600;
+export const DETOUR_PLAYED_COOLDOWN_MIN_M = 850;
+export const DETOUR_PLAYED_COOLDOWN_MAX_M = 1050;
 export const DETOUR_MIN_SEG_LEN = 64;
 export const DETOUR_TURN_END_CLEARANCE = 22;
 export const DETOUR_ENTRY_MAX_Y = 2.2;
