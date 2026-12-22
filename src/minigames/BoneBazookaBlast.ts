@@ -1,5 +1,6 @@
 import {
   BAZOOKA_BOMB_PENALTY_POINTS,
+  BAZOOKA_BOMB_TIME_PENALTY_SEC,
   BAZOOKA_CATCHER_BONES,
   BAZOOKA_CATCHER_POINTS,
   BAZOOKA_DURATION_SEC,
@@ -80,6 +81,16 @@ export interface BazookaParticle {
   shape: 'circle' | 'star' | 'smoke';
 }
 
+export interface BazookaSmokeRing {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  age: number;
+  maxAge: number;
+}
+
 export interface BoneBazookaState {
   score: number;
   targetScore: number;
@@ -97,8 +108,15 @@ export interface BoneBazookaState {
   endReason: BazookaEndReason;
   aimX: number;
   aimY: number;
+  smoothAimX: number;
+  smoothAimY: number;
+  totoroLean: number;
+  earInertia: number;
   recoil: number;
+  muzzleFlashTimer: number;
   shakeTimer: number;
+  timerPenaltyFlash: number;
+  victoryTimer: number;
   lastHitKind: BazookaTargetKind | null;
   sootTimer: number;
   targets: BazookaTarget[];
@@ -106,6 +124,7 @@ export interface BoneBazookaState {
   popups: BazookaPopup[];
   particles: BazookaParticle[];
   flashes: BazookaCrosshairFlash[];
+  smokeRings: BazookaSmokeRing[];
   nextId: number;
   animTime: number;
 }
@@ -117,13 +136,23 @@ export interface BazookaStepEvents {
 }
 
 const ROW_CONFIG: ReadonlyArray<{ y: number; radius: number; speedRange: [number, number] }> = [
-  { y: 0.25, radius: 0.068, speedRange: [0.10, 0.19] },
-  { y: 0.44, radius: 0.078, speedRange: [0.13, 0.24] },
-  { y: 0.625, radius: 0.090, speedRange: [0.11, 0.21] },
+  { y: 0.21, radius: 0.064, speedRange: [0.10, 0.19] },
+  { y: 0.38, radius: 0.074, speedRange: [0.13, 0.24] },
+  { y: 0.555, radius: 0.084, speedRange: [0.11, 0.21] },
 ];
 
-const MUZZLE_ORIGIN_X = 0.5;
-const MUZZLE_ORIGIN_Y = 0.805;
+const MAX_PARTICLES = 120;
+const MAX_POPUPS = 24;
+const MAX_FLASHES = 16;
+const MAX_PROJECTILES = 12;
+const MAX_SMOKE_RINGS = 10;
+
+function pushCapped<T>(arr: T[], item: T, maxLen: number): void {
+  if (arr.length >= maxLen) {
+    arr.splice(0, arr.length - maxLen + 1);
+  }
+  arr.push(item);
+}
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -150,9 +179,16 @@ export function createBazookaState(): BoneBazookaState {
     phase: 'lead_in',
     endReason: 'none',
     aimX: 0.5,
-    aimY: 0.42,
+    aimY: 0.38,
+    smoothAimX: 0.5,
+    smoothAimY: 0.38,
+    totoroLean: 0,
+    earInertia: 0,
     recoil: 0,
+    muzzleFlashTimer: 0,
     shakeTimer: 0,
+    timerPenaltyFlash: 0,
+    victoryTimer: 0,
     lastHitKind: null,
     sootTimer: 0,
     targets: [],
@@ -160,6 +196,7 @@ export function createBazookaState(): BoneBazookaState {
     popups: [],
     particles: [],
     flashes: [],
+    smokeRings: [],
     nextId: 1,
     animTime: 0,
   };
@@ -305,40 +342,70 @@ export function fireBazookaAt(
   }
 
   const tx = clampRange(normX, 0.04, 0.96);
-  const ty = clampRange(normY, 0.06, 0.78);
+  const ty = clampRange(normY, 0.06, 0.72);
   state.aimX = tx;
   state.aimY = ty;
   state.fireCooldown = BAZOOKA_FIRE_COOLDOWN_SEC;
   state.recoil = 1.0;
+  state.muzzleFlashTimer = 0.12;
+
+  const pivotX = clampRange(0.5 + state.totoroLean * 0.085, 0.25, 0.75);
+  const pivotY = 0.805;
+  const aimAngle = clampRange(
+    Math.atan2(ty - pivotY, tx - pivotX),
+    -Math.PI + 0.35,
+    -0.35
+  );
+  const muzzleX = clampRange(pivotX + Math.cos(aimAngle) * 0.095, 0.08, 0.92);
+  const muzzleY = clampRange(pivotY + Math.sin(aimAngle) * 0.095, 0.68, 0.86);
 
   const proj: BazookaProjectile = {
     id: state.nextId++,
-    startX: MUZZLE_ORIGIN_X,
-    startY: MUZZLE_ORIGIN_Y,
+    startX: muzzleX,
+    startY: muzzleY,
     targetX: tx,
     targetY: ty,
     elapsed: 0,
     duration: BAZOOKA_PROJECTILE_FLIGHT_SEC,
     resolved: false,
   };
-  state.projectiles.push(proj);
+  pushCapped(state.projectiles, proj, MAX_PROJECTILES);
+
+  // Expanding cartoon smoke ring from the brass muzzle bell
+  pushCapped(
+    state.smokeRings,
+    {
+      x: muzzleX,
+      y: muzzleY,
+      vx: Math.cos(aimAngle) * 0.11,
+      vy: Math.sin(aimAngle) * 0.11 - 0.04,
+      r: 0.022,
+      age: 0,
+      maxAge: 0.34,
+    },
+    MAX_SMOKE_RINGS
+  );
 
   // Subtle muzzle smoke puffs
   for (let i = 0; i < 4; i++) {
-    const spread = (Math.random() - 0.5) * 0.16;
-    const angle = Math.atan2(ty - MUZZLE_ORIGIN_Y, tx - MUZZLE_ORIGIN_X) + spread;
+    const spread = (Math.random() - 0.5) * 0.22;
+    const angle = aimAngle + spread;
     const spd = 0.08 + Math.random() * 0.12;
-    state.particles.push({
-      x: MUZZLE_ORIGIN_X + Math.cos(angle) * 0.05,
-      y: MUZZLE_ORIGIN_Y + Math.sin(angle) * 0.05,
-      vx: Math.cos(angle) * spd,
-      vy: Math.sin(angle) * spd - 0.04,
-      size: 0.022 + Math.random() * 0.015,
-      color: i % 2 === 0 ? '#fff9db' : '#dee2e6',
-      age: 0,
-      maxAge: 0.28 + Math.random() * 0.12,
-      shape: 'smoke',
-    });
+    pushCapped(
+      state.particles,
+      {
+        x: muzzleX + Math.cos(angle) * 0.025,
+        y: muzzleY + Math.sin(angle) * 0.025,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd - 0.04,
+        size: 0.022 + Math.random() * 0.014,
+        color: i % 2 === 0 ? '#fff9db' : '#dee2e6',
+        age: 0,
+        maxAge: 0.28 + Math.random() * 0.12,
+        shape: 'smoke',
+      },
+      MAX_PARTICLES
+    );
   }
 
   return { fired: true, projectile: proj };
@@ -375,28 +442,36 @@ function spawnHitParticles(
               ? '#74c0fc'
               : '#ffd43b'
             : '#f8f9fa';
-    state.particles.push({
-      x,
-      y,
-      vx: Math.cos(a) * spd,
-      vy: Math.sin(a) * spd - (kind === 'bomb' ? 0.08 : 0.12),
-      size:
-        kind === 'bomb'
-          ? 0.032 + Math.random() * 0.025
-          : kind === 'golden'
-            ? 0.020 + Math.random() * 0.014
-            : 0.016 + Math.random() * 0.012,
-      color,
-      age: 0,
-      maxAge: kind === 'bomb' ? 0.55 + Math.random() * 0.25 : 0.36 + Math.random() * 0.18,
-      shape:
-        kind === 'bomb'
-          ? 'smoke'
-          : kind === 'golden' || (kind === 'catcher' && i % 2 === 1)
-            ? 'star'
-            : 'circle',
-    });
+    pushCapped(
+      state.particles,
+      {
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - (kind === 'bomb' ? 0.08 : 0.12),
+        size:
+          kind === 'bomb'
+            ? 0.032 + Math.random() * 0.025
+            : kind === 'golden'
+              ? 0.020 + Math.random() * 0.014
+              : 0.016 + Math.random() * 0.012,
+        color,
+        age: 0,
+        maxAge: kind === 'bomb' ? 0.55 + Math.random() * 0.25 : 0.36 + Math.random() * 0.18,
+        shape:
+          kind === 'bomb'
+            ? 'smoke'
+            : kind === 'golden' || (kind === 'catcher' && i % 2 === 1)
+              ? 'star'
+              : 'circle',
+      },
+      MAX_PARTICLES
+    );
   }
+}
+
+function formatPenaltySec(sec: number): string {
+  return Number.isInteger(sec) ? String(sec) : sec.toFixed(1);
 }
 
 function resolveProjectileImpact(
@@ -426,13 +501,17 @@ function resolveProjectileImpact(
   }
 
   if (!bestTarget) {
-    state.flashes.push({
-      x: proj.targetX,
-      y: proj.targetY,
-      age: 0,
-      maxAge: 0.22,
-      hitKind: 'miss',
-    });
+    pushCapped(
+      state.flashes,
+      {
+        x: proj.targetX,
+        y: proj.targetY,
+        age: 0,
+        maxAge: 0.22,
+        hitKind: 'miss',
+      },
+      MAX_FLASHES
+    );
     spawnHitParticles(state, proj.targetX, proj.targetY, 'miss');
     return null;
   }
@@ -441,30 +520,40 @@ function resolveProjectileImpact(
   bestTarget.hitTimer = 0;
   state.lastHitKind = bestTarget.kind;
 
-  state.flashes.push({
-    x: bestTarget.x,
-    y: bestTarget.y,
-    age: 0,
-    maxAge: 0.28,
-    hitKind: bestTarget.kind,
-  });
+  pushCapped(
+    state.flashes,
+    {
+      x: bestTarget.x,
+      y: bestTarget.y,
+      age: 0,
+      maxAge: 0.28,
+      hitKind: bestTarget.kind,
+    },
+    MAX_FLASHES
+  );
   spawnHitParticles(state, bestTarget.x, bestTarget.y, bestTarget.kind);
 
   if (bestTarget.kind === 'bomb') {
     state.hitsBomb += 1;
     state.streak = 0;
     state.score = Math.max(0, state.score - BAZOOKA_BOMB_PENALTY_POINTS);
+    state.timeRemaining = Math.max(0, state.timeRemaining - BAZOOKA_BOMB_TIME_PENALTY_SEC);
+    state.timerPenaltyFlash = 0.70;
     state.shakeTimer = 0.25;
-    state.sootTimer = 0.7;
-    state.popups.push({
-      id: state.nextId++,
-      text: `KABOOM! -${BAZOOKA_BOMB_PENALTY_POINTS}`,
-      color: '#ff6b6b',
-      x: bestTarget.x,
-      y: bestTarget.y - 0.06,
-      age: 0,
-      maxAge: 0.85,
-    });
+    state.sootTimer = 0.65;
+    pushCapped(
+      state.popups,
+      {
+        id: state.nextId++,
+        text: `KABOOM! -${formatPenaltySec(BAZOOKA_BOMB_TIME_PENALTY_SEC)}s!`,
+        color: '#ff6b6b',
+        x: bestTarget.x,
+        y: bestTarget.y - 0.06,
+        age: 0,
+        maxAge: 0.90,
+      },
+      MAX_POPUPS
+    );
     return 'bomb';
   }
 
@@ -480,31 +569,39 @@ function resolveProjectileImpact(
     const pts = BAZOOKA_GOLDEN_POINTS + streakBonus;
     state.score += pts;
     state.bonusBonesEarned += BAZOOKA_GOLDEN_BONES;
-    state.popups.push({
-      id: state.nextId++,
-      text: hasStreak
-        ? `BULLSEYE x${state.streak}! +${pts}`
-        : `BULLSEYE! +${pts}`,
-      color: '#ffd43b',
-      x: bestTarget.x,
-      y: bestTarget.y - 0.07,
-      age: 0,
-      maxAge: 0.85,
-    });
+    pushCapped(
+      state.popups,
+      {
+        id: state.nextId++,
+        text: hasStreak
+          ? `BULLSEYE x${state.streak}! +${pts}`
+          : `BULLSEYE! +${pts}`,
+        color: '#ffd43b',
+        x: bestTarget.x,
+        y: bestTarget.y - 0.07,
+        age: 0,
+        maxAge: 0.85,
+      },
+      MAX_POPUPS
+    );
   } else {
     state.hitsCatcher += 1;
     const pts = BAZOOKA_CATCHER_POINTS + streakBonus;
     state.score += pts;
     state.bonusBonesEarned += BAZOOKA_CATCHER_BONES;
-    state.popups.push({
-      id: state.nextId++,
-      text: hasStreak ? `STREAK x${state.streak}! +${pts}` : `BONK! +${pts}`,
-      color: '#fff',
-      x: bestTarget.x,
-      y: bestTarget.y - 0.06,
-      age: 0,
-      maxAge: 0.72,
-    });
+    pushCapped(
+      state.popups,
+      {
+        id: state.nextId++,
+        text: hasStreak ? `STREAK x${state.streak}! +${pts}` : `BONK! +${pts}`,
+        color: '#fff',
+        x: bestTarget.x,
+        y: bestTarget.y - 0.06,
+        age: 0,
+        maxAge: 0.72,
+      },
+      MAX_POPUPS
+    );
   }
 
   if (state.score >= state.targetScore) {
@@ -530,11 +627,26 @@ export function advanceBazookaSimulation(
 
   // Decay visual timers across all phases
   state.recoil = Math.max(0, state.recoil - stepDt * 6.5);
+  state.muzzleFlashTimer = Math.max(0, state.muzzleFlashTimer - stepDt);
   state.shakeTimer = Math.max(0, state.shakeTimer - stepDt);
+  state.timerPenaltyFlash = Math.max(0, state.timerPenaltyFlash - stepDt);
   state.sootTimer = Math.max(0, state.sootTimer - stepDt);
   state.fireCooldown = Math.max(0, state.fireCooldown - stepDt);
 
-  // Age popups, flashes, and particles
+  // Smooth aim tracking, torso lean & floppy ear inertia
+  const aimLerp = 1 - Math.exp(-15 * stepDt);
+  state.smoothAimX += (state.aimX - state.smoothAimX) * aimLerp;
+  state.smoothAimY += (state.aimY - state.smoothAimY) * aimLerp;
+  const prevLean = state.totoroLean;
+  state.totoroLean = clampRange((state.smoothAimX - 0.5) * 2, -1, 1);
+  const leanVel = stepDt > 1e-4 ? (state.totoroLean - prevLean) / stepDt : 0;
+  state.earInertia = clampRange(
+    state.earInertia * Math.exp(-8 * stepDt) + clampRange(-leanVel * 0.12, -0.45, 0.45),
+    -1,
+    1
+  );
+
+  // Age popups, flashes, smoke rings, and particles
   for (let i = state.popups.length - 1; i >= 0; i--) {
     const p = state.popups[i];
     p.age += stepDt;
@@ -544,6 +656,14 @@ export function advanceBazookaSimulation(
   for (let i = state.flashes.length - 1; i >= 0; i--) {
     state.flashes[i].age += stepDt;
     if (state.flashes[i].age >= state.flashes[i].maxAge) state.flashes.splice(i, 1);
+  }
+  for (let i = state.smokeRings.length - 1; i >= 0; i--) {
+    const sr = state.smokeRings[i];
+    sr.age += stepDt;
+    sr.x += sr.vx * stepDt;
+    sr.y += sr.vy * stepDt;
+    sr.r += stepDt * 0.09;
+    if (sr.age >= sr.maxAge) state.smokeRings.splice(i, 1);
   }
   for (let i = state.particles.length - 1; i >= 0; i--) {
     const pt = state.particles[i];
@@ -560,6 +680,9 @@ export function advanceBazookaSimulation(
   }
 
   if (state.phase === 'ended') {
+    if (state.endReason === 'jackpot') {
+      state.victoryTimer += stepDt;
+    }
     for (let i = state.targets.length - 1; i >= 0; i--) {
       const t = state.targets[i];
       if (t.hit) {
@@ -639,7 +762,7 @@ export function advanceBazookaSimulation(
   // Dynamic fair target spawner (3-6 targets on rails, never overlapping bombs)
   const activeCount = state.targets.reduce((acc, t) => acc + (t.hit ? 0 : 1), 0);
   state.spawnTimer -= stepDt;
-  if (state.spawnTimer <= 0 && activeCount < 6) {
+  if (state.timeRemaining > 0 && state.spawnTimer <= 0 && activeCount < 6) {
     spawnBazookaTarget(state, { rng });
     const progress = clamp01(1 - state.timeRemaining / BAZOOKA_DURATION_SEC);
     const baseCd = 0.68 - progress * 0.22;
@@ -1177,37 +1300,93 @@ function drawTotoroBazooka(
   h: number,
   state: BoneBazookaState
 ): void {
-  const baseX = w * 0.5;
-  const baseY = h * 0.91;
-  const scale = Math.min(w, h * 0.85) / 400;
-  const lineW = Math.max(2.4, 3.0 * scale);
-  const angle = Math.atan2(
-    state.aimY * h - (baseY - 40 * scale),
-    state.aimX * w - baseX
+  const scale = Math.min(w, h * 0.85) / 410;
+  const lineW = Math.max(2.3, 3.0 * scale);
+  const isJackpot = state.phase === 'ended' && state.endReason === 'jackpot';
+  const isStreak = state.streak >= BAZOOKA_STREAK_MIN;
+  const sootRatio = clamp01(state.sootTimer / 0.65);
+
+  const leanX = state.totoroLean * w * 0.085;
+  const baseX = w * 0.5 + leanX;
+  const idleBounce = isJackpot
+    ? Math.abs(Math.sin(state.victoryTimer * 10)) * 22 * scale
+    : isStreak
+      ? Math.abs(Math.sin(state.animTime * 11.5)) * 5.2 * scale
+      : Math.sin(state.animTime * 4.5) * 2.4 * scale;
+  const baseY = h * 0.905 - idleBounce;
+
+  const pivotLocalX = 16 * scale;
+  const pivotLocalY = -42 * scale;
+  const aimAngle = clampRange(
+    Math.atan2(
+      state.smoothAimY * h - (baseY + pivotLocalY),
+      state.smoothAimX * w - (baseX + pivotLocalX)
+    ),
+    -Math.PI + 0.35,
+    -0.35
   );
-  const clampedAngle = clampRange(angle, -Math.PI + 0.35, -0.35);
-  const recoilPx = state.recoil * 15 * scale;
-  const earFlap = state.recoil * 0.28 + Math.sin(state.animTime * 4.5) * 0.04;
-  const tailWag = Math.sin(state.animTime * 10) * (state.sootTimer > 0 ? 0.12 : 0.38);
+
+  const recoil = state.recoil;
+  const squashX = 1 + recoil * 0.13 + (isJackpot ? Math.sin(state.victoryTimer * 20) * 0.05 : 0);
+  const squashY = 1 - recoil * 0.15 - (isJackpot ? Math.sin(state.victoryTimer * 20) * 0.05 : 0);
+  const bodyTilt =
+    state.totoroLean * 0.14 +
+    (sootRatio > 0 ? Math.sin(state.animTime * 44) * 0.08 * sootRatio : 0);
+  const headShake = sootRatio > 0 ? Math.sin(state.animTime * 44) * 0.22 * sootRatio : 0;
+  const tailSpeed = isStreak || isJackpot ? 18 : 9.5;
+  const tailWag =
+    sootRatio > 0
+      ? Math.sin(state.animTime * 46) * 0.09
+      : Math.sin(state.animTime * tailSpeed) * (isStreak || isJackpot ? 0.52 : 0.34);
+  const victoryEarLift = isJackpot ? -0.58 - Math.abs(Math.sin(state.victoryTimer * 10)) * 0.28 : 0;
+
+  // Ground contact shadow stays anchored to floor level under leanX
+  ctx.save();
+  ctx.fillStyle = 'rgba(15, 10, 20, 0.34)';
+  const shadowScale = isJackpot ? 0.85 + Math.abs(Math.cos(state.victoryTimer * 10)) * 0.15 : 1;
+  ctx.beginPath();
+  ctx.ellipse(
+    baseX,
+    h * 0.905 + 14 * scale,
+    62 * scale * shadowScale,
+    15 * scale * shadowScale,
+    0,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
+  ctx.restore();
 
   ctx.save();
   ctx.translate(baseX, baseY);
+  ctx.rotate(bodyTilt);
+  ctx.scale(squashX, squashY);
 
-  // Subtle shadow disc under Totoro
-  ctx.fillStyle = 'rgba(15, 10, 20, 0.32)';
-  ctx.beginPath();
-  ctx.ellipse(0, 12 * scale, 70 * scale, 18 * scale, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Sleek, pronounced curved tapered black-and-tan dachshund "rat tail" wagging at rear-right!
+  // Thin, pronounced tapered black-and-tan dachshund "rat tail" wagging at rear
+  const tailSide = state.totoroLean > 0.15 ? -1 : 1;
   ctx.save();
-  ctx.translate(22 * scale, -4 * scale);
-  ctx.rotate(tailWag + 0.32);
-  ctx.beginPath();
-  ctx.moveTo(-6 * scale, 0);
-  ctx.quadraticCurveTo(22 * scale, -18 * scale, 36 * scale, -56 * scale);
-  ctx.quadraticCurveTo(14 * scale, -22 * scale, 7 * scale, 3 * scale);
-  ctx.closePath();
+  ctx.translate(tailSide * 20 * scale, -3 * scale);
+  ctx.rotate(tailSide * (0.34 + tailWag * 0.85));
+  if (sootRatio > 0) {
+    // Bristled straight shocked tail during TNT soot gag
+    ctx.beginPath();
+    ctx.moveTo(-4 * scale, 2 * scale);
+    ctx.lineTo(tailSide * 8 * scale, -18 * scale);
+    ctx.lineTo(tailSide * 2 * scale, -22 * scale);
+    ctx.lineTo(tailSide * 14 * scale, -44 * scale);
+    ctx.lineTo(tailSide * 7 * scale, -46 * scale);
+    ctx.lineTo(tailSide * 20 * scale, -64 * scale);
+    ctx.lineTo(tailSide * 10 * scale, -48 * scale);
+    ctx.lineTo(tailSide * 4 * scale, -26 * scale);
+    ctx.lineTo(tailSide * 6 * scale, 4 * scale);
+    ctx.closePath();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(-5 * scale, 1 * scale);
+    ctx.quadraticCurveTo(tailSide * 21 * scale, -18 * scale, tailSide * 32 * scale, -58 * scale);
+    ctx.quadraticCurveTo(tailSide * 14 * scale, -24 * scale, 6 * scale, 4 * scale);
+    ctx.closePath();
+  }
   ctx.fillStyle = '#1f1f24';
   ctx.fill();
   ctx.lineWidth = lineW * 0.85;
@@ -1216,110 +1395,262 @@ function drawTotoroBazooka(
   // Subtle tan underside base accent
   ctx.fillStyle = '#d98236';
   ctx.beginPath();
-  ctx.ellipse(5 * scale, -7 * scale, 4 * scale, 10 * scale, 0.65, 0, Math.PI * 2);
+  ctx.ellipse(tailSide * 5 * scale, -6 * scale, 4 * scale, 9 * scale, tailSide * 0.55, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // Totoro's plump black-and-tan dachshund body (viewed from behind / 3/4 back)
-  ctx.fillStyle = state.sootTimer > 0 ? '#2b2d34' : '#1f1f24';
+  // Stubby tan hind paws planted firmly below torso with ink toe ticks
+  for (const sx of [-1, 1]) {
+    const px = sx * 22 * scale;
+    const py = 12 * scale;
+    ctx.fillStyle = '#d98236';
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = lineW * 0.92;
+    ctx.beginPath();
+    ctx.ellipse(px, py, 12.5 * scale, 8.5 * scale, sx * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Little toe ticks
+    ctx.lineWidth = Math.max(1.4, 1.8 * scale);
+    ctx.beginPath();
+    ctx.moveTo(px - 3 * scale, py + 4 * scale);
+    ctx.lineTo(px - 3 * scale, py + 8 * scale);
+    ctx.moveTo(px + 3 * scale, py + 4 * scale);
+    ctx.lineTo(px + 3 * scale, py + 8 * scale);
+    ctx.stroke();
+  }
+
+  // Full chunky rounded black-and-tan dachshund torso
+  ctx.fillStyle = sootRatio > 0 ? '#2b2d34' : '#1f1f24';
   ctx.strokeStyle = '#18181b';
   ctx.lineWidth = lineW;
   ctx.beginPath();
-  ctx.ellipse(0, -10 * scale, 36 * scale, 30 * scale, 0, 0, Math.PI * 2);
+  ctx.moveTo(-26 * scale, -34 * scale);
+  ctx.bezierCurveTo(-38 * scale, -18 * scale, -39 * scale, 8 * scale, -22 * scale, 13 * scale);
+  ctx.lineTo(22 * scale, 13 * scale);
+  ctx.bezierCurveTo(39 * scale, 8 * scale, 38 * scale, -18 * scale, 26 * scale, -34 * scale);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Tan back-leg paw peeks
+  // Warm charcoal cel-highlight crescent so Totoro pops cleanly on dark Canyon mine floors
+  ctx.fillStyle = 'rgba(255, 240, 210, 0.14)';
+  ctx.beginPath();
+  ctx.ellipse(-10 * scale, -12 * scale, 11 * scale, 17 * scale, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Warm caramel-tan flank & chest patch accents
   for (const sx of [-1, 1]) {
     ctx.fillStyle = '#d98236';
     ctx.beginPath();
-    ctx.ellipse(sx * 24 * scale, 14 * scale, 12 * scale, 8 * scale, sx * 0.2, 0, Math.PI * 2);
+    ctx.ellipse(sx * 24 * scale, -4 * scale, 6.5 * scale, 11 * scale, sx * 0.25, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
   }
 
-  // Head & big floppy ears
-  const headY = -42 * scale + state.recoil * 5 * scale;
-  drawOutlinedCircle(ctx, 0, headY, 27 * scale, '#1f1f24', lineW);
+  // Expressive turning head (peeks snout, brow & tan cheek when leaning left/right!)
+  const headX = state.totoroLean * 7 * scale;
+  const headY = -46 * scale + recoil * 5 * scale;
+  const headRot = state.totoroLean * 0.14 + headShake;
 
-  // Left & Right floppy dachshund ears bouncing with recoil
-  for (const side of [-1, 1]) {
-    ctx.save();
-    ctx.translate(side * 22 * scale, headY - 6 * scale);
-    ctx.rotate(side * (0.35 + earFlap));
-    ctx.fillStyle = '#18181c';
+  ctx.save();
+  ctx.translate(headX, headY);
+  ctx.rotate(headRot);
+
+  // Turned profile snout peek (visible whenever leaning left or right)
+  const peekStrength = Math.abs(state.totoroLean);
+  if (peekStrength > 0.14) {
+    const dir = Math.sign(state.totoroLean);
+    const snoutReach = (14 + peekStrength * 14) * scale;
+    ctx.fillStyle = '#d98236';
     ctx.strokeStyle = '#18181b';
-    ctx.lineWidth = lineW;
+    ctx.lineWidth = lineW * 0.9;
     ctx.beginPath();
-    ctx.ellipse(side * 6 * scale, 22 * scale, 12 * scale, 26 * scale, side * 0.12, 0, Math.PI * 2);
+    ctx.ellipse(dir * snoutReach, 2 * scale, 10 * scale, 7.5 * scale, dir * -0.1, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.restore();
+    // Glossy black nose tip
+    drawOutlinedCircle(ctx, dir * (snoutReach + 7 * scale), 0, 4.2 * scale, '#111017', lineW * 0.65);
+    // Tan eyebrow & cheek dot peeking on turned side
+    ctx.fillStyle = '#f0a253';
+    ctx.beginPath();
+    ctx.ellipse(dir * (16 * scale), -11 * scale, 4.5 * scale, 2.8 * scale, dir * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    // Shocked white eye peek during TNT soot gag
+    if (sootRatio > 0) {
+      drawOutlinedCircle(ctx, dir * (17 * scale), -4 * scale, 5.2 * scale, '#fff', lineW * 0.65);
+      ctx.fillStyle = '#18181b';
+      ctx.beginPath();
+      ctx.arc(dir * (18.5 * scale), -4 * scale, 2.0 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
-  // Tan cheek/neck rim peeking along sides of head
-  for (const side of [-1, 1]) {
+  // Head dome
+  drawOutlinedCircle(ctx, 0, 0, 26 * scale, sootRatio > 0 ? '#2b2d34' : '#1f1f24', lineW);
+  // Subtle head rim highlight
+  ctx.fillStyle = 'rgba(255, 240, 210, 0.16)';
+  ctx.beginPath();
+  ctx.ellipse(-7 * scale, -11 * scale, 9 * scale, 5 * scale, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle tan cheek peeks on back-of-head collar line
+  for (const sx of [-1, 1]) {
     ctx.fillStyle = '#d98236';
     ctx.beginPath();
-    ctx.arc(side * 16 * scale, headY + 12 * scale, 7 * scale, 0, Math.PI * 2);
+    ctx.arc(sx * 16 * scale, 13 * scale, 6.5 * scale, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Cute soot cloud tuft if player just puffed a TNT decoy
-  if (state.sootTimer > 0) {
+  // Big floppy dachshund ears with inertia, recoil flap & victory lift
+  for (const side of [-1, 1]) {
     ctx.save();
-    ctx.globalAlpha = Math.min(1, state.sootTimer / 0.35) * 0.65;
-    drawOutlinedCircle(ctx, -18 * scale, headY - 26 * scale, 12 * scale, '#495057', lineW * 0.6);
-    drawOutlinedCircle(ctx, 16 * scale, headY - 30 * scale, 10 * scale, '#343a40', lineW * 0.6);
+    ctx.translate(side * 21 * scale, -7 * scale);
+    const earSwing =
+      side * (0.34 + recoil * 0.28 + Math.sin(state.animTime * 4.5) * 0.04) +
+      state.earInertia * 0.65 +
+      side * victoryEarLift;
+    ctx.rotate(earSwing);
+    ctx.fillStyle = '#18181c';
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = lineW * 0.95;
+    ctx.beginPath();
+    ctx.ellipse(side * 5 * scale, 20 * scale, 10.5 * scale, 24 * scale, side * 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
     ctx.restore();
   }
 
-  // Chunky Oversized Red-and-Steel ACME Bone Bazooka rotating toward tap
-  ctx.save();
-  ctx.translate(16 * scale, -40 * scale);
-  ctx.rotate(clampedAngle + Math.PI * 0.5);
-  ctx.translate(0, recoilPx);
+  ctx.restore(); // end head
 
-  // Bazooka barrel
-  ctx.fillStyle = '#e03131';
+  // Chunky Oversized Olive-Green & Brass ACME Bone Bazooka resting over shoulder
+  ctx.save();
+  ctx.translate(pivotLocalX, pivotLocalY);
+  ctx.rotate(aimAngle - bodyTilt + Math.PI * 0.5);
+  ctx.translate(0, recoil * 15 * scale);
+
+  // Rear flared exhaust nozzle (olive + dark bore)
+  ctx.fillStyle = '#3d541e';
   ctx.strokeStyle = '#18181b';
   ctx.lineWidth = lineW;
   ctx.beginPath();
-  ctx.roundRect(-15 * scale, -62 * scale, 30 * scale, 76 * scale, 8 * scale);
+  ctx.moveTo(-13 * scale, 12 * scale);
+  ctx.lineTo(-18 * scale, 24 * scale);
+  ctx.lineTo(18 * scale, 24 * scale);
+  ctx.lineTo(13 * scale, 12 * scale);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Yellow racing stripe + metal muzzle collar
-  ctx.fillStyle = '#ffd43b';
-  ctx.fillRect(-13 * scale, -34 * scale, 26 * scale, 14 * scale);
-  ctx.strokeRect(-15 * scale, -34 * scale, 30 * scale, 14 * scale);
-
-  ctx.fillStyle = '#adb5bd';
+  // Olive-drab barrel body
+  ctx.fillStyle = '#5c7c2f';
   ctx.beginPath();
-  ctx.roundRect(-19 * scale, -72 * scale, 38 * scale, 16 * scale, 5 * scale);
+  ctx.roundRect(-14 * scale, -54 * scale, 28 * scale, 68 * scale, 7 * scale);
   ctx.fill();
   ctx.stroke();
+
+  // Cel-shaded highlight & shadow strips along barrel
+  ctx.fillStyle = '#749b3c';
+  ctx.fillRect(-10 * scale, -52 * scale, 7 * scale, 64 * scale);
+  ctx.fillStyle = '#3d541e';
+  ctx.fillRect(5 * scale, -52 * scale, 7 * scale, 64 * scale);
+  ctx.strokeRect(-14 * scale, -54 * scale, 28 * scale, 68 * scale);
+
+  // Gleaming brass collar bands
+  for (const bandY of [-30 * scale, -6 * scale]) {
+    ctx.fillStyle = '#e6b422';
+    ctx.fillRect(-15.5 * scale, bandY, 31 * scale, 8 * scale);
+    ctx.fillStyle = '#ffd43b';
+    ctx.fillRect(-12 * scale, bandY + 1.5 * scale, 10 * scale, 5 * scale);
+    ctx.strokeRect(-15.5 * scale, bandY, 31 * scale, 8 * scale);
+  }
+
+  // Tiny crisp "ACME" stencil badge on barrel
+  ctx.fillStyle = '#fff9db';
+  ctx.font = `900 ${Math.max(7, Math.round(7.5 * scale))}px "Fredoka", "Arial Black", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ACME', 0, -14 * scale);
+
+  // Flared brass muzzle bell
+  ctx.fillStyle = '#e6b422';
+  ctx.beginPath();
+  ctx.moveTo(-15 * scale, -50 * scale);
+  ctx.lineTo(-20 * scale, -63 * scale);
+  ctx.lineTo(20 * scale, -63 * scale);
+  ctx.lineTo(15 * scale, -50 * scale);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#ffd43b';
+  ctx.fillRect(-13 * scale, -60 * scale, 9 * scale, 7 * scale);
 
   // Dark muzzle bore
   ctx.fillStyle = '#18181b';
   ctx.beginPath();
-  ctx.ellipse(0, -71 * scale, 12 * scale, 5 * scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, -63 * scale, 13 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Muzzle bone peeking when ready
+  // Peeking white bone tip when loaded & ready
   if (state.fireCooldown < 0.06 && state.phase === 'playing') {
-    drawSpinningBone(ctx, 0, -78 * scale, 22 * scale, 0, lineW * 0.7);
+    drawSpinningBone(ctx, 0, -68 * scale, 21 * scale, 0, lineW * 0.7);
   }
 
-  // Tan front paw gripping bazooka handle
+  // Bright comic starburst muzzle flash on shot
+  if (state.muzzleFlashTimer > 0) {
+    const f = clamp01(state.muzzleFlashTimer / 0.12);
+    ctx.save();
+    ctx.translate(0, -66 * scale);
+    ctx.scale(0.8 + (1 - f) * 0.55, 0.8 + (1 - f) * 0.55);
+    ctx.fillStyle = '#ff922b';
+    drawStar(ctx, 0, 0, 7, 26 * scale, 12 * scale);
+    ctx.fill();
+    ctx.lineWidth = lineW * 0.8;
+    ctx.strokeStyle = '#18181b';
+    ctx.stroke();
+    ctx.fillStyle = '#fff3bf';
+    drawStar(ctx, 0, 0, 7, 16 * scale, 7 * scale);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Both stubby tan front paws gripping the bazooka tube
   ctx.fillStyle = '#d98236';
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = lineW * 0.88;
+  // Trigger paw
   ctx.beginPath();
-  ctx.arc(-14 * scale, -14 * scale, 9 * scale, 0, Math.PI * 2);
+  ctx.arc(-15 * scale, -6 * scale, 8.5 * scale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Forward supporting paw
+  ctx.beginPath();
+  ctx.arc(-14 * scale, -34 * scale, 8.2 * scale, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  ctx.restore();
-  ctx.restore();
+  ctx.restore(); // end bazooka
+
+  // Looney Tunes TNT soot-face puff cloud gag swirling around Totoro
+  if (sootRatio > 0) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, sootRatio * 1.4) * 0.82;
+    const swirl = state.animTime * 9;
+    const puffs = [
+      [-22, -62, 13, '#495057'],
+      [20, -66, 12, '#343a40'],
+      [0, -76, 11, '#5c636a'],
+      [-26, -34, 10, '#343a40'],
+    ] as const;
+    for (let i = 0; i < puffs.length; i++) {
+      const [ox, oy, rad, col] = puffs[i];
+      const px = (ox + Math.cos(swirl + i * 1.7) * 5) * scale;
+      const py = (oy + Math.sin(swirl * 1.2 + i) * 4) * scale;
+      drawOutlinedCircle(ctx, px, py, rad * scale * (0.75 + sootRatio * 0.35), col, lineW * 0.65);
+    }
+    ctx.restore();
+  }
+
+  ctx.restore(); // end Totoro root
 }
 
 function renderBazookaCanvas(
@@ -1375,6 +1706,27 @@ function renderBazookaCanvas(
     ctx.stroke();
 
     drawSpinningBone(ctx, px, py, boneLen * scale, u * Math.PI * 5, lineW * 0.85);
+  }
+
+  // Draw expanding cartoon smoke rings from the brass muzzle bell
+  for (const sr of state.smokeRings) {
+    const u = clamp01(sr.age / sr.maxAge);
+    const rx = sr.x * w;
+    const ry = sr.y * h;
+    const rad = sr.r * Math.min(w, h);
+    ctx.save();
+    ctx.globalAlpha = (1 - u) * 0.8;
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = Math.max(3.5, w * 0.013 * (1 - u * 0.5));
+    ctx.beginPath();
+    ctx.ellipse(rx, ry, rad, rad * 0.58, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#fff9db';
+    ctx.lineWidth = Math.max(2, w * 0.008 * (1 - u * 0.5));
+    ctx.beginPath();
+    ctx.ellipse(rx, ry, rad, rad * 0.58, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Draw Crash-style crosshair impact flashes
@@ -1476,11 +1828,12 @@ export function createBoneBazookaBlastMinigame(): MinigameModule {
           <div class="bazooka-stats-row">
             <div class="bazooka-score-pill" id="bazooka-score-pill">⭐ 0/${BAZOOKA_TARGET_SCORE}</div>
             <div class="bazooka-streak-pill hidden" id="bazooka-streak-pill">🔥 x3</div>
-            <div class="bazooka-timer-wrap">
-              <div class="bazooka-timer-bar">
+            <div class="bazooka-timer-wrap" id="bazooka-timer-wrap">
+              <div class="bazooka-timer-bar" id="bazooka-timer-bar">
                 <div class="bazooka-timer-fill" id="bazooka-timer-fill" style="width: 100%"></div>
               </div>
               <div class="bazooka-timer-text" id="bazooka-timer-text">${BAZOOKA_DURATION_SEC.toFixed(1)}s</div>
+              <span class="bazooka-time-penalty hidden" id="bazooka-time-penalty">-${formatPenaltySec(BAZOOKA_BOMB_TIME_PENALTY_SEC)}s!</span>
             </div>
           </div>
         </div>
@@ -1500,8 +1853,10 @@ export function createBoneBazookaBlastMinigame(): MinigameModule {
       const boardWrap = shell.querySelector('#bazooka-board-wrap') as HTMLDivElement;
       const scorePill = shell.querySelector('#bazooka-score-pill') as HTMLDivElement;
       const streakPill = shell.querySelector('#bazooka-streak-pill') as HTMLDivElement;
+      const timerWrap = shell.querySelector('#bazooka-timer-wrap') as HTMLDivElement;
       const timerFill = shell.querySelector('#bazooka-timer-fill') as HTMLDivElement;
       const timerText = shell.querySelector('#bazooka-timer-text') as HTMLDivElement;
+      const timePenaltyEl = shell.querySelector('#bazooka-time-penalty') as HTMLSpanElement;
       const leadBadge = shell.querySelector('#bazooka-lead-badge') as HTMLDivElement;
       const resultBanner = shell.querySelector('#bazooka-result-banner') as HTMLDivElement;
       const c2d = canvas.getContext('2d');
@@ -1544,6 +1899,7 @@ export function createBoneBazookaBlastMinigame(): MinigameModule {
       let resultTimer = 0;
       let lastTick = performance.now();
       let rafId = 0;
+      let wasPenaltyShown = false;
 
       const syncHud = (): void => {
         scorePill.textContent = `⭐ ${state.score}/${state.targetScore}`;
@@ -1555,8 +1911,20 @@ export function createBoneBazookaBlastMinigame(): MinigameModule {
         }
         const pct = Math.max(0, Math.min(100, (state.timeRemaining / BAZOOKA_DURATION_SEC) * 100));
         timerFill.style.width = `${pct.toFixed(1)}%`;
-        timerFill.classList.toggle('is-warn', state.timeRemaining <= 8 && state.timeRemaining > 4);
-        timerFill.classList.toggle('is-urgent', state.timeRemaining <= 4);
+        timerFill.classList.toggle('is-warn', state.timeRemaining <= 12 && state.timeRemaining > 5);
+        timerFill.classList.toggle('is-urgent', state.timeRemaining <= 5);
+        const isPenalty = state.timerPenaltyFlash > 0;
+        timerWrap.classList.toggle('is-penalty', isPenalty);
+        timerFill.classList.toggle('is-penalty', isPenalty);
+        timerText.classList.toggle('is-penalty', isPenalty);
+        if (isPenalty && !wasPenaltyShown) {
+          // Restart CSS pop animation cleanly on consecutive bomb hits
+          timePenaltyEl.classList.remove('hidden');
+          void timePenaltyEl.offsetWidth;
+        } else if (!isPenalty) {
+          timePenaltyEl.classList.add('hidden');
+        }
+        wasPenaltyShown = isPenalty;
         timerText.textContent = `${state.timeRemaining.toFixed(1)}s`;
         leadBadge.classList.toggle('hidden', state.phase !== 'lead_in');
       };
@@ -1604,7 +1972,7 @@ export function createBoneBazookaBlastMinigame(): MinigameModule {
         const rect = canvas.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
         state.aimX = clampRange((e.clientX - rect.left) / rect.width, 0.04, 0.96);
-        state.aimY = clampRange((e.clientY - rect.top) / rect.height, 0.06, 0.78);
+        state.aimY = clampRange((e.clientY - rect.top) / rect.height, 0.06, 0.72);
       };
 
       const onVisibilityChange = (): void => {
