@@ -1656,7 +1656,7 @@ export const SNAKE_JACKPOT_BONUS_SCORE = 500;
 
 // Minigame #2: Bone Bazooka Blast
 export const BAZOOKA_DURATION_SEC = 50.0;
-export const BAZOOKA_TARGET_SCORE = 2000;
+export const BAZOOKA_TARGET_SCORE = 4500;
 export const BAZOOKA_FIRE_COOLDOWN_SEC = 0.14;
 export const BAZOOKA_PROJECTILE_FLIGHT_SEC = 0.14;
 export const BAZOOKA_CATCHER_POINTS = 100;

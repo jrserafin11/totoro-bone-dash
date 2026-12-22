@@ -238,6 +238,37 @@ export interface SpawnTargetOptions {
   rng?: () => number;
 }
 
+export interface BazookaIntensity {
+  intensity01: number;
+  speedScale: number;
+  lifeScale: number;
+  spawnCadenceScale: number;
+}
+
+/**
+ * Smooth, fair arcade intensity curve as score climbs from 0 -> 2,000 -> targetScore (4,500).
+ * Keeps early rounds breezy while making the push past 2,000 noticeably brisker (~+24% speed,
+ * ~-22% peek duration & spawn interval) without overcrowding or unfair bomb overlaps.
+ */
+export function computeBazookaIntensity(
+  score: number,
+  targetScore: number = BAZOOKA_TARGET_SCORE
+): BazookaIntensity {
+  const safeTarget = Math.max(1, targetScore);
+  const midScore = Math.min(2000, safeTarget * 0.5);
+  const clampedScore = Math.max(0, score);
+  const intensity01 =
+    clampedScore <= midScore
+      ? 0.25 * clamp01(clampedScore / Math.max(1, midScore))
+      : 0.25 + 0.75 * clamp01((clampedScore - midScore) / Math.max(1, safeTarget - midScore));
+  return {
+    intensity01,
+    speedScale: 1 + intensity01 * 0.24,
+    lifeScale: 1 - intensity01 * 0.22,
+    spawnCadenceScale: 1 - intensity01 * 0.22,
+  };
+}
+
 export function spawnBazookaTarget(
   state: BoneBazookaState,
   opts: SpawnTargetOptions = {}
@@ -304,13 +335,16 @@ export function spawnBazookaTarget(
   }
 
   const rowCfg = ROW_CONFIG[chosenRow];
+  const intensity = computeBazookaIntensity(state.score, state.targetScore);
   const speedMult = kind === 'golden' ? 1.48 : kind === 'bomb' ? 0.72 : 1.0;
   const dir: -1 | 1 = rng() < 0.5 ? -1 : 1;
   const baseSpeed =
     rowCfg.speedRange[0] + rng() * (rowCfg.speedRange[1] - rowCfg.speedRange[0]);
-  const vx = opts.vx !== undefined ? opts.vx : dir * baseSpeed * speedMult;
-  const defaultLife =
+  const vx =
+    opts.vx !== undefined ? opts.vx : dir * baseSpeed * speedMult * intensity.speedScale;
+  const rawLife =
     kind === 'golden' ? 2.4 + rng() * 0.9 : kind === 'bomb' ? 3.2 + rng() * 1.1 : 3.0 + rng() * 1.2;
+  const defaultLife = rawLife * intensity.lifeScale;
 
   const target: BazookaTarget = {
     id: state.nextId++,
@@ -765,7 +799,8 @@ export function advanceBazookaSimulation(
   if (state.timeRemaining > 0 && state.spawnTimer <= 0 && activeCount < 6) {
     spawnBazookaTarget(state, { rng });
     const progress = clamp01(1 - state.timeRemaining / BAZOOKA_DURATION_SEC);
-    const baseCd = 0.68 - progress * 0.22;
+    const intensity = computeBazookaIntensity(state.score, state.targetScore);
+    const baseCd = Math.max(0.34, (0.68 - progress * 0.16) * intensity.spawnCadenceScale);
     state.spawnTimer = activeCount < 2 ? 0.22 : baseCd + rng() * 0.16;
   }
 
