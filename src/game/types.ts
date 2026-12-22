@@ -7,6 +7,8 @@ export type GameState =
   | 'PAUSED'
   | 'MINIGAME'
   | 'CAPTURED'
+  | 'CONTINUE_PROMPT'
+  | 'AD_MOCK'
   | 'GAMEOVER';
 
 export type PaceMode = 'chill' | 'classic' | 'turbo';
@@ -430,6 +432,14 @@ export interface HudSnapshot {
     bufferedTurn: -1 | 0 | 1;
   };
   boneScreenPos: { x: number; y: number; visible: boolean };
+  continueCountdown: number;
+  continueCountdownMax: number;
+  continueBoneCost: number;
+  canWatchAdContinue: boolean;
+  adMockTimer: number;
+  adMockDuration: number;
+  adMockTagline: string;
+  continuesUsedThisRun: number;
   stats: RunStats;
 }
 

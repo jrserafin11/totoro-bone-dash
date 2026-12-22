@@ -18,6 +18,8 @@ import { createSecretDetourExitArch } from '../world/SecretDetours';
 import {
   ACCESSORIES,
   accumulatePowerCharge,
+  ACME_MOCK_AD_TAGLINES,
+  applyBoneContinueCost,
   applyMinigameRewards,
   BARK_BLAST_RANGE,
   BARK_BLAST_SFX_COOLDOWN,
@@ -32,11 +34,13 @@ import {
   BURROW_TUNNEL_BONUS_BONES,
   BURROW_TUNNEL_SCORE_BONUS,
   CAMERA_FAR,
+  canUseAdContinue,
   CHICKEN_MAGNET_DURATION,
   CHICKEN_MAGNET_PULL_DIST_SQ,
   clamp,
   collectForwardBlastTargets,
   computeBarkBlastReward,
+  computeContinueSpeedScale,
   computeDetourExitSpeedScale,
   computeEffectiveRunSpeed,
   computeGlideHoverTargetY,
@@ -47,6 +51,11 @@ import {
   computeTargetLayer3Opacity,
   computeTreatRewards,
   computeTurnWindows,
+  CONTINUE_AD_MOCK_SEC,
+  CONTINUE_COUNTDOWN_SEC,
+  CONTINUE_GRACE_SEC,
+  CONTINUE_RAMP_SEC,
+  CONTINUE_SAFE_RUNWAY_M,
   DANGER_DECAY_DURATION,
   DETOUR_EARLY_SWIPE_BUFFER_SEC,
   DETOUR_EXIT_GRACE_SEC,
@@ -59,6 +68,7 @@ import {
   dirYaw,
   evaluateDetourSpline,
   FAST_DROP_VELOCITY,
+  getContinueBoneCost,
   getPowerUpDef,
   GLIDE_ASCEND_SPEED,
   GLIDE_DESCEND_SPEED,
@@ -78,8 +88,11 @@ import {
   LAYER3_TRAMPOLINE_LAUNCH_VEL,
   lerp,
   PACE_PRESETS,
+  pickAcmeMockAdTagline,
+  pickSafeReviveLane,
   READY_BONE_S,
   resolveBubbleGuardHit,
+  resolveContinueReviveBranch,
   resolveLayer2SideOrFrontHit,
   resolveLayer2SupportY,
   resolveLayer3SupportY,
@@ -96,6 +109,7 @@ import {
   SLIDE_DURATION,
   SLOWMO_DURATION,
   STAGES,
+  stepContinueCountdown,
   stepGlideVerticalPhysics,
   STORAGE_KEYS,
   SUPER_MAGNET_DURATION,
@@ -411,6 +425,16 @@ export class GameEngine {
   private introChomped = false;
   private introSpotted = false;
   private capturedTimer = 0;
+  private continueCountdown = 0;
+  private adContinuesUsedThisRun = 0;
+  private boneContinuesUsedThisRun = 0;
+  private adMockTimer = 0;
+  private adMockTagline: string = ACME_MOCK_AD_TAGLINES[0];
+  private adMockCycleCount = 0;
+  private pendingAdRewardCallback: (() => void) | null = null;
+  private continueGraceTimer = 0;
+  private continueRampTimer = 0;
+  private runFinalized = false;
   private cameraShake = 0;
   private camYaw = 0;
   private camPos = new THREE.Vector3();
@@ -534,8 +558,11 @@ export class GameEngine {
       onTogglePause: () => this.togglePause(),
       onTurnLeft: () => this.requestTurn(-1),
       onTurnRight: () => this.requestTurn(1),
-      onQuickRestart: () => this.resetToReady(),
+      onQuickRestart: () => this.restartRunWithIntro(),
       onBackToTitle: () => this.resetToReady(),
+      onContinueWatchAd: () => this.startAdContinue(),
+      onContinueWithBones: () => this.confirmBoneContinue(),
+      onContinueDecline: () => this.declineContinue(),
     });
 
     this.input = new InputManager(canvas, this.camera, {
@@ -554,7 +581,7 @@ export class GameEngine {
         this.sound.toggleMute();
         this.hud.update(this.buildHudSnapshot(), 0, this.camera);
       },
-      onQuickRestart: () => this.resetToReady(),
+      onQuickRestart: () => this.restartRunWithIntro(),
       isReadyState: () => this.state === 'READY' && !this.hud.isAnyModalOpen(),
       isModalOpen: () => this.hud.isAnyModalOpen(),
       onCloseModal: () => {
@@ -563,6 +590,9 @@ export class GameEngine {
       },
       isGameOverState: () => this.state === 'GAMEOVER',
       isMinigameState: () => this.state === 'MINIGAME',
+      isContinuePromptState: () => this.state === 'CONTINUE_PROMPT',
+      isAdMockState: () => this.state === 'AD_MOCK',
+      onDeclineContinue: () => this.declineContinue(),
       getReadyBoneTarget: () => this.readyBone.group,
     });
     this.minigameHost = new MinigameHost(hudRoot);
@@ -601,6 +631,40 @@ export class GameEngine {
     this.detourPhaseTimer = 0;
     this.minigamePaused = false;
     this.minigameHost.setFadeOpacity(0);
+  }
+
+  public triggerDevContinue(reason: CaptureReason = 'net', devBones?: number): void {
+    this.resetRunState();
+    const targetStage: BiomeId = this.stageProfile.selected;
+    this.activeSegment = this.trackManager.reset(this.pace, targetStage);
+    this.applyBiomeAtmosphere(targetStage, true);
+    this.readyBone.group.visible = false;
+    this.distance = 342;
+    this.score = 1840;
+    this.bones = 28;
+    this.chickens = 2;
+    this.salmon = 1;
+    this.isNewBest = this.score > this.bestScore;
+    if (this.isNewBest) {
+      this.bestScore = Math.floor(this.score);
+    }
+    this.powerCharge = 12;
+    if (typeof devBones === 'number' && Number.isFinite(devBones)) {
+      this.bank.bones = Math.max(0, Math.floor(devBones));
+    }
+    this.captureReason = reason;
+    this.totoroS =
+      reason === 'missed-turn' ? Math.max(12, this.activeSegment.length) : 20;
+    this.lateralX = 0;
+    this.targetLane = 0;
+    this.totoroWorldPos.copy(this.segmentPointToWorld(this.activeSegment, this.totoroS, 0, 0));
+    this.enterCapturedState();
+    this.capturedTimer = 2.35;
+    this.dogcatcher.updateFloorSlam(this.capturedTimer, this.captureAnchorPos, this.targetYaw);
+    this.totoro.root.position.copy(this.captureAnchorPos);
+    this.totoro.setPosePinnedOnFloor(this.capturedTimer);
+    this.updateCaptured(0.016);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
   private detectWebGLQualityBudget(): WebGLQualityBudget {
@@ -1390,10 +1454,24 @@ export class GameEngine {
     this.introChomped = false;
     this.introSpotted = false;
     this.capturedTimer = 0;
+    this.continueCountdown = 0;
+    this.adContinuesUsedThisRun = 0;
+    this.boneContinuesUsedThisRun = 0;
+    this.adMockTimer = 0;
+    this.adMockTagline = ACME_MOCK_AD_TAGLINES[0];
+    this.pendingAdRewardCallback = null;
+    this.continueGraceTimer = 0;
+    this.continueRampTimer = 0;
+    this.runFinalized = false;
     this.cameraShake = 0;
 
     this.particles.clear();
     this.hud.clearPopups();
+  }
+
+  private restartRunWithIntro(): void {
+    this.resetToReady();
+    this.startIntroFromReady();
   }
 
   private startIntroFromReady(): void {
@@ -1663,15 +1741,14 @@ export class GameEngine {
       case 'CAPTURED':
         this.updateCaptured(dt);
         break;
+      case 'CONTINUE_PROMPT':
+        this.updateContinuePrompt(dt);
+        break;
+      case 'AD_MOCK':
+        this.updateAdMock(dt);
+        break;
       case 'GAMEOVER':
-        this.capturedTimer += dt;
-        this.particles.update(dt);
-        this.totoro.setPosePinnedOnFloor(this.capturedTimer);
-        this.dogcatcher.updateFloorSlam(
-          this.capturedTimer,
-          this.captureAnchorPos,
-          this.targetYaw
-        );
+        this.updateCaptureBackdrop(dt);
         break;
       case 'PAUSED':
         break;
@@ -1816,6 +1893,12 @@ export class GameEngine {
     if (this.detourExitRampTimer > 0) {
       this.detourExitRampTimer = Math.max(0, this.detourExitRampTimer - realDt);
     }
+    if (this.continueGraceTimer > 0) {
+      this.continueGraceTimer = Math.max(0, this.continueGraceTimer - realDt);
+    }
+    if (this.continueRampTimer > 0) {
+      this.continueRampTimer = Math.max(0, this.continueRampTimer - realDt);
+    }
     if (this.detourSwipeBufferTimer > 0) {
       this.detourSwipeBufferTimer = Math.max(0, this.detourSwipeBufferTimer - realDt);
       if (this.detourSwipeBufferTimer === 0) {
@@ -1918,7 +2001,10 @@ export class GameEngine {
 
     const effectiveSpeed =
       computeEffectiveRunSpeed(this.speed, isZoomiesActive) *
-      computeDetourExitSpeedScale(this.detourExitRampTimer);
+      Math.min(
+        computeDetourExitSpeedScale(this.detourExitRampTimer),
+        computeContinueSpeedScale(this.continueRampTimer)
+      );
     const ds = effectiveSpeed * worldDt;
     const prevLateralX = this.lateralX;
     const prevPosY = this.posY;
@@ -2995,7 +3081,7 @@ export class GameEngine {
         return false;
       }
 
-      if (this.detourExitGraceTimer > 0) {
+      if (this.detourExitGraceTimer > 0 || this.continueGraceTimer > 0) {
         this.targetLane = safeLane;
         this.lateralX = bounceX;
         return false;
@@ -3136,7 +3222,8 @@ export class GameEngine {
     if (
       this.burrowPopupGraceTimer > 0 ||
       this.glideLandingGraceTimer > 0 ||
-      this.detourExitGraceTimer > 0
+      this.detourExitGraceTimer > 0 ||
+      this.continueGraceTimer > 0
     ) {
       this.posY = plat.topY;
       this.velY = 0;
@@ -3332,6 +3419,7 @@ export class GameEngine {
       if (tMaxYAtHit <= obs.minY || tMinYAtHit >= obs.maxY) continue;
       if (this.burrowPopupGraceTimer > 0) continue;
       if (this.detourExitGraceTimer > 0) continue;
+      if (this.continueGraceTimer > 0) continue;
       if (this.glideLandingGraceTimer > 0 && (obs.kind !== 'anvil' || obs.minY <= 0.05)) continue;
       if (this.skyPlatformDropGraceTimer > 0 && (obs.kind !== 'anvil' || obs.minY <= 0.05)) continue;
 
@@ -3628,6 +3716,8 @@ export class GameEngine {
     this.burrowTimer = 0;
     this.burrowPopupGraceTimer = 0;
     this.burrowTrailAccum = 0;
+    this.continueGraceTimer = 0;
+    this.continueRampTimer = 0;
     this.cameraShake = 0.65;
     this.zoneBannerTimer = 0;
     this.missionToastTimer = 0;
@@ -3652,12 +3742,6 @@ export class GameEngine {
         plat.mesh.visible = false;
         this.hiddenCaptureObstacles.push(plat.mesh);
       }
-    }
-
-    const finalScore = Math.floor(this.score);
-    if (finalScore >= this.bestScore) {
-      this.bestScore = finalScore;
-      localStorage.setItem(STORAGE_KEYS.bestScore, String(finalScore));
     }
 
     this.hud.spawnPopup(
@@ -3727,8 +3811,231 @@ export class GameEngine {
     this.updateLightsAround(this.captureAnchorPos);
 
     if (this.capturedTimer >= 2.35) {
-      this.state = 'GAMEOVER';
+      this.enterContinuePrompt();
     }
+  }
+
+  private enterContinuePrompt(): void {
+    this.state = 'CONTINUE_PROMPT';
+    this.continueCountdown = CONTINUE_COUNTDOWN_SEC;
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private updateCaptureBackdrop(dt: number): void {
+    this.capturedTimer += dt;
+    this.particles.update(dt);
+    this.totoro.setPosePinnedOnFloor(this.capturedTimer);
+    this.dogcatcher.updateFloorSlam(this.capturedTimer, this.captureAnchorPos, this.targetYaw);
+  }
+
+  private updateContinuePrompt(dt: number): void {
+    this.updateCaptureBackdrop(dt);
+    const paused = this.contextLost || document.hidden;
+    const step = stepContinueCountdown(this.continueCountdown, dt, paused);
+    this.continueCountdown = step.remainingSec;
+    if (step.expired) {
+      this.finalizeGameOver();
+    }
+  }
+
+  /**
+   * Pluggable rewarded-ad hook. Currently runs the 2.5s Looney Tunes ACME commercial mock card;
+   * swap this implementation with a real AdMob/rewarded-video SDK callback later.
+   */
+  private launchRewardedAd(onRewarded: () => void): void {
+    this.adMockTagline = pickAcmeMockAdTagline(this.adMockCycleCount++);
+    this.adMockTimer = CONTINUE_AD_MOCK_SEC;
+    this.pendingAdRewardCallback = onRewarded;
+    this.state = 'AD_MOCK';
+    this.sound.playAdBreakJingle();
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private startAdContinue(): void {
+    if (this.state !== 'CONTINUE_PROMPT') return;
+    if (!canUseAdContinue(this.adContinuesUsedThisRun)) return;
+    this.sound.unlock();
+    this.launchRewardedAd(() => {
+      this.adContinuesUsedThisRun += 1;
+      this.resumeFromContinue('ad');
+    });
+  }
+
+  private updateAdMock(dt: number): void {
+    this.updateCaptureBackdrop(dt);
+    if (this.contextLost || document.hidden) return;
+    this.adMockTimer = Math.max(0, this.adMockTimer - dt);
+    if (this.adMockTimer <= 0) {
+      const cb = this.pendingAdRewardCallback;
+      this.pendingAdRewardCallback = null;
+      if (cb) {
+        cb();
+      } else {
+        this.enterContinuePrompt();
+      }
+    }
+  }
+
+  private confirmBoneContinue(): void {
+    if (this.state !== 'CONTINUE_PROMPT') return;
+    const purchase = applyBoneContinueCost(this.bank.bones, this.boneContinuesUsedThisRun);
+    if (!purchase.success) return;
+    this.sound.unlock();
+    this.bank.bones = purchase.nextBankBones;
+    this.saveBank();
+    this.boneContinuesUsedThisRun = purchase.nextBoneContinuesUsed;
+    this.resumeFromContinue('bones');
+  }
+
+  private declineContinue(): void {
+    if (this.state !== 'CONTINUE_PROMPT') return;
+    this.sound.unlock();
+    this.finalizeGameOver();
+  }
+
+  private finalizeGameOver(): void {
+    if (this.runFinalized) return;
+    this.runFinalized = true;
+    this.state = 'GAMEOVER';
+    this.pendingAdRewardCallback = null;
+    this.continueCountdown = 0;
+    this.adMockTimer = 0;
+
+    const finalScore = Math.floor(this.score);
+    if (finalScore >= this.bestScore) {
+      this.bestScore = finalScore;
+      try {
+        localStorage.setItem(STORAGE_KEYS.bestScore, String(finalScore));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    this.saveBank();
+    saveMissionState(this.missionState);
+    saveStampProfile(this.stampProfile);
+    this.sound.playThatsAllFolks();
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private resumeFromContinue(source: 'ad' | 'bones'): void {
+    // Restore hidden capture meshes FIRST so Layer 2 platforms never stay invisible
+    for (const obj of this.hiddenCaptureObstacles) {
+      obj.visible = true;
+    }
+    this.hiddenCaptureObstacles = [];
+
+    // Handle missed-turn / near-wall captures cleanly onto a valid outgoing branch
+    const branchPlan = resolveContinueReviveBranch({
+      totoroS: this.totoroS,
+      segmentLength: this.activeSegment.length,
+      junctionKind: this.activeSegment.junctionKind,
+      hasLeftBranch: this.activeSegment.leftBranch !== null,
+      hasRightBranch: this.activeSegment.rightBranch !== null,
+      segmentId: this.activeSegment.id,
+      targetLane: this.targetLane,
+      captureReason: this.captureReason,
+    });
+    if (branchPlan.needsBranchAdvance && branchPlan.turnDir !== 0) {
+      const turnDir = branchPlan.turnDir;
+      this.activeSegment = this.trackManager.commitTurn(this.activeSegment, turnDir, this.speed);
+      this.targetYaw += turnDir === -1 ? Math.PI / 2 : -Math.PI / 2;
+      this.totoroS = branchPlan.reviveS;
+    } else {
+      this.totoroS = branchPlan.reviveS;
+    }
+
+    this.currentYaw = this.targetYaw;
+    this.camYaw = this.targetYaw;
+    this.bufferedTurn = 0;
+    this.zoomiesAutoBuffered = false;
+    this.zoomiesTurnGrace = false;
+
+    // Pick a guaranteed open ground lane (never spawn inside a Layer 2 platform)
+    const safeLane = pickSafeReviveLane(this.activeSegment.lanePlatforms, this.totoroS);
+    this.targetLane = safeLane;
+    this.lateralX = safeLane * LANE_WIDTH;
+    this.lastLaneVelocity = 0;
+
+    // Clear ground obstacles and oncoming hazards for CONTINUE_SAFE_RUNWAY_M (45m) ahead
+    this.trackManager.clearSafeExitRunway(
+      this.activeSegment,
+      this.totoroS,
+      CONTINUE_SAFE_RUNWAY_M
+    );
+
+    // Clear danger, push Dogcatcher far back, restore Totoro upright running pose
+    this.dangerLevel = 0;
+    this.dangerTimer = 0;
+    this.tripShockTimer = 0;
+    this.dogGap = this.getChaseDist() + 9.5;
+    this.dogLateralX = this.lateralX;
+    this.dogYaw = this.targetYaw;
+    this.dogcatcher.resetNetMode();
+
+    this.posY = 0;
+    this.velY = 0;
+    this.currentSupportY = 0;
+    this.slideTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.trampolineLaunchActive = false;
+    this.skyCamElevation = 0;
+    this.layer3CamBlend = 0;
+    this.burrowPopupGraceTimer = 0;
+    this.glideLandingGraceTimer = 0;
+    this.detourExitGraceTimer = 0;
+    this.detourExitRampTimer = 0;
+    this.capturedTimer = 0;
+    this.continueCountdown = 0;
+    this.adMockTimer = 0;
+    this.pendingAdRewardCallback = null;
+    this.continueGraceTimer = CONTINUE_GRACE_SEC;
+    this.continueRampTimer = CONTINUE_RAMP_SEC;
+    this.excitedTimer = Math.max(this.excitedTimer, 2.2);
+    this.cameraShake = 0.22;
+
+    const fwd = dirForward(this.activeSegment.dirIndex);
+    this.totoroWorldPos.copy(
+      this.segmentPointToWorld(this.activeSegment, this.totoroS, this.lateralX, 0)
+    );
+    this.totoro.root.rotation.order = 'XYZ';
+    this.totoro.root.position.copy(this.totoroWorldPos);
+    this.totoro.root.rotation.set(0, this.targetYaw, 0);
+    this.totoro.root.scale.setScalar(1);
+    this.totoro.setJumpHeight(0);
+    this.totoro.triggerSquash(0.84, 1.24, 0.94);
+    this.totoro.updateRunAnimation(
+      0.016,
+      this.speed,
+      false,
+      false,
+      0,
+      'excited',
+      this.magnetTimer > 0 || this.superMagnetTimer > 0,
+      this.multiplierTimer > 0,
+      this.stampProfile.grandSweepUnlocked
+    );
+
+    const dogPos = this.totoroWorldPos.clone().addScaledVector(fwd, -this.dogGap);
+    dogPos.y = 0;
+    this.dogcatcher.root.position.copy(dogPos);
+    this.dogcatcher.root.rotation.set(0, this.targetYaw, 0);
+
+    this.applyChaseCamera(0, true);
+    this.updateLightsAround(this.totoroWorldPos);
+    this.particles.spawnTreatBurst(this.totoroWorldPos, source === 'ad' ? 0x70e000 : 0xffd43b);
+    this.particles.spawnDustPuff(this.totoroWorldPos, 10);
+    this.sound.playContinueRevive();
+    this.hud.spawnPopup(
+      'BACK IN ACTION!',
+      source === 'ad' ? '#70e000' : '#ffd43b',
+      this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
+      1.26
+    );
+
+    this.state = 'PLAYING';
+    this.lastFrameTime = performance.now();
+    this.renderer.domElement.focus({ preventScroll: true });
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
   private applyReadyCamera(dt: number, snap: boolean): void {
@@ -4054,6 +4361,14 @@ export class GameEngine {
         bufferedTurn: this.bufferedTurn,
       },
       boneScreenPos,
+      continueCountdown: this.continueCountdown,
+      continueCountdownMax: CONTINUE_COUNTDOWN_SEC,
+      continueBoneCost: getContinueBoneCost(this.boneContinuesUsedThisRun),
+      canWatchAdContinue: canUseAdContinue(this.adContinuesUsedThisRun),
+      adMockTimer: this.adMockTimer,
+      adMockDuration: CONTINUE_AD_MOCK_SEC,
+      adMockTagline: this.adMockTagline,
+      continuesUsedThisRun: this.boneContinuesUsedThisRun + this.adContinuesUsedThisRun,
       stats: {
         score: this.score,
         bestScore: this.bestScore,

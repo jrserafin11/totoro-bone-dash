@@ -44,6 +44,9 @@ export interface HudCallbacks {
   onTurnRight: () => void;
   onQuickRestart: () => void;
   onBackToTitle: () => void;
+  onContinueWatchAd: () => void;
+  onContinueWithBones: () => void;
+  onContinueDecline: () => void;
 }
 
 interface PopupSlot {
@@ -181,6 +184,18 @@ export class HUD {
   private readonly pauseZoneFill: HTMLDivElement;
   private readonly pauseSweepRow: HTMLDivElement;
   private readonly pauseMissionsList: HTMLDivElement;
+
+  private readonly continueModal: HTMLDivElement;
+  private readonly continueCountdownRing: HTMLDivElement;
+  private readonly continueCountdownNum: HTMLSpanElement;
+  private readonly continueAdBtn: HTMLButtonElement;
+  private readonly continueBonesBtn: HTMLButtonElement;
+  private readonly continueBankNote: HTMLDivElement;
+
+  private readonly adMockModal: HTMLDivElement;
+  private readonly adMockTaglineEl: HTMLDivElement;
+  private readonly adMockBarFill: HTMLDivElement;
+  private readonly adMockStatusEl: HTMLDivElement;
 
   private readonly gameOverModal: HTMLDivElement;
   private readonly goHeadline: HTMLHeadingElement;
@@ -825,30 +840,102 @@ export class HUD {
     this.pauseModal.querySelector('#btn-pause-title')!.addEventListener('click', () => this.callbacks.onBackToTitle());
     this.root.appendChild(this.pauseModal);
 
-    // GAME OVER MODAL
+    // CONTINUE PROMPT MODAL ("SAVE TOTORO?!")
+    this.continueModal = document.createElement('div');
+    this.continueModal.id = 'continue-modal';
+    this.continueModal.className = 'modal-backdrop continue-backdrop hidden';
+    this.continueModal.setAttribute('data-ui-control', 'true');
+    this.continueModal.innerHTML = `
+      <div class="continue-card">
+        <div class="continue-bullseye-head">
+          <div class="continue-head-rings">
+            <div class="continue-ribbon">SAVE TOTORO?!</div>
+          </div>
+          <div class="continue-countdown-ring" id="continue-countdown-ring" aria-live="polite">
+            <span id="continue-countdown-num">5</span>
+          </div>
+        </div>
+        <div class="continue-actions">
+          <button type="button" class="comic-btn continue-btn-ad" id="btn-continue-ad">📺 WATCH AD — FREE!</button>
+          <button type="button" class="comic-btn continue-btn-bones" id="btn-continue-bones">🦴 CONTINUE (25 🦴)</button>
+          <div class="continue-bank-note" id="continue-bank-note">Bank: 0 🦴</div>
+          <button type="button" class="comic-btn continue-btn-decline" id="btn-continue-decline">NO THANKS</button>
+        </div>
+      </div>
+    `;
+    this.continueCountdownRing = this.continueModal.querySelector('#continue-countdown-ring')!;
+    this.continueCountdownNum = this.continueModal.querySelector('#continue-countdown-num')!;
+    this.continueAdBtn = this.continueModal.querySelector('#btn-continue-ad')!;
+    this.continueBonesBtn = this.continueModal.querySelector('#btn-continue-bones')!;
+    this.continueBankNote = this.continueModal.querySelector('#continue-bank-note')!;
+    this.continueAdBtn.addEventListener('click', () => this.callbacks.onContinueWatchAd());
+    this.continueBonesBtn.addEventListener('click', () => this.callbacks.onContinueWithBones());
+    this.continueModal.querySelector('#btn-continue-decline')!.addEventListener('click', () => this.callbacks.onContinueDecline());
+    this.root.appendChild(this.continueModal);
+
+    // ACME COMMERCIAL BREAK MOCK AD MODAL
+    this.adMockModal = document.createElement('div');
+    this.adMockModal.id = 'ad-mock-modal';
+    this.adMockModal.className = 'modal-backdrop ad-mock-backdrop hidden';
+    this.adMockModal.setAttribute('data-ui-control', 'true');
+    this.adMockModal.innerHTML = `
+      <div class="ad-mock-card">
+        <div class="ad-mock-tv-badge">📺 ACME TV</div>
+        <div class="ad-mock-ribbon">ACME COMMERCIAL BREAK!</div>
+        <div class="ad-mock-screen">
+          <div class="ad-mock-static" aria-hidden="true"></div>
+          <div class="ad-mock-tagline" id="ad-mock-tagline">ACME RUBBER BONES — 99% SQUEAK!</div>
+        </div>
+        <div class="ad-mock-bar" aria-hidden="true">
+          <div class="ad-mock-bar-fill" id="ad-mock-bar-fill"></div>
+        </div>
+        <div class="ad-mock-status" id="ad-mock-status">Resuming run in 3s...</div>
+      </div>
+    `;
+    this.adMockTaglineEl = this.adMockModal.querySelector('#ad-mock-tagline')!;
+    this.adMockBarFill = this.adMockModal.querySelector('#ad-mock-bar-fill')!;
+    this.adMockStatusEl = this.adMockModal.querySelector('#ad-mock-status')!;
+    this.root.appendChild(this.adMockModal);
+
+    // GAME OVER MODAL (Looney Tunes "THAT'S ALL, FOLKS!" closing card)
     this.gameOverModal = document.createElement('div');
+    this.gameOverModal.id = 'gameover-modal';
     this.gameOverModal.className = 'modal-backdrop iris-backdrop hidden';
     this.gameOverModal.setAttribute('data-ui-control', 'true');
     this.gameOverModal.innerHTML = `
-      <div class="comic-modal gameover-card">
-        <div class="that-all-tag">THAT'S A WRAP!</div>
-        <h2 class="modal-title" id="go-headline">NABBED BY THE CATCHER!</h2>
-        <div class="go-best-badge hidden" id="go-new-best">★ NEW HIGH SCORE! ★</div>
-        <div class="go-score-big" id="go-score">0</div>
-        <div class="go-stats-grid">
+      <div class="comic-modal gameover-card lt-gameover-card">
+        <div class="go-lt-crest">
+          <div class="go-lt-ring go-lt-ring-outer">
+            <div class="go-lt-ring go-lt-ring-mid">
+              <div class="go-lt-ring go-lt-ring-inner">
+                <div class="go-lt-folks">THAT'S ALL,<br>FOLKS!</div>
+              </div>
+            </div>
+          </div>
+          <h2 class="go-reason-ribbon" id="go-headline">PINNED UNDER THE NET!</h2>
+        </div>
+        <div class="go-score-banner">
+          <div class="go-best-badge hidden" id="go-new-best">★ NEW HIGH SCORE! ★</div>
+          <div class="go-score-label">FINAL SCORE</div>
+          <div class="go-score-big" id="go-score">0</div>
+        </div>
+        <div class="go-stats-top">
           <div class="go-stat"><span>BEST</span><b id="go-best">0</b></div>
           <div class="go-stat"><span>DISTANCE</span><b id="go-dist">0m</b></div>
-          <div class="go-stat"><span>🦴 BONES</span><b id="go-bones">0</b></div>
-          <div class="go-stat"><span>🍗 CHICKENS</span><b id="go-chickens">0</b></div>
-          <div class="go-stat"><span>🐟 SALMON</span><b id="go-salmon">0</b></div>
+        </div>
+        <div class="go-treats-row">
+          <div class="go-treat-pill"><span>🦴</span><b id="go-bones">0</b><small>BONES</small></div>
+          <div class="go-treat-pill"><span>🍗</span><b id="go-chickens">0</b><small>CHICKENS</small></div>
+          <div class="go-treat-pill"><span>🐟</span><b id="go-salmon">0</b><small>SALMON</small></div>
         </div>
         <div class="go-milestones hidden" id="go-milestones"></div>
         <div class="go-stage-unlock hidden" id="go-stage-unlock"></div>
         <div class="go-next-unlock hidden" id="go-next-unlock"></div>
-        <div class="modal-actions">
-          <button type="button" class="comic-btn primary" id="btn-run-again">RUN AGAIN!</button>
+        <div class="go-actions-row">
+          <button type="button" class="comic-btn primary go-btn-run" id="btn-run-again">RUN AGAIN!</button>
+          <button type="button" class="comic-btn ghost go-btn-title" id="btn-go-title">TITLE</button>
         </div>
-        <div class="go-hotkey-hint">Tap Run Again (or Space / R) to replay from the bone</div>
+        <div class="go-hotkey-hint">Space / Enter / R: Run Again</div>
       </div>
     `;
     this.goHeadline = this.gameOverModal.querySelector('#go-headline')!;
@@ -864,6 +951,7 @@ export class HUD {
     this.goNextUnlock = this.gameOverModal.querySelector('#go-next-unlock')!;
 
     this.gameOverModal.querySelector('#btn-run-again')!.addEventListener('click', () => this.callbacks.onQuickRestart());
+    this.gameOverModal.querySelector('#btn-go-title')!.addEventListener('click', () => this.callbacks.onBackToTitle());
     this.root.appendChild(this.gameOverModal);
   }
 
@@ -1291,6 +1379,46 @@ export class HUD {
       this.pauseZoneFill.style.width = `${Math.round(snapshot.stageProgress * 100)}%`;
       this.renderRunSweepRow(snapshot);
       this.renderMissionsList(this.pauseMissionsList, snapshot.missions, 'pause');
+    }
+
+    // Continue Prompt Modal
+    const isContinuePrompt = snapshot.state === 'CONTINUE_PROMPT';
+    this.continueModal.classList.toggle('hidden', !isContinuePrompt);
+    if (isContinuePrompt) {
+      const pct = Math.max(
+        0,
+        Math.min(100, (snapshot.continueCountdown / Math.max(0.01, snapshot.continueCountdownMax)) * 100)
+      );
+      this.continueCountdownRing.style.setProperty('--cd-pct', `${pct.toFixed(1)}%`);
+      const ceilSec = Math.max(0, Math.ceil(snapshot.continueCountdown));
+      this.continueCountdownNum.textContent = String(ceilSec);
+      this.continueCountdownRing.classList.toggle('is-urgent', snapshot.continueCountdown <= 2.2);
+
+      this.continueAdBtn.disabled = !snapshot.canWatchAdContinue;
+      this.continueAdBtn.textContent = snapshot.canWatchAdContinue
+        ? '📺 WATCH AD — FREE!'
+        : '📺 AD USED THIS RUN';
+
+      const canAfford = snapshot.bank.bones >= snapshot.continueBoneCost;
+      this.continueBonesBtn.disabled = !canAfford;
+      this.continueBonesBtn.textContent = `🦴 CONTINUE (${snapshot.continueBoneCost} 🦴)`;
+      this.continueBankNote.textContent = canAfford
+        ? `Bank: ${snapshot.bank.bones.toLocaleString()} 🦴`
+        : `Need ${snapshot.continueBoneCost - snapshot.bank.bones} more 🦴 (Bank: ${snapshot.bank.bones.toLocaleString()})`;
+    }
+
+    // ACME Mock Commercial Break Modal
+    const isAdMock = snapshot.state === 'AD_MOCK';
+    this.adMockModal.classList.toggle('hidden', !isAdMock);
+    if (isAdMock) {
+      this.adMockTaglineEl.textContent = snapshot.adMockTagline;
+      const elapsedPct = Math.max(
+        0,
+        Math.min(100, ((snapshot.adMockDuration - snapshot.adMockTimer) / Math.max(0.01, snapshot.adMockDuration)) * 100)
+      );
+      this.adMockBarFill.style.width = `${elapsedPct.toFixed(1)}%`;
+      const secsLeft = Math.max(1, Math.ceil(snapshot.adMockTimer));
+      this.adMockStatusEl.textContent = `Resuming run in ${secsLeft}s...`;
     }
 
     // Game Over Modal

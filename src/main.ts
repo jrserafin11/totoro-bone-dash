@@ -11,9 +11,21 @@ if (!canvas || !hudRoot) {
 const engine = new GameEngine(canvas, hudRoot);
 
 if (import.meta.env.DEV) {
-  const devStage = new URLSearchParams(window.location.search).get('devMinigame');
+  const params = new URLSearchParams(window.location.search);
+  const devStage = params.get('devMinigame');
   if (devStage === 'park' || devStage === 'canyon') {
     window.setTimeout(() => engine.triggerDevMinigame(devStage), 120);
+  }
+  const devContinue = params.get('devContinue');
+  if (
+    devContinue === 'net' ||
+    devContinue === 'missed-turn' ||
+    devContinue === 'anvil' ||
+    devContinue === 'crash'
+  ) {
+    const devBonesRaw = params.get('devBones');
+    const devBones = devBonesRaw !== null ? Number(devBonesRaw) : undefined;
+    window.setTimeout(() => engine.triggerDevContinue(devContinue, devBones), 120);
   }
 }
 

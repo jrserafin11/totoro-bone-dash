@@ -509,6 +509,90 @@ export class SoundManager {
     osc.stop(now + 0.38);
   }
 
+  public playContinueRevive(): void {
+    // Upward cartoon spring-boing
+    this.playTone(190, 540, 0.24, 'triangle', 0.16);
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 880.0];
+    for (let i = 0; i < notes.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + 0.08 + i * 0.075;
+      const dur = i === notes.length - 1 ? 0.36 : 0.16;
+      osc.frequency.setValueAtTime(notes[i], t);
+      gain.gain.setValueAtTime(0.13, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.03);
+    }
+  }
+
+  public playAdBreakJingle(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    for (let i = 0; i < notes.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i === notes.length - 1 ? 'triangle' : 'square';
+      const t = now + i * 0.068;
+      const dur = i === notes.length - 1 ? 0.28 : 0.11;
+      osc.frequency.setValueAtTime(notes[i], t);
+      gain.gain.setValueAtTime(i === notes.length - 1 ? 0.12 : 0.075, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    }
+  }
+
+  public playThatsAllFolks(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Playful comical descending-then-resolving slide whistle note
+    const slideOsc = ctx.createOscillator();
+    const slideGain = ctx.createGain();
+    slideOsc.type = 'sine';
+    slideOsc.frequency.setValueAtTime(520, now);
+    slideOsc.frequency.exponentialRampToValueAtTime(240, now + 0.18);
+    slideOsc.frequency.exponentialRampToValueAtTime(392, now + 0.34);
+    slideGain.gain.setValueAtTime(0.11, now);
+    slideGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    slideOsc.connect(slideGain).connect(ctx.destination);
+    slideOsc.start(now);
+    slideOsc.stop(now + 0.4);
+
+    // Vintage warm closing cartoon cadence (G -> C major chord)
+    const melody = [
+      { freq: 392.0, t: 0.26, dur: 0.16, vol: 0.11 },
+      { freq: 493.88, t: 0.38, dur: 0.16, vol: 0.11 },
+      { freq: 523.25, t: 0.5, dur: 0.55, vol: 0.13 },
+      { freq: 329.63, t: 0.5, dur: 0.55, vol: 0.09 },
+      { freq: 261.63, t: 0.5, dur: 0.55, vol: 0.1 },
+    ];
+    for (const note of melody) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const start = now + note.t;
+      osc.frequency.setValueAtTime(note.freq, start);
+      gain.gain.setValueAtTime(note.vol, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + note.dur);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + note.dur + 0.03);
+    }
+  }
+
   private getReadyContext(): AudioContext | null {
     if (this.muted) return null;
     const ctx = this.ensureContext();

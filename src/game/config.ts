@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type {
   AccessoryDef,
   BiomeId,
+  CaptureReason,
   CollectibleKind,
   DirIndex,
   JunctionKind,
@@ -1652,3 +1653,159 @@ export const SNAKE_PER_BONE_BONUS = 2;
 export const SNAKE_PER_BONE_SCORE = 50;
 export const SNAKE_JACKPOT_BONUS_BONES = 25;
 export const SNAKE_JACKPOT_BONUS_SCORE = 500;
+
+// Post-Capture Looney Tunes Continue & ACME Mock Commercial
+export const CONTINUE_COUNTDOWN_SEC = 5.0;
+export const CONTINUE_BONE_COSTS = [25, 50, 100, 200] as const;
+export const CONTINUE_MAX_AD_PER_RUN = 1;
+export const CONTINUE_AD_MOCK_SEC = 2.5;
+export const CONTINUE_SAFE_RUNWAY_M = 45;
+export const CONTINUE_GRACE_SEC = 2.2;
+export const CONTINUE_RAMP_SEC = 1.5;
+export const CONTINUE_RAMP_START_SCALE = 0.65;
+
+export const ACME_MOCK_AD_TAGLINES = [
+  'ACME RUBBER BONES — 99% SQUEAK!',
+  'ACME ROCKET ROLLERSKATES — NOW WITH BRAKES!',
+  'ACME PORTABLE HOLES — JUST ADD WALL!',
+  'ACME INSTANT TUNNEL PAINT — FOOLS EVERY DOGCATCHER!',
+  'ACME GIANT RUBBER BANDS — GUARANTEED BOING!',
+] as const;
+
+export function getContinueBoneCost(continuesUsed: number): number {
+  const idx = clamp(Math.floor(continuesUsed), 0, CONTINUE_BONE_COSTS.length - 1);
+  return CONTINUE_BONE_COSTS[idx];
+}
+
+export function canUseAdContinue(adContinuesUsed: number): boolean {
+  return adContinuesUsed < CONTINUE_MAX_AD_PER_RUN;
+}
+
+export function pickAcmeMockAdTagline(index: number): string {
+  const len = ACME_MOCK_AD_TAGLINES.length;
+  const wrapped = ((Math.floor(index) % len) + len) % len;
+  return ACME_MOCK_AD_TAGLINES[wrapped];
+}
+
+export function computeContinueSpeedScale(rampRemainingSec: number): number {
+  if (rampRemainingSec <= 0 || CONTINUE_RAMP_SEC <= 0) return 1.0;
+  const progress = clamp(1 - rampRemainingSec / CONTINUE_RAMP_SEC, 0, 1);
+  const eased = 1 - Math.pow(1 - progress, 2);
+  return CONTINUE_RAMP_START_SCALE + (1 - CONTINUE_RAMP_START_SCALE) * eased;
+}
+
+export function applyBoneContinueCost(
+  bankBones: number,
+  boneContinuesUsed: number
+): {
+  success: boolean;
+  cost: number;
+  nextBankBones: number;
+  nextBoneContinuesUsed: number;
+} {
+  const cost = getContinueBoneCost(boneContinuesUsed);
+  if (bankBones < cost) {
+    return {
+      success: false,
+      cost,
+      nextBankBones: bankBones,
+      nextBoneContinuesUsed: boneContinuesUsed,
+    };
+  }
+  return {
+    success: true,
+    cost,
+    nextBankBones: bankBones - cost,
+    nextBoneContinuesUsed: boneContinuesUsed + 1,
+  };
+}
+
+export function resolveContinueReviveBranch(input: {
+  totoroS: number;
+  segmentLength: number;
+  junctionKind: JunctionKind;
+  hasLeftBranch: boolean;
+  hasRightBranch: boolean;
+  segmentId: number;
+  targetLane: number;
+  captureReason: CaptureReason;
+}): {
+  needsBranchAdvance: boolean;
+  turnDir: -1 | 0 | 1;
+  reviveS: number;
+} {
+  const nearOrPastJunction =
+    input.junctionKind !== 'straight' &&
+    (input.captureReason === 'missed-turn' || input.totoroS >= input.segmentLength - 1.0);
+
+  if (nearOrPastJunction && (input.hasLeftBranch || input.hasRightBranch)) {
+    let picked: -1 | 1;
+    if (input.junctionKind === 'left' && input.hasLeftBranch) {
+      picked = -1;
+    } else if (input.junctionKind === 'right' && input.hasRightBranch) {
+      picked = 1;
+    } else if (input.hasLeftBranch && !input.hasRightBranch) {
+      picked = -1;
+    } else if (input.hasRightBranch && !input.hasLeftBranch) {
+      picked = 1;
+    } else if (input.targetLane < 0) {
+      picked = -1;
+    } else if (input.targetLane > 0) {
+      picked = 1;
+    } else {
+      picked = input.segmentId % 2 === 0 ? -1 : 1;
+    }
+    return {
+      needsBranchAdvance: true,
+      turnDir: picked,
+      reviveS: 4.0,
+    };
+  }
+
+  return {
+    needsBranchAdvance: false,
+    turnDir: 0,
+    reviveS: clamp(input.totoroS, 2.0, Math.max(2.0, input.segmentLength - 4.0)),
+  };
+}
+
+export function pickSafeReviveLane(
+  platforms: readonly {
+    lane: -1 | 0 | 1;
+    startS: number;
+    endS: number;
+    hasRamp?: boolean;
+    rampLength?: number;
+  }[],
+  reviveS: number
+): -1 | 0 | 1 {
+  const priority: readonly (-1 | 0 | 1)[] = [0, -1, 1];
+  for (const lane of priority) {
+    const blocked = platforms.some((p) => {
+      if (p.lane !== lane) return false;
+      const platStart = p.startS - (p.hasRamp ? (p.rampLength ?? 0) : 0);
+      return reviveS >= platStart - 1.5 && reviveS <= p.endS + 1.5;
+    });
+    if (!blocked) return lane;
+  }
+  for (const lane of priority) {
+    const blockedSolid = platforms.some(
+      (p) => p.lane === lane && reviveS >= p.startS - 1.0 && reviveS <= p.endS + 1.0
+    );
+    if (!blockedSolid) return lane;
+  }
+  return 0;
+}
+
+export function stepContinueCountdown(
+  remainingSec: number,
+  dt: number,
+  paused: boolean
+): { remainingSec: number; expired: boolean } {
+  if (paused) {
+    const safe = Math.max(0, remainingSec);
+    return { remainingSec: safe, expired: safe <= 0 };
+  }
+  const next = Math.max(0, remainingSec - Math.max(0, dt));
+  return { remainingSec: next, expired: next <= 0 };
+}

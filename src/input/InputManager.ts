@@ -18,6 +18,9 @@ export interface InputCallbacks {
   onCloseModal: () => void;
   isGameOverState: () => boolean;
   isMinigameState?: () => boolean;
+  isContinuePromptState?: () => boolean;
+  isAdMockState?: () => boolean;
+  onDeclineContinue?: () => void;
   getReadyBoneTarget: () => THREE.Object3D | null;
 }
 
@@ -84,6 +87,21 @@ export class InputManager {
     }
 
     if (this.callbacks.isMinigameState?.()) {
+      return;
+    }
+
+    if (this.callbacks.isAdMockState?.()) {
+      if (code === 'Escape' || code === 'Enter') {
+        e.preventDefault();
+      }
+      return;
+    }
+
+    if (this.callbacks.isContinuePromptState?.()) {
+      if (code === 'Escape') {
+        e.preventDefault();
+        this.callbacks.onDeclineContinue?.();
+      }
       return;
     }
 
@@ -173,7 +191,13 @@ export class InputManager {
   };
 
   private handleTouchStart = (e: TouchEvent): void => {
-    if (this.callbacks.isMinigameState?.()) return;
+    if (
+      this.callbacks.isMinigameState?.() ||
+      this.callbacks.isContinuePromptState?.() ||
+      this.callbacks.isAdMockState?.()
+    ) {
+      return;
+    }
     if (e.touches.length === 0) return;
     const t = e.touches[0];
     this.touchStartX = t.clientX;
@@ -182,7 +206,13 @@ export class InputManager {
   };
 
   private handleTouchMove = (e: TouchEvent): void => {
-    if (this.callbacks.isMinigameState?.()) return;
+    if (
+      this.callbacks.isMinigameState?.() ||
+      this.callbacks.isContinuePromptState?.() ||
+      this.callbacks.isAdMockState?.()
+    ) {
+      return;
+    }
     if (e.touches.length === 0) return;
     e.preventDefault();
 
