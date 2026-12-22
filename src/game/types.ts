@@ -396,6 +396,8 @@ export interface HudSnapshot {
   muted: boolean;
   musicMuted: boolean;
   sfxMuted: boolean;
+  musicVolume: number;
+  sfxVolume: number;
   score: number;
   bestScore: number;
   distance: number;

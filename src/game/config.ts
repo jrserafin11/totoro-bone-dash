@@ -612,11 +612,21 @@ export const STAMP_CARD_SLOTS: StampSlotDef[] = [
   },
 ];
 
+export const DEFAULT_MUSIC_VOLUME = 0.75;
+export const DEFAULT_SFX_VOLUME = 0.85;
+
+export function clampAudioVolume(value: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.min(1, value));
+}
+
 export const STORAGE_KEYS = {
   bestScore: 'totoro_bone_dash_best_v1',
   muted: 'totoro_bone_dash_muted_v1',
   musicMuted: 'totoro_bone_dash_music_muted_v1',
   sfxMuted: 'totoro_bone_dash_sfx_muted_v1',
+  musicVolume: 'totoro_bone_dash_music_vol_v1',
+  sfxVolume: 'totoro_bone_dash_sfx_vol_v1',
   pace: 'totoro_bone_dash_pace_v3',
   bank: 'totoro_bone_dash_bank_v1',
   stages: 'totoro_bone_dash_stages_v1',

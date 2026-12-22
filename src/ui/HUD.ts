@@ -41,6 +41,9 @@ export interface HudCallbacks {
   onToggleMute: () => void;
   onToggleMusic: () => void;
   onToggleSfx: () => void;
+  onSetMusicVolume: (volume: number) => void;
+  onSetSfxVolume: (volume: number) => void;
+  onPreviewSfxVolume: () => void;
   onTogglePause: () => void;
   onTurnLeft: () => void;
   onTurnRight: () => void;
@@ -187,8 +190,14 @@ export class HUD {
   private readonly pauseZoneFill: HTMLDivElement;
   private readonly pauseSweepRow: HTMLDivElement;
   private readonly pauseMissionsList: HTMLDivElement;
+  private readonly pauseMusicRow: HTMLDivElement;
+  private readonly pauseSfxRow: HTMLDivElement;
   private readonly pauseMusicBtn: HTMLButtonElement;
   private readonly pauseSfxBtn: HTMLButtonElement;
+  private readonly pauseMusicSlider: HTMLInputElement;
+  private readonly pauseSfxSlider: HTMLInputElement;
+  private readonly pauseMusicPct: HTMLSpanElement;
+  private readonly pauseSfxPct: HTMLSpanElement;
 
   private readonly resumeCountdownOverlay: HTMLDivElement;
   private readonly resumeCountdownKicker: HTMLDivElement;
@@ -844,9 +853,19 @@ export class HUD {
           <div class="missions-head"><span>🎯 ACTIVE GOALS</span></div>
           <div class="missions-list" id="pause-missions-list"></div>
         </div>
-        <div class="pause-audio-row" role="group" aria-label="Audio Settings">
-          <button type="button" class="pause-audio-btn" id="btn-pause-music">🎵 MUSIC: ON</button>
-          <button type="button" class="pause-audio-btn" id="btn-pause-sfx">🔊 SFX: ON</button>
+        <div class="pause-audio-panel" role="group" aria-label="Audio Settings">
+          <div class="pause-vol-row" id="pause-music-row">
+            <button type="button" class="pause-vol-icon-btn" id="btn-pause-music" aria-label="Toggle Music">🎵</button>
+            <span class="pause-vol-label">MUSIC</span>
+            <input type="range" class="pause-vol-slider" id="slider-pause-music" min="0" max="100" step="1" value="75" aria-label="Music Volume" />
+            <span class="pause-vol-pct" id="pct-pause-music">75%</span>
+          </div>
+          <div class="pause-vol-row" id="pause-sfx-row">
+            <button type="button" class="pause-vol-icon-btn" id="btn-pause-sfx" aria-label="Toggle SFX">🔊</button>
+            <span class="pause-vol-label">SFX</span>
+            <input type="range" class="pause-vol-slider" id="slider-pause-sfx" min="0" max="100" step="1" value="85" aria-label="SFX Volume" />
+            <span class="pause-vol-pct" id="pct-pause-sfx">85%</span>
+          </div>
         </div>
         <div class="modal-actions">
           <button type="button" class="comic-btn primary pause-btn-resume" id="btn-resume">RESUME CHASE</button>
@@ -881,10 +900,25 @@ export class HUD {
     this.pauseZoneFill = this.pauseModal.querySelector('#pause-zone-fill')!;
     this.pauseSweepRow = this.pauseModal.querySelector('#pause-sweep-row')!;
     this.pauseMissionsList = this.pauseModal.querySelector('#pause-missions-list')!;
+    this.pauseMusicRow = this.pauseModal.querySelector('#pause-music-row')!;
+    this.pauseSfxRow = this.pauseModal.querySelector('#pause-sfx-row')!;
     this.pauseMusicBtn = this.pauseModal.querySelector('#btn-pause-music')!;
     this.pauseSfxBtn = this.pauseModal.querySelector('#btn-pause-sfx')!;
+    this.pauseMusicSlider = this.pauseModal.querySelector('#slider-pause-music')!;
+    this.pauseSfxSlider = this.pauseModal.querySelector('#slider-pause-sfx')!;
+    this.pauseMusicPct = this.pauseModal.querySelector('#pct-pause-music')!;
+    this.pauseSfxPct = this.pauseModal.querySelector('#pct-pause-sfx')!;
     this.pauseMusicBtn.addEventListener('click', () => this.callbacks.onToggleMusic());
     this.pauseSfxBtn.addEventListener('click', () => this.callbacks.onToggleSfx());
+    this.pauseMusicSlider.addEventListener('input', () => {
+      this.callbacks.onSetMusicVolume(Number(this.pauseMusicSlider.value) / 100);
+    });
+    this.pauseSfxSlider.addEventListener('input', () => {
+      this.callbacks.onSetSfxVolume(Number(this.pauseSfxSlider.value) / 100);
+    });
+    this.pauseSfxSlider.addEventListener('change', () => {
+      this.callbacks.onPreviewSfxVolume();
+    });
     this.pauseModal.querySelector('#btn-resume')!.addEventListener('click', () => this.callbacks.onTogglePause());
     this.pauseModal.querySelector('#btn-pause-restart')!.addEventListener('click', () => this.callbacks.onQuickRestart());
     this.pauseModal.querySelector('#btn-pause-title')!.addEventListener('click', () => this.callbacks.onBackToTitle());
@@ -1436,24 +1470,32 @@ export class HUD {
       this.renderRunSweepRow(snapshot);
       this.renderMissionsList(this.pauseMissionsList, snapshot.missions, 'pause');
 
-      const musicEffectivelyOff = snapshot.muted || snapshot.musicMuted;
-      const sfxEffectivelyOff = snapshot.muted || snapshot.sfxMuted;
-      this.pauseMusicBtn.textContent = snapshot.muted
-        ? '🔇 MUSIC: OFF'
-        : snapshot.musicMuted
-          ? '🎵 MUSIC: OFF'
-          : '🎵 MUSIC: ON';
-      this.pauseSfxBtn.textContent = snapshot.muted
-        ? '🔇 SFX: OFF'
-        : snapshot.sfxMuted
-          ? '🔊 SFX: OFF'
-          : '🔊 SFX: ON';
+      const musicPct = Math.round(snapshot.musicVolume * 100);
+      const sfxPct = Math.round(snapshot.sfxVolume * 100);
+      const musicEffectivelyOff = snapshot.muted || snapshot.musicMuted || musicPct === 0;
+      const sfxEffectivelyOff = snapshot.muted || snapshot.sfxMuted || sfxPct === 0;
+
+      this.pauseMusicBtn.textContent = musicEffectivelyOff ? '🔇' : '🎵';
       this.pauseMusicBtn.classList.toggle('is-off', musicEffectivelyOff);
-      this.pauseMusicBtn.classList.toggle('is-master-muted', snapshot.muted);
       this.pauseMusicBtn.setAttribute('aria-pressed', String(!musicEffectivelyOff));
+      this.pauseMusicRow.classList.toggle('is-muted', musicEffectivelyOff);
+      this.pauseMusicRow.classList.toggle('is-master-muted', snapshot.muted);
+      if (this.pauseMusicSlider.value !== String(musicPct)) {
+        this.pauseMusicSlider.value = String(musicPct);
+      }
+      this.pauseMusicSlider.style.setProperty('--vol-pct', `${musicPct}%`);
+      this.pauseMusicPct.textContent = `${musicPct}%`;
+
+      this.pauseSfxBtn.textContent = sfxEffectivelyOff ? '🔇' : '🔊';
       this.pauseSfxBtn.classList.toggle('is-off', sfxEffectivelyOff);
-      this.pauseSfxBtn.classList.toggle('is-master-muted', snapshot.muted);
       this.pauseSfxBtn.setAttribute('aria-pressed', String(!sfxEffectivelyOff));
+      this.pauseSfxRow.classList.toggle('is-muted', sfxEffectivelyOff);
+      this.pauseSfxRow.classList.toggle('is-master-muted', snapshot.muted);
+      if (this.pauseSfxSlider.value !== String(sfxPct)) {
+        this.pauseSfxSlider.value = String(sfxPct);
+      }
+      this.pauseSfxSlider.style.setProperty('--vol-pct', `${sfxPct}%`);
+      this.pauseSfxPct.textContent = `${sfxPct}%`;
     }
 
     // Unified 3-2-1 GO! Resume Countdown Overlay

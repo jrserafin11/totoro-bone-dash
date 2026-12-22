@@ -583,6 +583,21 @@ export class GameEngine {
         this.sound.toggleSfxMuted();
         this.hud.update(this.buildHudSnapshot(), 0, this.camera);
       },
+      onSetMusicVolume: (volume) => {
+        this.unlockAudio();
+        this.music.setMusicVolume(volume, { autoUnmute: true });
+        this.syncMusic();
+        this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+      },
+      onSetSfxVolume: (volume) => {
+        this.unlockAudio();
+        this.sound.setSfxVolume(volume, { autoUnmute: true });
+        this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+      },
+      onPreviewSfxVolume: () => {
+        this.unlockAudio();
+        this.sound.playVolumePreview();
+      },
       onTogglePause: () => this.togglePause(),
       onTurnLeft: () => this.requestTurn(-1),
       onTurnRight: () => this.requestTurn(1),
@@ -4606,6 +4621,8 @@ export class GameEngine {
       muted: this.sound.isMuted(),
       musicMuted: this.music.isMusicMuted(),
       sfxMuted: this.sound.isSfxMuted(),
+      musicVolume: this.music.getMusicVolume(),
+      sfxVolume: this.sound.getSfxVolume(),
       powerProfile: {
         slot2Unlocked: this.powerProfile.slot2Unlocked,
         equippedLoadout: [...this.powerProfile.equippedLoadout] as [PowerUpId, PowerUpId],

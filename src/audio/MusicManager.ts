@@ -1,4 +1,4 @@
-import { STORAGE_KEYS } from '../game/config';
+import { clampAudioVolume, DEFAULT_MUSIC_VOLUME, STORAGE_KEYS } from '../game/config';
 import type { GameState, StageId } from '../game/types';
 import type { SoundManager } from './SoundManager';
 
@@ -46,11 +46,38 @@ export const MUSIC_DANGER_TEMPO_MULT = 1.08;
 export const MUSIC_ZOOMIES_TEMPO_MULT = 1.20;
 export const MUSIC_SLOWMO_TEMPO_MULT = 0.66;
 
-export const MUSIC_FULL_FILTER_HZ = 14000;
-export const MUSIC_MENU_FILTER_HZ = 7800;
+// Warmer, phone-speaker-friendly low-pass ceilings (softened from shrill high treble)
+export const MUSIC_FULL_FILTER_HZ = 6800;
+export const MUSIC_MENU_FILTER_HZ = 4200;
 export const MUSIC_READY_FILTER_HZ = MUSIC_MENU_FILTER_HZ;
-export const MUSIC_COUNTDOWN_FILTER_HZ = 2200;
-export const MUSIC_SLOWMO_FILTER_HZ = 1100;
+export const MUSIC_CAUGHT_FILTER_HZ = 5200;
+export const MUSIC_COUNTDOWN_FILTER_HZ = 2000;
+export const MUSIC_SLOWMO_FILTER_HZ = 950;
+
+// Warm mid-register lead transposition (-12 semitones across all themes, capped comfortably)
+export const THEME_LEAD_TRANSPOSE: Record<MusicTheme, number> = {
+  menu: -12,
+  park: -12,
+  canyon: -12,
+  minigame: -12,
+  caught: -12,
+  ad_mock: -12,
+};
+export const MAX_LEAD_MIDI = 80; // G#5 ceiling keeps Zoomies lift exciting without piercing
+
+// Classic 4-note muted-trombone "wah-wah-wah-waaaaah" gag (Bb3 -> A3 -> Ab3 -> G3)
+export const CAUGHT_STING_DELAY_SEC = 0.35;
+export const CAUGHT_STING_GAIN_MULT = 1.6;
+export const CAUGHT_STING_NOTES_MIDI = [58, 57, 56, 55] as const;
+export const CAUGHT_STING_HANDOFF_SEC = 2.05;
+
+export function getEffectiveLeadMidi(
+  baseMidi: number,
+  theme: MusicTheme,
+  melodySemitoneShift = 0
+): number {
+  return Math.min(MAX_LEAD_MIDI, Math.max(48, baseMidi + THEME_LEAD_TRANSPOSE[theme] + melodySemitoneShift));
+}
 
 const SCHEDULER_INTERVAL_MS = 40;
 const SCHEDULE_AHEAD_SEC = 0.13;
@@ -137,7 +164,7 @@ export function resolveMusicParams(input: MusicStateInput): MusicParams {
       bpm: baseBpm,
       tempoMult: 1,
       gain: MUSIC_CAUGHT_GAIN,
-      filterHz: 9500,
+      filterHz: MUSIC_CAUGHT_FILTER_HZ,
       melodySemitoneShift: 0,
       percBoost: 0.72,
       bassBoost: 1.05,
@@ -717,6 +744,7 @@ function getThemeScore(theme: MusicTheme): ThemeScore {
 export class MusicManager {
   private readonly sound: SoundManager;
   private musicMuted: boolean;
+  private musicVolume: number;
 
   private masterGain: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
@@ -729,6 +757,7 @@ export class MusicManager {
   private stepIndex = 0;
   private activeTheme: MusicTheme = 'menu';
   private activeParams: MusicParams;
+  private caughtStingEndsAt = 0;
   private contextLost = false;
   private documentHidden = false;
   private disposed = false;
@@ -736,6 +765,7 @@ export class MusicManager {
   constructor(sound: SoundManager) {
     this.sound = sound;
     this.musicMuted = this.readFlag(STORAGE_KEYS.musicMuted);
+    this.musicVolume = this.readVolume(STORAGE_KEYS.musicVolume, DEFAULT_MUSIC_VOLUME);
     this.activeParams = resolveMusicParams({
       state: 'READY',
       stage: 'park',
@@ -762,6 +792,34 @@ export class MusicManager {
   public toggleMusicMuted(): boolean {
     this.setMusicMuted(!this.musicMuted);
     return this.musicMuted;
+  }
+
+  public getMusicVolume(): number {
+    return this.musicVolume;
+  }
+
+  public setMusicVolume(volume: number, options?: { autoUnmute?: boolean }): number {
+    const next = clampAudioVolume(volume, this.musicVolume);
+    this.musicVolume = next;
+    this.writeNumber(STORAGE_KEYS.musicVolume, next);
+    if (options?.autoUnmute && next > 0 && this.musicMuted) {
+      this.musicMuted = false;
+      this.writeFlag(STORAGE_KEYS.musicMuted, false);
+    }
+    if (this.musicMuted || this.sound.isMuted()) {
+      this.stopScheduler();
+    } else if (this.wiredCtx && this.masterGain && this.musicFilter) {
+      this.applyBusParameters(this.wiredCtx, this.activeParams, 0.025);
+      if (this.activeParams.shouldPlay && !this.disposed && !this.contextLost && !this.documentHidden) {
+        this.ensureBusAndStart();
+      }
+    }
+    return this.musicVolume;
+  }
+
+  public getEffectiveMusicGain(baseGain = this.activeParams.gain): number {
+    if (this.musicMuted || this.sound.isMuted() || !this.activeParams.shouldPlay) return 0;
+    return baseGain * this.musicVolume;
   }
 
   public isSchedulerRunning(): boolean {
@@ -810,6 +868,9 @@ export class MusicManager {
     if (themeChanged) {
       this.activeTheme = nextParams.theme;
       this.stepIndex = 0;
+      if (nextParams.theme !== 'caught') {
+        this.caughtStingEndsAt = 0;
+      }
     }
 
     const canAudiblyPlay =
@@ -845,8 +906,10 @@ export class MusicManager {
   }
 
   /**
-   * Brief classic Looney Tunes descending slapstick "wah-wah-waaah" / slide-sputter sting
-   * that immediately drops into the continuous 'caught' comedic loop.
+   * Iconic Looney Tunes 4-note muted-trombone "WAH - WAH - WAH - WAAAAAH" gag
+   * (Bb3 -> A3 -> Ab3 -> G3 with wah filter sweep, downward pitch bend & comic vibrato
+   * on the long final note), delayed 0.35s past the initial net slam so it rings out
+   * unmistakably before handing off cleanly into the sneaky comedic 'caught' Continue loop.
    */
   public playCaughtSting(): void {
     if (this.disposed || this.musicMuted || this.sound.isMuted() || this.contextLost || this.documentHidden) {
@@ -858,65 +921,101 @@ export class MusicManager {
     if (!this.musicFilter || !this.masterGain) return;
 
     const now = ctx.currentTime;
+    const stingStart = now + CAUGHT_STING_DELAY_SEC;
+    const stingGain = Math.min(0.55, MUSIC_CAUGHT_GAIN * CAUGHT_STING_GAIN_MULT * this.musicVolume);
+
+    this.caughtStingEndsAt = now + CAUGHT_STING_HANDOFF_SEC;
     this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setTargetAtTime(MUSIC_CAUGHT_GAIN * 1.15, now, 0.02);
-    this.musicFilter.frequency.setTargetAtTime(MUSIC_FULL_FILTER_HZ, now, 0.03);
+    // Keep bus low through the net-slam thud, then swell prominently for the trombone gag
+    this.masterGain.gain.setTargetAtTime(0.04 * this.musicVolume, now, 0.025);
+    this.masterGain.gain.setTargetAtTime(stingGain, stingStart - 0.04, 0.03);
+    this.musicFilter.frequency.setTargetAtTime(MUSIC_CAUGHT_FILTER_HZ, now, 0.03);
 
-    // Descending cartoon slide-sputter + "wah-wah-waaah!" trombone wobble
-    const wahNotes = [
-      { startHz: 392, endHz: 370, delay: 0.0, dur: 0.14, gain: 0.16 },
-      { startHz: 370, endHz: 349, delay: 0.14, dur: 0.14, gain: 0.16 },
-      { startHz: 349, endHz: 247, delay: 0.28, dur: 0.34, gain: 0.19 },
+    // 4 classic descending chromatic muted-trombone notes: Bb3 -> A3 -> Ab3 -> G3
+    const noteSpecs = [
+      { midi: CAUGHT_STING_NOTES_MIDI[0], offset: 0.0, dur: 0.28, droop: 0.965, vibrato: false, gain: 0.32 },
+      { midi: CAUGHT_STING_NOTES_MIDI[1], offset: 0.31, dur: 0.28, droop: 0.965, vibrato: false, gain: 0.32 },
+      { midi: CAUGHT_STING_NOTES_MIDI[2], offset: 0.62, dur: 0.28, droop: 0.960, vibrato: false, gain: 0.33 },
+      { midi: CAUGHT_STING_NOTES_MIDI[3], offset: 0.93, dur: 0.72, droop: 0.91, vibrato: true, gain: 0.38 },
     ];
-    for (const n of wahNotes) {
-      const t = now + n.delay;
-      const osc = ctx.createOscillator();
-      const lpf = ctx.createBiquadFilter();
-      const env = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(n.startHz, t);
-      osc.frequency.exponentialRampToValueAtTime(n.endHz, t + n.dur);
 
-      lpf.type = 'lowpass';
-      lpf.frequency.setValueAtTime(1600, t);
-      lpf.frequency.exponentialRampToValueAtTime(720, t + n.dur);
+    for (const n of noteSpecs) {
+      const t = stingStart + n.offset;
+      const startHz = midiToFreq(n.midi);
+      const endHz = startHz * n.droop;
+
+      const osc = ctx.createOscillator();
+      const sub = ctx.createOscillator();
+      const subGain = ctx.createGain();
+      const wahFilter = ctx.createBiquadFilter();
+      const env = ctx.createGain();
+
+      osc.type = 'sawtooth';
+      sub.type = 'triangle';
+
+      osc.frequency.setValueAtTime(startHz * 1.015, t);
+      osc.frequency.exponentialRampToValueAtTime(startHz, t + 0.04);
+      osc.frequency.exponentialRampToValueAtTime(endHz, t + n.dur);
+
+      sub.frequency.setValueAtTime((startHz * 1.015) * 0.5, t);
+      sub.frequency.exponentialRampToValueAtTime(startHz * 0.5, t + 0.04);
+      sub.frequency.exponentialRampToValueAtTime(endHz * 0.5, t + n.dur);
+      subGain.gain.value = 0.42;
+
+      // Muted-trombone "WAH" resonant filter opening & closing on each note
+      wahFilter.type = 'lowpass';
+      wahFilter.Q.value = 3.2;
+      wahFilter.frequency.setValueAtTime(520, t);
+      wahFilter.frequency.exponentialRampToValueAtTime(n.vibrato ? 1550 : 1380, t + Math.min(0.11, n.dur * 0.38));
+      wahFilter.frequency.exponentialRampToValueAtTime(540, t + n.dur);
+
+      let lfo: OscillatorNode | null = null;
+      let lfoGain: GainNode | null = null;
+      if (n.vibrato) {
+        lfo = ctx.createOscillator();
+        lfoGain = ctx.createGain();
+        lfo.type = 'sine';
+        lfo.frequency.value = 5.5;
+        lfoGain.gain.setValueAtTime(0.0, t);
+        lfoGain.gain.linearRampToValueAtTime(5.2, t + 0.16);
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.frequency);
+        lfo.start(t);
+        lfo.stop(t + n.dur + 0.03);
+      }
 
       env.gain.setValueAtTime(0.0001, t);
-      env.gain.linearRampToValueAtTime(n.gain, t + 0.015);
+      env.gain.linearRampToValueAtTime(n.gain, t + 0.032);
+      env.gain.exponentialRampToValueAtTime(n.gain * 0.78, t + n.dur * 0.65);
       env.gain.exponentialRampToValueAtTime(0.0001, t + n.dur);
 
-      osc.connect(lpf);
-      lpf.connect(env);
+      osc.connect(wahFilter);
+      sub.connect(subGain);
+      subGain.connect(wahFilter);
+      wahFilter.connect(env);
       env.connect(this.musicFilter);
+
+      const capturedLfo = lfo;
+      const capturedLfoGain = lfoGain;
       osc.onended = () => {
         osc.disconnect();
-        lpf.disconnect();
+        sub.disconnect();
+        subGain.disconnect();
+        wahFilter.disconnect();
         env.disconnect();
+        capturedLfo?.disconnect();
+        capturedLfoGain?.disconnect();
       };
+
       osc.start(t);
-      osc.stop(t + n.dur + 0.02);
+      sub.start(t);
+      const stopAt = t + n.dur + 0.03;
+      osc.stop(stopAt);
+      sub.stop(stopAt);
     }
 
-    // Brief playful slide whistle sputter accent on top
-    const slide = ctx.createOscillator();
-    const sEnv = ctx.createGain();
-    slide.type = 'sine';
-    slide.frequency.setValueAtTime(980, now);
-    slide.frequency.exponentialRampToValueAtTime(310, now + 0.26);
-    sEnv.gain.setValueAtTime(0.0001, now);
-    sEnv.gain.linearRampToValueAtTime(0.09, now + 0.012);
-    sEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
-    slide.connect(sEnv);
-    sEnv.connect(this.musicFilter);
-    slide.onended = () => {
-      slide.disconnect();
-      sEnv.disconnect();
-    };
-    slide.start(now);
-    slide.stop(now + 0.30);
-
-    // Let the comedic sting ring cleanly right before beat 1 of the 'caught' loop drops in
-    this.nextNoteTime = Math.max(this.nextNoteTime, now + 0.50);
+    // Hand off seamlessly into the sneaky comedic 'caught' Continue loop after the final "waaaaah"
+    this.nextNoteTime = Math.max(this.nextNoteTime, now + CAUGHT_STING_HANDOFF_SEC);
   }
 
   /**
@@ -924,6 +1023,7 @@ export class MusicManager {
    * Stops the loop cleanly first and settles quietly afterward.
    */
   public playGameOverFinale(): void {
+    this.caughtStingEndsAt = 0;
     this.stopScheduler();
     if (this.disposed || this.musicMuted || this.sound.isMuted() || this.contextLost || this.documentHidden) {
       return;
@@ -935,28 +1035,29 @@ export class MusicManager {
 
     const now = ctx.currentTime;
     this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setTargetAtTime(MUSIC_BASE_GAIN * 0.95, now, 0.02);
+    this.masterGain.gain.setTargetAtTime(MUSIC_BASE_GAIN * 0.95 * this.musicVolume, now, 0.02);
     this.musicFilter.frequency.setTargetAtTime(MUSIC_FULL_FILTER_HZ, now, 0.03);
 
-    // Classic G7 -> C major Looney Tunes banjo/xylophone run + warm brass button chord
+    // Classic G7 -> C major Looney Tunes banjo/xylophone run in warm mid-register
     const run = [
-      { midi: 79, delay: 0.0, dur: 0.12, gain: 0.14 }, // G5
-      { midi: 76, delay: 0.10, dur: 0.12, gain: 0.13 }, // E5
-      { midi: 74, delay: 0.20, dur: 0.12, gain: 0.13 }, // D5
-      { midi: 71, delay: 0.30, dur: 0.14, gain: 0.14 }, // B4
+      { midi: 67, delay: 0.0, dur: 0.12, gain: 0.15 }, // G4
+      { midi: 64, delay: 0.10, dur: 0.12, gain: 0.14 }, // E4
+      { midi: 62, delay: 0.20, dur: 0.12, gain: 0.14 }, // D4
+      { midi: 59, delay: 0.30, dur: 0.14, gain: 0.15 }, // B3
     ];
     for (const n of run) {
       this.scheduleLeadNote(ctx, this.musicFilter, n.midi, now + n.delay, n.dur, n.gain, 'park');
     }
 
-    // Final bright C major brass "DA-DUNK!" button harmonized with SoundManager.playThatsAllFolks
-    this.scheduleBrassStab(ctx, this.musicFilter, [55, 59, 62, 65], now + 0.44, 0.14, 0.11);
-    this.scheduleBrassStab(ctx, this.musicFilter, [48, 60, 64, 67, 72], now + 0.62, 0.48, 0.14);
-    this.scheduleLeadNote(ctx, this.musicFilter, 84, now + 0.62, 0.44, 0.15, 'park');
+    // Final warm C major brass "DA-DUNK!" button harmonized with SoundManager.playThatsAllFolks
+    this.scheduleBrassStab(ctx, this.musicFilter, [55, 59, 62, 65], now + 0.44, 0.14, 0.12);
+    this.scheduleBrassStab(ctx, this.musicFilter, [48, 55, 60, 64, 67], now + 0.62, 0.48, 0.15);
+    this.scheduleLeadNote(ctx, this.musicFilter, 72, now + 0.62, 0.44, 0.16, 'park');
   }
 
   public dispose(): void {
     this.disposed = true;
+    this.caughtStingEndsAt = 0;
     this.stopScheduler();
     if (this.musicFilter) {
       try {
@@ -1009,7 +1110,7 @@ export class MusicManager {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = MUSIC_FULL_FILTER_HZ;
-    filter.Q.value = 0.7;
+    filter.Q.value = 0.65;
 
     const gain = ctx.createGain();
     gain.gain.value = 0;
@@ -1039,10 +1140,15 @@ export class MusicManager {
     this.hatBuffer = hBuf;
   }
 
-  private applyBusParameters(ctx: AudioContext, params: MusicParams): void {
+  private applyBusParameters(ctx: AudioContext, params: MusicParams, timeConstant = 0.07): void {
     if (!this.masterGain || !this.musicFilter) return;
     const now = ctx.currentTime;
-    this.masterGain.gain.setTargetAtTime(params.gain, now, 0.07);
+    // Preserve the prominent 1.6x trombone spotlight while the caught sting plays out
+    const targetGain =
+      params.theme === 'caught' && now < this.caughtStingEndsAt
+        ? Math.min(0.55, MUSIC_CAUGHT_GAIN * CAUGHT_STING_GAIN_MULT * this.musicVolume)
+        : params.gain * this.musicVolume;
+    this.masterGain.gain.setTargetAtTime(targetGain, now, timeConstant);
     this.musicFilter.frequency.setTargetAtTime(params.filterHz, now, 0.08);
   }
 
@@ -1095,8 +1201,8 @@ export class MusicManager {
     const leadMidi = score.lead[step];
     if (leadMidi > 0) {
       const durSteps = Math.max(0.55, score.leadDurSteps[step] || 0.85);
-      const shifted = Math.min(96, leadMidi + params.melodySemitoneShift);
-      const vol = params.melodySemitoneShift > 0 ? 0.145 : 0.165;
+      const shifted = getEffectiveLeadMidi(leadMidi, params.theme, params.melodySemitoneShift);
+      const vol = params.melodySemitoneShift > 0 ? 0.155 : 0.175;
       this.scheduleLeadNote(ctx, dest, shifted, t, eighthDur * durSteps, vol, score.leadStyle);
     }
 
@@ -1302,35 +1408,35 @@ export class MusicManager {
     shimmer.type = 'triangle';
 
     if (style === 'canyon') {
-      // Twangy desert pluck micro-bend
-      body.frequency.setValueAtTime(freq * 1.035, t);
+      // Twangy desert pluck micro-bend (warmed for phone speakers)
+      body.frequency.setValueAtTime(freq * 1.03, t);
       body.frequency.exponentialRampToValueAtTime(freq, t + 0.03);
       shimmer.frequency.setValueAtTime(freq * 2, t);
-      shimmerGain.gain.value = 0.28;
+      shimmerGain.gain.value = 0.14;
     } else if (style === 'caught') {
       // Sneaky tip-toe pizzicato pluck
       body.frequency.setValueAtTime(freq, t);
       shimmer.frequency.setValueAtTime(freq * 2, t);
-      shimmerGain.gain.value = 0.14;
+      shimmerGain.gain.value = 0.09;
     } else if (style === 'ad_mock') {
-      // Sparkling 1950s TV chime sparkle
+      // Warm 1950s TV chime sparkle
       body.frequency.setValueAtTime(freq, t);
-      shimmer.frequency.setValueAtTime(freq * 3, t);
-      shimmerGain.gain.value = 0.2;
+      shimmer.frequency.setValueAtTime(freq * 2, t);
+      shimmerGain.gain.value = 0.13;
     } else if (style === 'menu') {
       // Warm soft marimba lobby tone
       body.frequency.setValueAtTime(freq, t);
       shimmer.frequency.setValueAtTime(freq * 2, t);
-      shimmerGain.gain.value = 0.11;
+      shimmerGain.gain.value = 0.08;
     } else if (style === 'minigame') {
       body.frequency.setValueAtTime(freq, t);
       shimmer.frequency.setValueAtTime(freq * 2, t);
-      shimmerGain.gain.value = 0.22;
+      shimmerGain.gain.value = 0.13;
     } else {
-      // Bright Sunny Park xylophone/clarinet sparkle
+      // Warm Sunny Park xylophone/clarinet sparkle
       body.frequency.setValueAtTime(freq, t);
       shimmer.frequency.setValueAtTime(freq * 2, t);
-      shimmerGain.gain.value = 0.2;
+      shimmerGain.gain.value = 0.12;
     }
 
     env.gain.setValueAtTime(0.0001, t);
@@ -1429,6 +1535,27 @@ export class MusicManager {
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(key, value ? '1' : '0');
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private readVolume(key: string, fallback: number): number {
+    try {
+      if (typeof localStorage === 'undefined') return fallback;
+      const raw = localStorage.getItem(key);
+      if (raw === null || raw.trim() === '') return fallback;
+      return clampAudioVolume(Number(raw), fallback);
+    } catch {
+      return fallback;
+    }
+  }
+
+  private writeNumber(key: string, value: number): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(key, String(Number(value.toFixed(3))));
       }
     } catch {
       // Ignore storage errors
