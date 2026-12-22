@@ -4,9 +4,11 @@ import type { PowerUpId } from '../game/types';
 export class SoundManager {
   private ctx: AudioContext | null = null;
   private muted: boolean;
+  private sfxMuted: boolean;
 
   constructor() {
-    this.muted = localStorage.getItem(STORAGE_KEYS.muted) === '1';
+    this.muted = this.readFlag(STORAGE_KEYS.muted);
+    this.sfxMuted = this.readFlag(STORAGE_KEYS.sfxMuted);
   }
 
   public isMuted(): boolean {
@@ -15,7 +17,7 @@ export class SoundManager {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    localStorage.setItem(STORAGE_KEYS.muted, muted ? '1' : '0');
+    this.writeFlag(STORAGE_KEYS.muted, muted);
   }
 
   public toggleMute(): boolean {
@@ -23,10 +25,46 @@ export class SoundManager {
     return this.muted;
   }
 
+  public isSfxMuted(): boolean {
+    return this.sfxMuted;
+  }
+
+  public setSfxMuted(muted: boolean): void {
+    this.sfxMuted = muted;
+    this.writeFlag(STORAGE_KEYS.sfxMuted, muted);
+  }
+
+  public toggleSfxMuted(): boolean {
+    this.setSfxMuted(!this.sfxMuted);
+    return this.sfxMuted;
+  }
+
+  public getContext(): AudioContext | null {
+    return this.ensureContext();
+  }
+
   public unlock(): void {
     const ctx = this.ensureContext();
     if (ctx && ctx.state === 'suspended') {
       void ctx.resume();
+    }
+  }
+
+  private readFlag(key: string): boolean {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem(key) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private writeFlag(key: string, value: boolean): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(key, value ? '1' : '0');
+      }
+    } catch {
+      // Ignore storage errors
     }
   }
 
@@ -389,6 +427,7 @@ export class SoundManager {
 
   private ensureContext(): AudioContext | null {
     if (this.ctx) return this.ctx;
+    if (typeof window === 'undefined') return null;
     const Ctor =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -662,7 +701,7 @@ export class SoundManager {
   }
 
   private getReadyContext(): AudioContext | null {
-    if (this.muted) return null;
+    if (this.muted || this.sfxMuted) return null;
     const ctx = this.ensureContext();
     if (!ctx) return null;
     if (ctx.state === 'suspended') {

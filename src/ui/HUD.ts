@@ -39,6 +39,8 @@ export interface HudCallbacks {
   onRollMissions: () => void;
   onBoneTap: () => void;
   onToggleMute: () => void;
+  onToggleMusic: () => void;
+  onToggleSfx: () => void;
   onTogglePause: () => void;
   onTurnLeft: () => void;
   onTurnRight: () => void;
@@ -169,6 +171,7 @@ export class HUD {
   private readonly turnLeftBtn: HTMLButtonElement;
   private readonly turnRightBtn: HTMLButtonElement;
 
+  private readonly musicBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly pauseBtn: HTMLButtonElement;
 
@@ -184,6 +187,8 @@ export class HUD {
   private readonly pauseZoneFill: HTMLDivElement;
   private readonly pauseSweepRow: HTMLDivElement;
   private readonly pauseMissionsList: HTMLDivElement;
+  private readonly pauseMusicBtn: HTMLButtonElement;
+  private readonly pauseSfxBtn: HTMLButtonElement;
 
   private readonly resumeCountdownOverlay: HTMLDivElement;
   private readonly resumeCountdownKicker: HTMLDivElement;
@@ -228,6 +233,15 @@ export class HUD {
     topRightBar.className = 'hud-top-right';
     topRightBar.setAttribute('data-ui-control', 'true');
 
+    this.musicBtn = document.createElement('button');
+    this.musicBtn.id = 'btn-music-toggle';
+    this.musicBtn.className = 'comic-icon-btn ready-music-btn';
+    this.musicBtn.type = 'button';
+    this.musicBtn.textContent = '🎵';
+    this.musicBtn.setAttribute('aria-label', 'Toggle Music');
+    this.musicBtn.title = 'Toggle Music';
+    this.musicBtn.addEventListener('click', () => this.callbacks.onToggleMusic());
+
     this.muteBtn = document.createElement('button');
     this.muteBtn.className = 'comic-icon-btn';
     this.muteBtn.type = 'button';
@@ -243,7 +257,7 @@ export class HUD {
     this.pauseBtn.textContent = '⏸';
     this.pauseBtn.addEventListener('click', () => this.callbacks.onTogglePause());
 
-    topRightBar.append(this.muteBtn, this.pauseBtn);
+    topRightBar.append(this.musicBtn, this.muteBtn, this.pauseBtn);
     this.root.appendChild(topRightBar);
 
     // READY LAYER (Clean center stage + compact side icon rails)
@@ -830,6 +844,10 @@ export class HUD {
           <div class="missions-head"><span>🎯 ACTIVE GOALS</span></div>
           <div class="missions-list" id="pause-missions-list"></div>
         </div>
+        <div class="pause-audio-row" role="group" aria-label="Audio Settings">
+          <button type="button" class="pause-audio-btn" id="btn-pause-music">🎵 MUSIC: ON</button>
+          <button type="button" class="pause-audio-btn" id="btn-pause-sfx">🔊 SFX: ON</button>
+        </div>
         <div class="modal-actions">
           <button type="button" class="comic-btn primary pause-btn-resume" id="btn-resume">RESUME CHASE</button>
           <button type="button" class="comic-btn secondary pause-btn-restart" id="btn-pause-restart">RESTART RUN</button>
@@ -863,6 +881,10 @@ export class HUD {
     this.pauseZoneFill = this.pauseModal.querySelector('#pause-zone-fill')!;
     this.pauseSweepRow = this.pauseModal.querySelector('#pause-sweep-row')!;
     this.pauseMissionsList = this.pauseModal.querySelector('#pause-missions-list')!;
+    this.pauseMusicBtn = this.pauseModal.querySelector('#btn-pause-music')!;
+    this.pauseSfxBtn = this.pauseModal.querySelector('#btn-pause-sfx')!;
+    this.pauseMusicBtn.addEventListener('click', () => this.callbacks.onToggleMusic());
+    this.pauseSfxBtn.addEventListener('click', () => this.callbacks.onToggleSfx());
     this.pauseModal.querySelector('#btn-resume')!.addEventListener('click', () => this.callbacks.onTogglePause());
     this.pauseModal.querySelector('#btn-pause-restart')!.addEventListener('click', () => this.callbacks.onQuickRestart());
     this.pauseModal.querySelector('#btn-pause-title')!.addEventListener('click', () => this.callbacks.onBackToTitle());
@@ -1029,13 +1051,17 @@ export class HUD {
   public update(snapshot: HudSnapshot, dt: number, camera: THREE.Camera): void {
     this.muteBtn.textContent = snapshot.muted ? '🔇' : '🔊';
     this.muteBtn.classList.toggle('is-muted', snapshot.muted);
+    const isReady = snapshot.state === 'READY';
+    const musicOff = snapshot.muted || snapshot.musicMuted;
+    this.musicBtn.classList.toggle('hidden', !isReady);
+    this.musicBtn.classList.toggle('is-muted', musicOff);
+    this.musicBtn.setAttribute('aria-pressed', String(!musicOff));
     const showPauseBtn =
       snapshot.state === 'PLAYING' ||
       snapshot.state === 'PAUSED' ||
       (snapshot.state === 'RESUME_COUNTDOWN' && snapshot.resumeCountdownMode === 'pause');
     this.pauseBtn.classList.toggle('hidden', !showPauseBtn);
 
-    const isReady = snapshot.state === 'READY';
     if (!isReady && this.activeReadyModal !== null) {
       this.closeAllModals();
     }
@@ -1409,6 +1435,25 @@ export class HUD {
       this.pauseZoneFill.style.width = `${Math.round(snapshot.stageProgress * 100)}%`;
       this.renderRunSweepRow(snapshot);
       this.renderMissionsList(this.pauseMissionsList, snapshot.missions, 'pause');
+
+      const musicEffectivelyOff = snapshot.muted || snapshot.musicMuted;
+      const sfxEffectivelyOff = snapshot.muted || snapshot.sfxMuted;
+      this.pauseMusicBtn.textContent = snapshot.muted
+        ? '🔇 MUSIC: OFF'
+        : snapshot.musicMuted
+          ? '🎵 MUSIC: OFF'
+          : '🎵 MUSIC: ON';
+      this.pauseSfxBtn.textContent = snapshot.muted
+        ? '🔇 SFX: OFF'
+        : snapshot.sfxMuted
+          ? '🔊 SFX: OFF'
+          : '🔊 SFX: ON';
+      this.pauseMusicBtn.classList.toggle('is-off', musicEffectivelyOff);
+      this.pauseMusicBtn.classList.toggle('is-master-muted', snapshot.muted);
+      this.pauseMusicBtn.setAttribute('aria-pressed', String(!musicEffectivelyOff));
+      this.pauseSfxBtn.classList.toggle('is-off', sfxEffectivelyOff);
+      this.pauseSfxBtn.classList.toggle('is-master-muted', snapshot.muted);
+      this.pauseSfxBtn.setAttribute('aria-pressed', String(!sfxEffectivelyOff));
     }
 
     // Unified 3-2-1 GO! Resume Countdown Overlay

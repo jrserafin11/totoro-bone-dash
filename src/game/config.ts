@@ -615,6 +615,8 @@ export const STAMP_CARD_SLOTS: StampSlotDef[] = [
 export const STORAGE_KEYS = {
   bestScore: 'totoro_bone_dash_best_v1',
   muted: 'totoro_bone_dash_muted_v1',
+  musicMuted: 'totoro_bone_dash_music_muted_v1',
+  sfxMuted: 'totoro_bone_dash_sfx_muted_v1',
   pace: 'totoro_bone_dash_pace_v3',
   bank: 'totoro_bone_dash_bank_v1',
   stages: 'totoro_bone_dash_stages_v1',

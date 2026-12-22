@@ -394,6 +394,8 @@ export interface HudSnapshot {
   unlockedGrandSweepThisRun: boolean;
   activeMultiplier: number;
   muted: boolean;
+  musicMuted: boolean;
+  sfxMuted: boolean;
   score: number;
   bestScore: number;
   distance: number;

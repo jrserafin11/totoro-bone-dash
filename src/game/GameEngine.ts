@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MusicManager } from '../audio/MusicManager';
 import { SoundManager } from '../audio/SoundManager';
 import { createReadyBone } from '../entities/Collectibles';
 import { Dogcatcher } from '../entities/Dogcatcher';
@@ -301,6 +302,7 @@ export class GameEngine {
   private readonly trackManager: TrackManager;
   private readonly particles: ParticleSystem;
   private readonly sound: SoundManager;
+  private readonly music: MusicManager;
   private readonly hud: HUD;
   private readonly input: InputManager;
   private readonly minigameHost: MinigameHost;
@@ -538,6 +540,7 @@ export class GameEngine {
     this.trackManager = new TrackManager(this.scene);
     this.particles = new ParticleSystem(this.scene);
     this.sound = new SoundManager();
+    this.music = new MusicManager(this.sound);
 
     this.totoro = new Totoro();
     this.totoro.setAccessory(this.bank.equipped);
@@ -564,8 +567,20 @@ export class GameEngine {
       onRollMissions: () => this.rollNewMissions(),
       onBoneTap: () => this.startIntroFromReady(),
       onToggleMute: () => {
-        this.sound.unlock();
+        this.unlockAudio();
         this.sound.toggleMute();
+        this.syncMusic();
+        this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+      },
+      onToggleMusic: () => {
+        this.unlockAudio();
+        this.music.toggleMusicMuted();
+        this.syncMusic();
+        this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+      },
+      onToggleSfx: () => {
+        this.unlockAudio();
+        this.sound.toggleSfxMuted();
         this.hud.update(this.buildHudSnapshot(), 0, this.camera);
       },
       onTogglePause: () => this.togglePause(),
@@ -590,8 +605,9 @@ export class GameEngine {
       onSelectPowerSlot: (slotIndex) => this.selectActivePowerSlot(slotIndex),
       onPauseToggle: () => this.togglePause(),
       onMuteToggle: () => {
-        this.sound.unlock();
+        this.unlockAudio();
         this.sound.toggleMute();
+        this.syncMusic();
         this.hud.update(this.buildHudSnapshot(), 0, this.camera);
       },
       onQuickRestart: () => this.restartRunWithIntro(),
@@ -616,6 +632,9 @@ export class GameEngine {
       onContextRestored: this.handleContextRestored,
       onHidden: this.pauseIfPlaying,
     });
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    window.addEventListener('pointerdown', this.handleFirstUserGesture, { passive: true });
+    window.addEventListener('keydown', this.handleFirstUserGesture);
     window.addEventListener('resize', this.handleResize);
     this.updateCameraProjection();
     this.resetToReady();
@@ -738,10 +757,46 @@ export class GameEngine {
     });
   }
 
+  private unlockAudio(): void {
+    this.sound.unlock();
+    this.music.unlock();
+  }
+
+  private handleFirstUserGesture = (): void => {
+    this.unlockAudio();
+    this.syncMusic();
+  };
+
+  private handleVisibilityChange = (): void => {
+    this.music.setDocumentHidden(document.hidden);
+    if (document.hidden) {
+      this.pauseIfPlaying();
+    } else {
+      this.syncMusic();
+    }
+  };
+
+  private syncMusic(): void {
+    this.music.update({
+      state: this.state,
+      stage: this.stageProfile.selected,
+      dangerLevel: this.dangerLevel,
+      zoomiesActive: this.zoomiesTimer > 0,
+      slowmoActive: this.slowmoTimer > 0,
+      minigamePaused: this.minigamePaused,
+      contextLost: this.contextLost,
+      documentHidden: document.hidden,
+    });
+  }
+
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('pointerdown', this.handleFirstUserGesture);
+    window.removeEventListener('keydown', this.handleFirstUserGesture);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.unbindWebGLLifecycle();
+    this.music.dispose();
     this.minigameHost.dispose();
     this.trackManager.clearAll();
     this.input.dispose();
@@ -1558,26 +1613,30 @@ export class GameEngine {
   private pauseIfPlaying = (): void => {
     if (this.state === 'PLAYING') {
       this.state = 'PAUSED';
+      this.syncMusic();
       this.hud.update(this.buildHudSnapshot(), 0, this.camera);
     } else if (this.state === 'RESUME_COUNTDOWN' && this.resumeCountdownMode === 'pause') {
       this.cancelPauseCountdownToPaused();
     } else if (this.state === 'MINIGAME') {
       this.minigamePaused = true;
       this.minigameHost.setPaused(true);
+      this.syncMusic();
     }
   };
 
   private togglePause(): void {
     if (this.state === 'PLAYING') {
       this.state = 'PAUSED';
+      this.syncMusic();
       this.hud.update(this.buildHudSnapshot(), 0, this.camera);
     } else if (this.state === 'RESUME_COUNTDOWN' && this.resumeCountdownMode === 'pause') {
       this.cancelPauseCountdownToPaused();
     } else if (this.state === 'PAUSED') {
       if (this.contextLost) return;
-      this.sound.unlock();
+      this.unlockAudio();
       this.renderer.domElement.focus({ preventScroll: true });
       this.startResumeCountdown('pause');
+      this.syncMusic();
     }
   }
 
@@ -1686,11 +1745,13 @@ export class GameEngine {
 
   private handleContextLost = (): void => {
     this.contextLost = true;
+    this.music.setContextLost(true);
     this.pauseIfPlaying();
   };
 
   private handleContextRestored = (): void => {
     this.contextLost = false;
+    this.music.setContextLost(false);
     this.qualityBudget = this.detectWebGLQualityBudget();
     this.renderer.setPixelRatio(this.qualityBudget.pixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1780,6 +1841,7 @@ export class GameEngine {
     this.lastFrameTime = now;
 
     if (this.contextLost) {
+      this.syncMusic();
       this.hud.update(this.buildHudSnapshot(), 0, this.camera);
       return;
     }
@@ -1791,6 +1853,7 @@ export class GameEngine {
       this.updateState(dt);
     }
 
+    this.syncMusic();
     this.skyDome.position.copy(this.camera.position);
     this.renderer.render(this.scene, this.camera);
     this.hud.update(this.buildHudSnapshot(), this.state === 'PAUSED' ? 0 : dt, this.camera);
@@ -3910,6 +3973,8 @@ export class GameEngine {
   private enterCapturedState(): void {
     this.state = 'CAPTURED';
     this.capturedTimer = 0;
+    this.syncMusic();
+    this.music.playClosingCadence();
     this.totoro.squashPivot.rotation.set(0, 0, 0);
     this.superMagnetTimer = 0;
     this.zoomiesTimer = 0;
@@ -4525,6 +4590,8 @@ export class GameEngine {
       unlockedGrandSweepThisRun: this.unlockedGrandSweepThisRun,
       activeMultiplier: this.getScoreMultiplier(),
       muted: this.sound.isMuted(),
+      musicMuted: this.music.isMusicMuted(),
+      sfxMuted: this.sound.isSfxMuted(),
       powerProfile: {
         slot2Unlocked: this.powerProfile.slot2Unlocked,
         equippedLoadout: [...this.powerProfile.equippedLoadout] as [PowerUpId, PowerUpId],
