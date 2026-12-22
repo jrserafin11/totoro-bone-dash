@@ -1240,6 +1240,222 @@ export class Totoro {
     this.tailTipPivot.rotation.set(0, squirm * 0.2, 0);
   }
 
+  public resetPose(): void {
+    this.resetNosePose();
+    this.squashPivot.visible = true;
+    this.burrowMoundGroup.visible = false;
+    this.exclamationGroup.visible = false;
+    this.starHaloGroup.visible = false;
+    this.auraRing.visible = false;
+    this.squashScale.set(1, 1, 1);
+    this.squashPivot.scale.set(1, 1, 1);
+    this.bodyGroup.position.set(0, 0, 0);
+    this.bodyGroup.rotation.set(0, 0, 0);
+    this.headGroup.position.set(0, 0.69, -0.54);
+    this.headGroup.rotation.set(0, 0, 0);
+    this.leftEarPivot.rotation.set(0.18, 0, -0.22);
+    this.rightEarPivot.rotation.set(0.18, 0, 0.22);
+    this.frontLeftLeg.rotation.set(0, 0, 0);
+    this.frontRightLeg.rotation.set(0, 0, 0);
+    this.backLeftLeg.rotation.set(0, 0, 0);
+    this.backRightLeg.rotation.set(0, 0, 0);
+    this.tailPivot.rotation.set(-0.15, 0, 0);
+    this.tailTipPivot.rotation.set(0, 0, 0);
+  }
+
+  /**
+   * Hilarious Looney Tunes head-to-tail "wet-dog" ripple shake used during Continue countdown.
+   * Settles cleanly back to neutral upright crouch at progress01 >= 0.98.
+   */
+  public setPoseWetDogShake(progress01: number, dt: number): void {
+    const p = Math.max(0, Math.min(1, progress01));
+    this.applyFacialExpression(p > 0.35 ? 'excited' : 'nervous', p * 10);
+    this.resetNosePose();
+    this.squashPivot.visible = true;
+    this.burrowMoundGroup.visible = false;
+    this.exclamationGroup.visible = false;
+    this.starHaloGroup.visible = false;
+    this.auraRing.visible = false;
+    this.bubbleShieldGroup.visible = false;
+    this.setJumpHeight(0);
+
+    if (this.currentAccessory === 'propeller') {
+      this.propellerRotor.rotation.y += dt * 16;
+    }
+
+    if (p >= 0.98) {
+      this.resetPose();
+      this.applyFacialExpression('excited', p * 10);
+      return;
+    }
+
+    const env = Math.sin(p * Math.PI);
+    const wave = p * Math.PI * 12;
+
+    const headRoll = Math.sin(wave) * 0.56 * env;
+    const headYaw = Math.sin(wave * 0.9 + 0.4) * 0.30 * env;
+    const earWhip = Math.sin(wave - 0.65) * 1.15 * env;
+    const bodyRoll = Math.sin(wave - 1.1) * 0.30 * env;
+    const tailWag = Math.sin(wave - 1.9) * 0.92 * env;
+
+    // Gentle drop onto the road in the opening 15% of the shake
+    const dropSettle = p < 0.15 ? (1 - p / 0.15) * 0.14 : 0;
+    const squashPulse = Math.abs(Math.sin(wave * 0.5)) * 0.08 * env;
+    this.squashPivot.scale.set(1 + squashPulse, 1 - squashPulse * 0.6, 1 + squashPulse * 0.5);
+
+    this.bodyGroup.position.set(0, dropSettle + Math.abs(Math.sin(wave * 0.5)) * 0.04 * env, 0);
+    this.bodyGroup.rotation.set(0.06 * env, bodyRoll * 0.4, bodyRoll);
+
+    this.headGroup.position.set(0, 0.69 + dropSettle * 0.5, -0.54);
+    this.headGroup.rotation.set(-0.08 * env, headYaw, headRoll);
+
+    this.leftEarPivot.rotation.set(0.28 + 0.35 * env, 0, -0.26 - Math.max(-0.5, earWhip));
+    this.rightEarPivot.rotation.set(0.28 + 0.35 * env, 0, 0.26 - Math.min(0.5, earWhip));
+
+    // Sturdy braced paws during the shake-off
+    this.frontLeftLeg.rotation.set(-0.18 * env, 0, 0.14 * env);
+    this.frontRightLeg.rotation.set(-0.18 * env, 0, -0.14 * env);
+    this.backLeftLeg.rotation.set(0.16 * env, 0, 0.12 * env);
+    this.backRightLeg.rotation.set(0.16 * env, 0, -0.12 * env);
+
+    this.tailPivot.rotation.set(-0.22, tailWag, 0);
+    this.tailTipPivot.rotation.set(0, tailWag * 0.65, 0);
+  }
+
+  /**
+   * Cute dachshund ear-scratch + quick final shake-off used during Minigame Exit countdown.
+   * Settles cleanly back to neutral upright pose at progress01 >= 0.98.
+   */
+  public setPoseEarScratch(progress01: number, dt: number): void {
+    const p = Math.max(0, Math.min(1, progress01));
+    this.applyFacialExpression(p >= 0.7 ? 'excited' : 'happy', p * 12);
+    this.resetNosePose();
+    this.squashPivot.visible = true;
+    this.burrowMoundGroup.visible = false;
+    this.exclamationGroup.visible = false;
+    this.starHaloGroup.visible = false;
+    this.auraRing.visible = false;
+    this.bubbleShieldGroup.visible = false;
+    this.setJumpHeight(0);
+
+    if (this.currentAccessory === 'propeller') {
+      this.propellerRotor.rotation.y += dt * 10;
+    }
+
+    if (p >= 0.98) {
+      this.resetPose();
+      this.applyFacialExpression('excited', p * 12);
+      return;
+    }
+
+    if (p < 0.70) {
+      // Phase 1: Adorable tilted ear-scratch with hind right paw
+      const sp = p / 0.70;
+      const blendIn = Math.min(1, sp * 5);
+      const blendOut = sp > 0.85 ? (1 - sp) / 0.15 : 1;
+      const w = blendIn * blendOut;
+      const scratchOsc = Math.sin(p * Math.PI * 16);
+
+      this.squashPivot.scale.set(1 + 0.04 * w, 1 - 0.04 * w, 1);
+      this.bodyGroup.position.set(0, 0.06 * w, 0);
+      this.bodyGroup.rotation.set(0.18 * w, -0.06 * w, -0.14 * w);
+
+      this.headGroup.position.set(0.03 * w, 0.67, -0.54);
+      this.headGroup.rotation.set(0.08 * w, -0.18 * w, 0.28 * w);
+
+      this.leftEarPivot.rotation.set(0.18, 0, -0.22 - 0.10 * w);
+      this.rightEarPivot.rotation.set(0.28 + scratchOsc * 0.20 * w, 0, 0.34 + Math.abs(scratchOsc) * 0.28 * w);
+
+      this.frontLeftLeg.rotation.set(-0.22 * w, 0, 0.08 * w);
+      this.frontRightLeg.rotation.set(-0.18 * w, 0, -0.08 * w);
+      this.backLeftLeg.rotation.set(-0.48 * w, 0.12 * w, 0.12 * w);
+      this.backRightLeg.rotation.set(-1.32 * w + scratchOsc * 0.28 * w, -0.12 * w, -0.42 * w);
+
+      const wag = Math.sin(p * Math.PI * 8) * 0.36;
+      this.tailPivot.rotation.set(-0.12, wag, 0);
+      this.tailTipPivot.rotation.set(0, wag * 0.5, 0);
+    } else {
+      // Phase 2: Quick happy head shake-off & eager little hop right on "1 -> GO!"
+      const hp = (p - 0.70) / 0.28;
+      const env = Math.sin(Math.min(1, hp) * Math.PI);
+      const hopY = Math.sin(Math.min(1, hp) * Math.PI) * 0.22;
+      const shake = Math.sin(hp * Math.PI * 8) * 0.36 * env;
+
+      this.squashPivot.scale.set(1 - 0.06 * env, 1 + 0.10 * env, 1);
+      this.bodyGroup.position.set(0, hopY, 0);
+      this.bodyGroup.rotation.set(-0.08 * env, 0, shake * 0.25);
+
+      this.headGroup.position.set(0, 0.69, -0.54);
+      this.headGroup.rotation.set(0.06 * env, shake * 0.4, shake);
+
+      this.leftEarPivot.rotation.set(0.32, 0, -0.26 - Math.abs(shake) * 0.75);
+      this.rightEarPivot.rotation.set(0.32, 0, 0.26 + Math.abs(shake) * 0.75);
+
+      this.frontLeftLeg.rotation.set(-0.35 * env, 0, 0);
+      this.frontRightLeg.rotation.set(-0.35 * env, 0, 0);
+      this.backLeftLeg.rotation.set(0.35 * env, 0, 0);
+      this.backRightLeg.rotation.set(0.35 * env, 0, 0);
+
+      const wag = Math.sin(hp * Math.PI * 10) * 0.72 * env;
+      this.tailPivot.rotation.set(-0.22, wag, 0);
+      this.tailTipPivot.rotation.set(0, wag * 0.55, 0);
+    }
+  }
+
+  /**
+   * Eager ready-bounce pose used during Pause resume countdown.
+   * Respects airborne posture without snapping Totoro to ground y=0.
+   */
+  public setPoseReadyBounce(progress01: number, dt: number, isAirborne: boolean): void {
+    const p = Math.max(0, Math.min(1, progress01));
+    const beatOsc = Math.abs(Math.sin(p * Math.PI * 3));
+    this.applyFacialExpression('happy', p * 6);
+    this.resetNosePose();
+    this.squashPivot.visible = true;
+    this.burrowMoundGroup.visible = false;
+    this.exclamationGroup.visible = false;
+    this.starHaloGroup.visible = false;
+
+    if (this.currentAccessory === 'propeller') {
+      this.propellerRotor.rotation.y += dt * 10;
+    }
+
+    if (isAirborne) {
+      // Hold mid-jump eager pose with gentle bob so unpausing mid-air feels seamless
+      const earBob = Math.sin(p * Math.PI * 6) * 0.14;
+      this.squashPivot.scale.set(0.94, 1.08, 0.96);
+      this.bodyGroup.position.set(0, 0.06 + beatOsc * 0.03, 0);
+      this.bodyGroup.rotation.set(-0.16, 0, 0);
+      this.headGroup.position.set(0, 0.70, -0.54);
+      this.headGroup.rotation.set(0.10, 0, 0);
+      this.frontLeftLeg.rotation.set(-0.75, 0, 0.08);
+      this.frontRightLeg.rotation.set(-0.62, 0, -0.08);
+      this.backLeftLeg.rotation.set(0.84, 0, 0.08);
+      this.backRightLeg.rotation.set(0.94, 0, -0.08);
+      this.leftEarPivot.rotation.set(0.42, 0, -0.62 - earBob);
+      this.rightEarPivot.rotation.set(0.42, 0, 0.62 + earBob);
+      const wag = Math.sin(p * Math.PI * 8) * 0.32;
+      this.tailPivot.rotation.set(-0.2, wag, 0);
+      this.tailTipPivot.rotation.set(0, wag * 0.5, 0);
+      return;
+    }
+
+    this.squashPivot.scale.set(1 + beatOsc * 0.06, 1 - beatOsc * 0.06, 1 + beatOsc * 0.04);
+    this.bodyGroup.position.set(0, beatOsc * 0.06, 0);
+    this.bodyGroup.rotation.set(0.06 * beatOsc, 0, 0);
+    this.headGroup.position.set(0, 0.69 + beatOsc * 0.03, -0.54);
+    this.headGroup.rotation.set(-0.08 * beatOsc, 0, 0);
+    this.frontLeftLeg.rotation.set(-0.28 * beatOsc, 0, 0);
+    this.frontRightLeg.rotation.set(-0.28 * beatOsc, 0, 0);
+    this.backLeftLeg.rotation.set(0.26 * beatOsc, 0, 0);
+    this.backRightLeg.rotation.set(0.26 * beatOsc, 0, 0);
+    this.leftEarPivot.rotation.set(0.22 + beatOsc * 0.14, 0, -0.24 - beatOsc * 0.18);
+    this.rightEarPivot.rotation.set(0.22 + beatOsc * 0.14, 0, 0.24 + beatOsc * 0.18);
+    const wag = Math.sin(p * Math.PI * 9) * 0.48;
+    this.tailPivot.rotation.set(-0.18, wag, 0);
+    this.tailTipPivot.rotation.set(0, wag * 0.5, 0);
+  }
+
   private applyFacialExpression(mood: TotoroMood, animTime: number, isBarking = false): void {
     const isShocked = mood === 'panicked';
     const isNervous = mood === 'nervous';

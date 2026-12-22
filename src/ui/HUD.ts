@@ -185,6 +185,11 @@ export class HUD {
   private readonly pauseSweepRow: HTMLDivElement;
   private readonly pauseMissionsList: HTMLDivElement;
 
+  private readonly resumeCountdownOverlay: HTMLDivElement;
+  private readonly resumeCountdownKicker: HTMLDivElement;
+  private readonly resumeCountdownNumEl: HTMLDivElement;
+  private lastResumeCountdownText = '';
+
   private readonly continueModal: HTMLDivElement;
   private readonly continueCountdownRing: HTMLDivElement;
   private readonly continueCountdownNum: HTMLSpanElement;
@@ -779,15 +784,23 @@ export class HUD {
     }
     this.root.appendChild(popupLayer);
 
-    // PAUSE MODAL
+    // PAUSE MODAL (Looney Tunes "TIME OUT!" / "PAUSED!" card)
     this.pauseModal = document.createElement('div');
     this.pauseModal.id = 'pause-modal';
-    this.pauseModal.className = 'modal-backdrop hidden';
+    this.pauseModal.className = 'modal-backdrop pause-backdrop hidden';
     this.pauseModal.setAttribute('data-ui-control', 'true');
     this.pauseModal.innerHTML = `
-      <div class="comic-modal pause-card">
-        <h2 class="modal-title">PAUSED!</h2>
-        <p class="modal-sub">Catch your breath, Totoro!</p>
+      <div class="comic-modal pause-card lt-pause-card">
+        <div class="pause-lt-crest">
+          <div class="pause-lt-ring pause-lt-ring-outer">
+            <div class="pause-lt-ring pause-lt-ring-mid">
+              <div class="pause-lt-ring pause-lt-ring-inner">
+                <h2 class="pause-lt-title">TIME OUT!</h2>
+              </div>
+            </div>
+          </div>
+          <p class="pause-sub-ribbon">PAUSED! • Catch your breath, Totoro!</p>
+        </div>
         <div class="pause-stats-card" id="pause-stats-card">
           <div class="score-main-row">
             <span class="score-label">SCORE</span>
@@ -818,13 +831,28 @@ export class HUD {
           <div class="missions-list" id="pause-missions-list"></div>
         </div>
         <div class="modal-actions">
-          <button type="button" class="comic-btn primary" id="btn-resume">RESUME CHASE</button>
-          <button type="button" class="comic-btn secondary" id="btn-pause-restart">RESTART RUN</button>
-          <button type="button" class="comic-btn ghost" id="btn-pause-title">BACK TO START</button>
+          <button type="button" class="comic-btn primary pause-btn-resume" id="btn-resume">RESUME CHASE</button>
+          <button type="button" class="comic-btn secondary pause-btn-restart" id="btn-pause-restart">RESTART RUN</button>
+          <button type="button" class="comic-btn ghost pause-btn-title" id="btn-pause-title">BACK TO START</button>
         </div>
       </div>
     `;
     this.pauseScoreVal = this.pauseModal.querySelector('#pause-score')!;
+
+    // UNIFIED 3-2-1 GO! RESUME COUNTDOWN OVERLAY
+    this.resumeCountdownOverlay = document.createElement('div');
+    this.resumeCountdownOverlay.id = 'resume-countdown-overlay';
+    this.resumeCountdownOverlay.className = 'resume-countdown-overlay hidden';
+    this.resumeCountdownOverlay.setAttribute('aria-live', 'polite');
+    this.resumeCountdownOverlay.innerHTML = `
+      <div class="rc-stack">
+        <div class="rc-kicker" id="rc-kicker">GET READY!</div>
+        <div class="rc-num" id="rc-num">3</div>
+      </div>
+    `;
+    this.resumeCountdownKicker = this.resumeCountdownOverlay.querySelector('#rc-kicker')!;
+    this.resumeCountdownNumEl = this.resumeCountdownOverlay.querySelector('#rc-num')!;
+    this.root.appendChild(this.resumeCountdownOverlay);
     this.pauseBestVal = this.pauseModal.querySelector('#pause-best')!;
     this.pauseDistVal = this.pauseModal.querySelector('#pause-dist')!;
     this.pauseBonesVal = this.pauseModal.querySelector('#pause-bones')!;
@@ -1001,10 +1029,11 @@ export class HUD {
   public update(snapshot: HudSnapshot, dt: number, camera: THREE.Camera): void {
     this.muteBtn.textContent = snapshot.muted ? '🔇' : '🔊';
     this.muteBtn.classList.toggle('is-muted', snapshot.muted);
-    this.pauseBtn.classList.toggle(
-      'hidden',
-      snapshot.state !== 'PLAYING' && snapshot.state !== 'PAUSED'
-    );
+    const showPauseBtn =
+      snapshot.state === 'PLAYING' ||
+      snapshot.state === 'PAUSED' ||
+      (snapshot.state === 'RESUME_COUNTDOWN' && snapshot.resumeCountdownMode === 'pause');
+    this.pauseBtn.classList.toggle('hidden', !showPauseBtn);
 
     const isReady = snapshot.state === 'READY';
     if (!isReady && this.activeReadyModal !== null) {
@@ -1111,6 +1140,7 @@ export class HUD {
       snapshot.state === 'INTRO' ||
       snapshot.state === 'PLAYING' ||
       snapshot.state === 'PAUSED' ||
+      snapshot.state === 'RESUME_COUNTDOWN' ||
       snapshot.state === 'CAPTURED';
     this.playingLayer.classList.toggle('hidden', !showPlayingHud);
     this.playingLayer.classList.toggle(
@@ -1379,6 +1409,42 @@ export class HUD {
       this.pauseZoneFill.style.width = `${Math.round(snapshot.stageProgress * 100)}%`;
       this.renderRunSweepRow(snapshot);
       this.renderMissionsList(this.pauseMissionsList, snapshot.missions, 'pause');
+    }
+
+    // Unified 3-2-1 GO! Resume Countdown Overlay
+    const showCountdown =
+      snapshot.state === 'RESUME_COUNTDOWN' || snapshot.resumeCountdownGoFlash;
+    this.resumeCountdownOverlay.classList.toggle('hidden', !showCountdown);
+    if (showCountdown) {
+      const isGo = snapshot.resumeCountdownGoFlash;
+      const text = isGo ? 'GO!' : String(snapshot.resumeCountdownNum);
+      const kicker = isGo
+        ? ''
+        : snapshot.resumeCountdownMode === 'continue'
+          ? 'SHAKE IT OFF!'
+          : snapshot.resumeCountdownMode === 'minigame'
+            ? 'OUT OF THE TUNNEL!'
+            : 'GET READY!';
+      this.resumeCountdownKicker.textContent = kicker;
+      this.resumeCountdownKicker.classList.toggle('hidden', !kicker);
+      this.resumeCountdownOverlay.classList.toggle('is-go', isGo);
+      this.resumeCountdownOverlay.classList.toggle(
+        'is-continue',
+        !isGo && snapshot.resumeCountdownMode === 'continue'
+      );
+      this.resumeCountdownOverlay.classList.toggle(
+        'is-minigame',
+        !isGo && snapshot.resumeCountdownMode === 'minigame'
+      );
+      if (this.lastResumeCountdownText !== text) {
+        this.lastResumeCountdownText = text;
+        this.resumeCountdownNumEl.textContent = text;
+        this.resumeCountdownNumEl.classList.remove('pop');
+        void this.resumeCountdownNumEl.offsetWidth;
+        this.resumeCountdownNumEl.classList.add('pop');
+      }
+    } else if (this.lastResumeCountdownText !== '') {
+      this.lastResumeCountdownText = '';
     }
 
     // Continue Prompt Modal

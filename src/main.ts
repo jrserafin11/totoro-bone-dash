@@ -27,6 +27,15 @@ if (import.meta.env.DEV) {
     const devBones = devBonesRaw !== null ? Number(devBonesRaw) : undefined;
     window.setTimeout(() => engine.triggerDevContinue(devContinue, devBones), 120);
   }
+  const devCountdown = params.get('devCountdown');
+  if (
+    devCountdown === 'paused' ||
+    devCountdown === 'pause' ||
+    devCountdown === 'continue' ||
+    devCountdown === 'minigame'
+  ) {
+    window.setTimeout(() => engine.triggerDevCountdown(devCountdown), 120);
+  }
 }
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

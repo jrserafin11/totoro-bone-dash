@@ -1809,3 +1809,36 @@ export function stepContinueCountdown(
   const next = Math.max(0, remainingSec - Math.max(0, dt));
   return { remainingSec: next, expired: next <= 0 };
 }
+
+// Unified 3-2-1 GO! Resume Countdown & Minigame Fade-From-Black
+export const RESUME_COUNTDOWN_BEAT_SEC = 0.65;
+export const RESUME_COUNTDOWN_TOTAL_SEC = RESUME_COUNTDOWN_BEAT_SEC * 3;
+export const RESUME_COUNTDOWN_GO_FLASH_SEC = 0.45;
+export const MINIGAME_FADE_FROM_BLACK_SEC = 0.45;
+
+export function getResumeCountdownBeat(elapsedSec: number): {
+  num: 3 | 2 | 1;
+  beatProgress: number;
+  progress01: number;
+  done: boolean;
+} {
+  const safeElapsed = Math.max(0, elapsedSec);
+  const done = safeElapsed >= RESUME_COUNTDOWN_TOTAL_SEC;
+  const progress01 = clamp(safeElapsed / Math.max(0.001, RESUME_COUNTDOWN_TOTAL_SEC), 0, 1);
+  if (done) {
+    return { num: 1, beatProgress: 1, progress01: 1, done: true };
+  }
+  const beatIndex = Math.min(2, Math.floor(safeElapsed / RESUME_COUNTDOWN_BEAT_SEC));
+  const num = (3 - beatIndex) as 3 | 2 | 1;
+  const beatProgress = clamp(
+    (safeElapsed - beatIndex * RESUME_COUNTDOWN_BEAT_SEC) / RESUME_COUNTDOWN_BEAT_SEC,
+    0,
+    1
+  );
+  return { num, beatProgress, progress01, done: false };
+}
+
+export function computeMinigameFadeFromBlackAlpha(elapsedSec: number): number {
+  if (MINIGAME_FADE_FROM_BLACK_SEC <= 0) return 0;
+  return clamp(1 - Math.max(0, elapsedSec) / MINIGAME_FADE_FROM_BLACK_SEC, 0, 1);
+}

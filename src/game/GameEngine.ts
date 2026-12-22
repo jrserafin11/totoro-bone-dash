@@ -45,6 +45,7 @@ import {
   computeEffectiveRunSpeed,
   computeGlideHoverTargetY,
   computeLayer3FinishJackpot,
+  computeMinigameFadeFromBlackAlpha,
   computeRunSpeed,
   computeScoreMultiplier,
   computeSlowmoTimeScale,
@@ -70,6 +71,7 @@ import {
   FAST_DROP_VELOCITY,
   getContinueBoneCost,
   getPowerUpDef,
+  getResumeCountdownBeat,
   GLIDE_ASCEND_SPEED,
   GLIDE_DESCEND_SPEED,
   GLIDE_DURATION,
@@ -98,6 +100,7 @@ import {
   resolveLayer3SupportY,
   resolveSupportGroundY,
   resolveWebGLQualityBudget,
+  RESUME_COUNTDOWN_GO_FLASH_SEC,
   SALMON_MULT_DURATION,
   SCENE_FOG_FAR,
   SCENE_FOG_NEAR,
@@ -153,6 +156,7 @@ import type {
   PaceMode,
   PowerLoadoutProfile,
   PowerUpId,
+  ResumeCountdownMode,
   SecretDetourInstance,
   StageId,
   StageProfile,
@@ -434,6 +438,14 @@ export class GameEngine {
   private pendingAdRewardCallback: (() => void) | null = null;
   private continueGraceTimer = 0;
   private continueRampTimer = 0;
+  private resumeCountdownMode: ResumeCountdownMode | null = null;
+  private resumeCountdownElapsed = 0;
+  private resumeCountdownLastBeat: 3 | 2 | 1 | 0 = 0;
+  private resumeCountdownGoFlashTimer = 0;
+  private resumeFadeFromBlackAlpha = 0;
+  private resumeShakeParticleAccum = 0;
+  private resumePendingContinueSource: 'ad' | 'bones' | null = null;
+  private resumePendingMinigamePopup: { text: string; color: string } | null = null;
   private runFinalized = false;
   private cameraShake = 0;
   private camYaw = 0;
@@ -592,6 +604,7 @@ export class GameEngine {
       isMinigameState: () => this.state === 'MINIGAME',
       isContinuePromptState: () => this.state === 'CONTINUE_PROMPT',
       isAdMockState: () => this.state === 'AD_MOCK',
+      isResumeCountdownState: () => this.state === 'RESUME_COUNTDOWN',
       onDeclineContinue: () => this.declineContinue(),
       getReadyBoneTarget: () => this.readyBone.group,
     });
@@ -665,6 +678,50 @@ export class GameEngine {
     this.totoro.setPosePinnedOnFloor(this.capturedTimer);
     this.updateCaptured(0.016);
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  public triggerDevCountdown(mode: 'paused' | ResumeCountdownMode): void {
+    this.resetRunState();
+    const targetStage: BiomeId = this.stageProfile.selected;
+    this.activeSegment = this.trackManager.reset(this.pace, targetStage);
+    this.applyBiomeAtmosphere(targetStage, true);
+    this.readyBone.group.visible = false;
+    this.distance = 248;
+    this.score = 1520;
+    this.bestScore = Math.max(this.bestScore, 2400);
+    this.bones = 19;
+    this.chickens = 1;
+    this.salmon = 1;
+    this.powerCharge = 12;
+    this.totoroS = 22;
+    this.lateralX = 0;
+    this.targetLane = 0;
+    this.dangerLevel = 0;
+    this.dogGap = this.getChaseDist() + 9.5;
+    this.totoroWorldPos.copy(this.segmentPointToWorld(this.activeSegment, this.totoroS, 0, 0));
+    this.totoro.root.position.copy(this.totoroWorldPos);
+    this.totoro.root.rotation.set(0, this.targetYaw, 0);
+    const fwd = dirForward(this.activeSegment.dirIndex);
+    this.dogcatcher.root.position.copy(
+      this.totoroWorldPos.clone().addScaledVector(fwd, -this.dogGap)
+    );
+    this.dogcatcher.resetNetMode();
+    this.applyChaseCamera(0, true);
+    this.updateLightsAround(this.totoroWorldPos);
+
+    if (mode === 'paused') {
+      this.state = 'PAUSED';
+      this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+      return;
+    }
+    if (mode === 'continue') {
+      this.totoro.setPoseWetDogShake(0, 0.016);
+    } else if (mode === 'minigame') {
+      this.totoro.setPoseEarScratch(0, 0.016);
+    } else {
+      this.totoro.setPoseReadyBounce(0, 0.016, false);
+    }
+    this.startResumeCountdown(mode);
   }
 
   private detectWebGLQualityBudget(): WebGLQualityBudget {
@@ -1462,6 +1519,14 @@ export class GameEngine {
     this.pendingAdRewardCallback = null;
     this.continueGraceTimer = 0;
     this.continueRampTimer = 0;
+    this.resumeCountdownMode = null;
+    this.resumeCountdownElapsed = 0;
+    this.resumeCountdownLastBeat = 0;
+    this.resumeCountdownGoFlashTimer = 0;
+    this.resumeFadeFromBlackAlpha = 0;
+    this.resumeShakeParticleAccum = 0;
+    this.resumePendingContinueSource = null;
+    this.resumePendingMinigamePopup = null;
     this.runFinalized = false;
     this.cameraShake = 0;
 
@@ -1490,6 +1555,8 @@ export class GameEngine {
     if (this.state === 'PLAYING') {
       this.state = 'PAUSED';
       this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+    } else if (this.state === 'RESUME_COUNTDOWN' && this.resumeCountdownMode === 'pause') {
+      this.cancelPauseCountdownToPaused();
     } else if (this.state === 'MINIGAME') {
       this.minigamePaused = true;
       this.minigameHost.setPaused(true);
@@ -1500,12 +1567,13 @@ export class GameEngine {
     if (this.state === 'PLAYING') {
       this.state = 'PAUSED';
       this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+    } else if (this.state === 'RESUME_COUNTDOWN' && this.resumeCountdownMode === 'pause') {
+      this.cancelPauseCountdownToPaused();
     } else if (this.state === 'PAUSED') {
       if (this.contextLost) return;
+      this.sound.unlock();
       this.renderer.domElement.focus({ preventScroll: true });
-      this.state = 'PLAYING';
-      this.lastFrameTime = performance.now();
-      this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+      this.startResumeCountdown('pause');
     }
   }
 
@@ -1752,7 +1820,151 @@ export class GameEngine {
         break;
       case 'PAUSED':
         break;
+      case 'RESUME_COUNTDOWN':
+        this.updateResumeCountdown(dt);
+        break;
     }
+  }
+
+  private startResumeCountdown(mode: ResumeCountdownMode): void {
+    this.state = 'RESUME_COUNTDOWN';
+    this.resumeCountdownMode = mode;
+    this.resumeCountdownElapsed = 0;
+    this.resumeCountdownLastBeat = 3;
+    this.resumeCountdownGoFlashTimer = 0;
+    this.resumeShakeParticleAccum = 0;
+    this.resumeFadeFromBlackAlpha = mode === 'minigame' ? 1 : 0;
+    if (mode === 'minigame') {
+      this.minigameHost.setFadeOpacity(1);
+    } else {
+      this.minigameHost.setFadeOpacity(0);
+    }
+    this.sound.playCountdownTick(3);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private cancelPauseCountdownToPaused(): void {
+    this.resumeCountdownMode = null;
+    this.resumeCountdownElapsed = 0;
+    this.resumeCountdownLastBeat = 0;
+    this.resumeFadeFromBlackAlpha = 0;
+    this.state = 'PAUSED';
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private updateResumeCountdown(dt: number): void {
+    if (this.contextLost || document.hidden) {
+      if (this.resumeCountdownMode === 'pause') {
+        this.cancelPauseCountdownToPaused();
+      }
+      return;
+    }
+
+    const mode = this.resumeCountdownMode;
+    if (!mode) {
+      this.state = 'PLAYING';
+      return;
+    }
+
+    this.resumeCountdownElapsed += dt;
+    const beat = getResumeCountdownBeat(this.resumeCountdownElapsed);
+
+    if (mode === 'minigame') {
+      this.resumeFadeFromBlackAlpha = computeMinigameFadeFromBlackAlpha(
+        this.resumeCountdownElapsed
+      );
+      this.minigameHost.setFadeOpacity(this.resumeFadeFromBlackAlpha);
+    }
+
+    if (!beat.done && beat.num !== this.resumeCountdownLastBeat) {
+      this.resumeCountdownLastBeat = beat.num;
+      this.sound.playCountdownTick(beat.num);
+    }
+
+    // Animate expressive Totoro countdown pose while keeping world, timers, physics, and powers frozen
+    if (mode === 'continue') {
+      this.totoro.setPoseWetDogShake(beat.progress01, dt);
+      this.resumeShakeParticleAccum += dt;
+      if (this.resumeShakeParticleAccum >= 0.18 && beat.progress01 < 0.88) {
+        this.resumeShakeParticleAccum = 0;
+        this.particles.spawnDustPuff(
+          this.totoroWorldPos.clone().add(new THREE.Vector3(0, 0.35, 0)),
+          2
+        );
+      }
+    } else if (mode === 'minigame') {
+      this.totoro.setPoseEarScratch(beat.progress01, dt);
+      if (beat.progress01 >= 0.72) {
+        this.resumeShakeParticleAccum += dt;
+        if (this.resumeShakeParticleAccum >= 0.20) {
+          this.resumeShakeParticleAccum = 0;
+          this.particles.spawnDustPuff(this.totoroWorldPos, 2);
+        }
+      }
+    } else if (this.burrowTimer <= 0) {
+      const isAirborne = this.posY > this.currentSupportY + 0.05;
+      this.totoro.setPoseReadyBounce(beat.progress01, dt, isAirborne);
+    }
+
+    this.particles.update(dt);
+    this.updateLightsAround(this.totoroWorldPos);
+
+    if (beat.done) {
+      this.finishResumeCountdown();
+    }
+  }
+
+  private finishResumeCountdown(): void {
+    const mode = this.resumeCountdownMode;
+    this.resumeCountdownMode = null;
+    this.resumeCountdownElapsed = 0;
+    this.resumeCountdownLastBeat = 0;
+    this.resumeFadeFromBlackAlpha = 0;
+    this.resumeShakeParticleAccum = 0;
+    this.minigameHost.setFadeOpacity(0);
+    this.resumeCountdownGoFlashTimer = RESUME_COUNTDOWN_GO_FLASH_SEC;
+    this.sound.playCountdownGo();
+
+    if (mode === 'continue') {
+      const source = this.resumePendingContinueSource ?? 'ad';
+      this.resumePendingContinueSource = null;
+      this.continueGraceTimer = CONTINUE_GRACE_SEC;
+      this.continueRampTimer = CONTINUE_RAMP_SEC;
+      this.excitedTimer = Math.max(this.excitedTimer, 2.2);
+      this.totoro.resetPose();
+      this.totoro.triggerSquash(0.84, 1.24, 0.94);
+      this.particles.spawnTreatBurst(this.totoroWorldPos, source === 'ad' ? 0x70e000 : 0xffd43b);
+      this.hud.spawnPopup(
+        'BACK IN ACTION!',
+        source === 'ad' ? '#70e000' : '#ffd43b',
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
+        1.26
+      );
+    } else if (mode === 'minigame') {
+      this.detourPhase = 'none';
+      this.activeDetour = null;
+      this.detourExitGraceTimer = DETOUR_EXIT_GRACE_SEC;
+      this.detourExitRampTimer = DETOUR_EXIT_RAMP_SEC;
+      this.excitedTimer = Math.max(this.excitedTimer, 1.4);
+      this.totoro.resetPose();
+      this.totoro.triggerSquash(0.86, 1.2, 0.95);
+      const popup = this.resumePendingMinigamePopup ?? {
+        text: 'BACK ON TRACK!',
+        color: '#ffd43b',
+      };
+      this.resumePendingMinigamePopup = null;
+      this.hud.spawnPopup(
+        popup.text,
+        popup.color,
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.0, 0)),
+        1.22
+      );
+    }
+
+    this.state = 'PLAYING';
+    this.lastFrameTime = performance.now();
+    this.renderer.domElement.focus({ preventScroll: true });
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
   private updateReady(dt: number): void {
@@ -1898,6 +2110,9 @@ export class GameEngine {
     }
     if (this.continueRampTimer > 0) {
       this.continueRampTimer = Math.max(0, this.continueRampTimer - realDt);
+    }
+    if (this.resumeCountdownGoFlashTimer > 0) {
+      this.resumeCountdownGoFlashTimer = Math.max(0, this.resumeCountdownGoFlashTimer - realDt);
     }
     if (this.detourSwipeBufferTimer > 0) {
       this.detourSwipeBufferTimer = Math.max(0, this.detourSwipeBufferTimer - realDt);
@@ -2806,23 +3021,29 @@ export class GameEngine {
     this.totoroWorldPos.copy(this.segmentPointToWorld(this.activeSegment, exitS, 0, 0));
     this.totoro.root.position.copy(this.totoroWorldPos);
     this.totoro.root.rotation.set(0, this.targetYaw, 0);
+    this.totoro.setPoseEarScratch(0, 0.016);
     this.dogLateralX = 0;
     this.dogYaw = this.targetYaw;
     this.applyChaseCamera(0, true);
     this.updateLightsAround(this.totoroWorldPos);
-    this.particles.spawnDustPuff(this.totoroWorldPos, 10);
+    this.particles.spawnDustPuff(this.totoroWorldPos, 8);
     this.sound.playDetourExit();
 
     const parts: string[] = ['BACK ON TRACK!'];
     if (rewarded.addedRunBones > 0) parts.push(`+${rewarded.addedRunBones} 🦴`);
     if (result.refillPower) parts.push('POWER FULL!');
-    this.pendingExitPopup = {
+    this.resumePendingMinigamePopup = {
       text: parts.join(' '),
       color: result.refillPower ? '#ffd43b' : '#70e000',
     };
+    this.pendingExitPopup = null;
 
-    this.detourPhase = 'fading_out';
+    this.detourPhase = 'none';
     this.detourPhaseTimer = 0;
+    this.detourExitGraceTimer = 0;
+    this.detourExitRampTimer = 0;
+    this.minigameHost.setFadeOpacity(1);
+    this.startResumeCountdown('minigame');
   }
 
   private executeStraightAdvance(): void {
@@ -3988,8 +4209,9 @@ export class GameEngine {
     this.continueCountdown = 0;
     this.adMockTimer = 0;
     this.pendingAdRewardCallback = null;
-    this.continueGraceTimer = CONTINUE_GRACE_SEC;
-    this.continueRampTimer = CONTINUE_RAMP_SEC;
+    this.continueGraceTimer = 0;
+    this.continueRampTimer = 0;
+    this.resumePendingContinueSource = source;
     this.excitedTimer = Math.max(this.excitedTimer, 2.2);
     this.cameraShake = 0.22;
 
@@ -4002,18 +4224,7 @@ export class GameEngine {
     this.totoro.root.rotation.set(0, this.targetYaw, 0);
     this.totoro.root.scale.setScalar(1);
     this.totoro.setJumpHeight(0);
-    this.totoro.triggerSquash(0.84, 1.24, 0.94);
-    this.totoro.updateRunAnimation(
-      0.016,
-      this.speed,
-      false,
-      false,
-      0,
-      'excited',
-      this.magnetTimer > 0 || this.superMagnetTimer > 0,
-      this.multiplierTimer > 0,
-      this.stampProfile.grandSweepUnlocked
-    );
+    this.totoro.setPoseWetDogShake(0, 0.016);
 
     const dogPos = this.totoroWorldPos.clone().addScaledVector(fwd, -this.dogGap);
     dogPos.y = 0;
@@ -4023,19 +4234,9 @@ export class GameEngine {
     this.applyChaseCamera(0, true);
     this.updateLightsAround(this.totoroWorldPos);
     this.particles.spawnTreatBurst(this.totoroWorldPos, source === 'ad' ? 0x70e000 : 0xffd43b);
-    this.particles.spawnDustPuff(this.totoroWorldPos, 10);
+    this.particles.spawnDustPuff(this.totoroWorldPos, 8);
     this.sound.playContinueRevive();
-    this.hud.spawnPopup(
-      'BACK IN ACTION!',
-      source === 'ad' ? '#70e000' : '#ffd43b',
-      this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
-      1.26
-    );
-
-    this.state = 'PLAYING';
-    this.lastFrameTime = performance.now();
-    this.renderer.domElement.focus({ preventScroll: true });
-    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+    this.startResumeCountdown('continue');
   }
 
   private applyReadyCamera(dt: number, snap: boolean): void {
@@ -4369,6 +4570,14 @@ export class GameEngine {
       adMockDuration: CONTINUE_AD_MOCK_SEC,
       adMockTagline: this.adMockTagline,
       continuesUsedThisRun: this.boneContinuesUsedThisRun + this.adContinuesUsedThisRun,
+      resumeCountdownNum:
+        this.state === 'RESUME_COUNTDOWN'
+          ? getResumeCountdownBeat(this.resumeCountdownElapsed).num
+          : 0,
+      resumeCountdownGoFlash:
+        this.state === 'PLAYING' && this.resumeCountdownGoFlashTimer > 0,
+      resumeCountdownMode: this.resumeCountdownMode,
+      resumeFadeFromBlackAlpha: this.resumeFadeFromBlackAlpha,
       stats: {
         score: this.score,
         bestScore: this.bestScore,

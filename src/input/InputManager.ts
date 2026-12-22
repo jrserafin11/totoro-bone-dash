@@ -20,6 +20,7 @@ export interface InputCallbacks {
   isMinigameState?: () => boolean;
   isContinuePromptState?: () => boolean;
   isAdMockState?: () => boolean;
+  isResumeCountdownState?: () => boolean;
   onDeclineContinue?: () => void;
   getReadyBoneTarget: () => THREE.Object3D | null;
 }
@@ -101,6 +102,14 @@ export class InputManager {
       if (code === 'Escape') {
         e.preventDefault();
         this.callbacks.onDeclineContinue?.();
+      }
+      return;
+    }
+
+    if (this.callbacks.isResumeCountdownState?.()) {
+      if (code === 'Escape' || code === 'KeyP' || key === 'p') {
+        e.preventDefault();
+        this.callbacks.onPauseToggle();
       }
       return;
     }
@@ -194,7 +203,8 @@ export class InputManager {
     if (
       this.callbacks.isMinigameState?.() ||
       this.callbacks.isContinuePromptState?.() ||
-      this.callbacks.isAdMockState?.()
+      this.callbacks.isAdMockState?.() ||
+      this.callbacks.isResumeCountdownState?.()
     ) {
       return;
     }
@@ -209,7 +219,8 @@ export class InputManager {
     if (
       this.callbacks.isMinigameState?.() ||
       this.callbacks.isContinuePromptState?.() ||
-      this.callbacks.isAdMockState?.()
+      this.callbacks.isAdMockState?.() ||
+      this.callbacks.isResumeCountdownState?.()
     ) {
       return;
     }

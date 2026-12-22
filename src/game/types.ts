@@ -5,11 +5,14 @@ export type GameState =
   | 'INTRO'
   | 'PLAYING'
   | 'PAUSED'
+  | 'RESUME_COUNTDOWN'
   | 'MINIGAME'
   | 'CAPTURED'
   | 'CONTINUE_PROMPT'
   | 'AD_MOCK'
   | 'GAMEOVER';
+
+export type ResumeCountdownMode = 'pause' | 'continue' | 'minigame';
 
 export type PaceMode = 'chill' | 'classic' | 'turbo';
 export type PacePresetId = PaceMode;
@@ -440,6 +443,10 @@ export interface HudSnapshot {
   adMockDuration: number;
   adMockTagline: string;
   continuesUsedThisRun: number;
+  resumeCountdownNum: 3 | 2 | 1 | 0;
+  resumeCountdownGoFlash: boolean;
+  resumeCountdownMode: ResumeCountdownMode | null;
+  resumeFadeFromBlackAlpha: number;
   stats: RunStats;
 }
 

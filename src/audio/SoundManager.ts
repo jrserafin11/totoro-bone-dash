@@ -593,6 +593,32 @@ export class SoundManager {
     }
   }
 
+  public playCountdownTick(num: 3 | 2 | 1): void {
+    const freq = num === 3 ? 440 : num === 2 ? 554.37 : 659.25;
+    this.playTone(freq * 0.92, freq * 1.06, 0.13, 'triangle', 0.15);
+  }
+
+  public playCountdownGo(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes = [659.25, 880.0, 1108.73, 1318.5];
+    for (let i = 0; i < notes.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i === 0 ? 'square' : 'triangle';
+      const t = now + i * 0.025;
+      const dur = 0.28;
+      osc.frequency.setValueAtTime(notes[i], t);
+      gain.gain.setValueAtTime(i === 0 ? 0.055 : 0.11, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    }
+  }
+
   private getReadyContext(): AudioContext | null {
     if (this.muted) return null;
     const ctx = this.ensureContext();
