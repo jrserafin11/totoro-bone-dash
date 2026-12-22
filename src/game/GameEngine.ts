@@ -1414,6 +1414,7 @@ export class GameEngine {
     this.currentYaw = 0;
     this.targetYaw = 0;
     this.camYaw = 0;
+    this.totoro.squashPivot.rotation.set(0, 0, 0);
     this.speed = preset.startSpeed;
     this.runTime = 0;
 
@@ -3903,6 +3904,7 @@ export class GameEngine {
   private enterCapturedState(): void {
     this.state = 'CAPTURED';
     this.capturedTimer = 0;
+    this.totoro.squashPivot.rotation.set(0, 0, 0);
     this.superMagnetTimer = 0;
     this.zoomiesTimer = 0;
     this.zoomiesTurnGrace = false;

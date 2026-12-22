@@ -365,23 +365,58 @@ export class Totoro {
     this.rightEarPivot = makeEar(1);
     this.headGroup.add(this.leftEarPivot, this.rightEarPivot);
 
-    // Sleek all-black tapered two-segment wagging tail
+    // Sleek, pronounced curved tapered dachshund "rat tail" (~1.04u arc length)
     this.tailPivot = new THREE.Group();
-    this.tailPivot.position.set(0, 0.48, 0.64);
-    const tailBase = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.34, 8), blackMat);
-    tailBase.position.set(0, 0.15, 0.11);
-    tailBase.rotation.x = 0.62;
+    this.tailPivot.position.set(0, 0.46, 0.63);
+
+    const tailBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.044, 0.072, 0.46, 10),
+      blackMat
+    );
+    tailBase.position.set(0, 0.15, 0.17);
+    tailBase.rotation.x = 0.84;
     tailBase.castShadow = true;
-    addCartoonOutline(tailBase, 1.12);
+    addCartoonOutline(tailBase, 1.15);
     this.tailPivot.add(tailBase);
 
+    // Subtle caramel-tan underside/base accent hugging the lower curve
+    const tailTanUnder = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.048, 0.30, 8),
+      tanMat
+    );
+    tailTanUnder.position.set(0, 0.068, 0.129);
+    tailTanUnder.rotation.x = 0.84;
+    this.tailPivot.add(tailTanUnder);
+
     this.tailTipPivot = new THREE.Group();
-    this.tailTipPivot.position.set(0, 0.28, 0.21);
-    const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.044, 0.24, 8), blackMat);
-    tailTip.position.set(0, 0.11, 0.04);
-    tailTip.rotation.x = 0.32;
-    addCartoonOutline(tailTip, 1.14);
+    this.tailTipPivot.position.set(0, 0.30, 0.34);
+
+    const tailBaseJoint = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 8), blackMat);
+    addCartoonOutline(tailBaseJoint, 1.15);
+    this.tailTipPivot.add(tailBaseJoint);
+
+    const tailMid = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.026, 0.044, 0.30, 8),
+      blackMat
+    );
+    tailMid.position.set(0, 0.13, 0.075);
+    tailMid.rotation.x = 0.52;
+    tailMid.castShadow = true;
+    addCartoonOutline(tailMid, 1.17);
+    this.tailTipPivot.add(tailMid);
+
+    const tailMidJoint = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), blackMat);
+    tailMidJoint.position.set(0, 0.26, 0.149);
+    addCartoonOutline(tailMidJoint, 1.16);
+    this.tailTipPivot.add(tailMidJoint);
+
+    const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.28, 8), blackMat);
+    tailTip.position.set(0, 0.397, 0.180);
+    tailTip.rotation.x = 0.22;
+    tailTip.castShadow = true;
+    addCartoonOutline(tailTip, 1.2);
     this.tailTipPivot.add(tailTip);
+
     this.tailPivot.add(this.tailTipPivot);
     this.bodyGroup.add(this.tailPivot);
 
@@ -569,18 +604,50 @@ export class Totoro {
       this.burrowClods.push(clod);
     }
 
-    // Cute black-and-tan dachshund tail peeking & wagging out of the moving dirt mound
+    // Sleek, longer tapered black-and-tan dachshund "rat tail" peeking & wagging out of the mound
     this.burrowTailPivot = new THREE.Group();
-    this.burrowTailPivot.position.set(0, 0.38, 0.34);
-    const peekBase = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.24, 6, 8), blackMat);
-    peekBase.position.set(0, 0.14, 0.04);
-    peekBase.rotation.x = -0.24;
-    addCartoonOutline(peekBase, 1.1);
-    const peekTip = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.16, 8), tanMat);
-    peekTip.position.set(0, 0.31, 0.08);
+    this.burrowTailPivot.position.set(0, 0.36, 0.33);
+
+    const peekBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.040, 0.064, 0.38, 10),
+      blackMat
+    );
+    peekBase.position.set(0, 0.183, 0.052);
+    peekBase.rotation.x = 0.28;
+    peekBase.castShadow = true;
+    addCartoonOutline(peekBase, 1.15);
+
+    const peekTan = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.020, 0.044, 0.24, 8),
+      tanMat
+    );
+    peekTan.position.set(0, 0.106, 0.063);
+    peekTan.rotation.x = 0.28;
+
+    const peekJoint = new THREE.Mesh(new THREE.SphereGeometry(0.040, 8, 8), blackMat);
+    peekJoint.position.set(0, 0.365, 0.105);
+    addCartoonOutline(peekJoint, 1.15);
+
+    const peekMid = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.040, 0.26, 8),
+      blackMat
+    );
+    peekMid.position.set(0, 0.495, 0.108);
+    peekMid.rotation.x = 0.02;
+    peekMid.castShadow = true;
+    addCartoonOutline(peekMid, 1.17);
+
+    const peekMidJoint = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), blackMat);
+    peekMidJoint.position.set(0, 0.625, 0.110);
+    addCartoonOutline(peekMidJoint, 1.16);
+
+    const peekTip = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.24, 8), blackMat);
+    peekTip.position.set(0, 0.740, 0.077);
     peekTip.rotation.x = -0.28;
-    addCartoonOutline(peekTip, 1.1);
-    this.burrowTailPivot.add(peekBase, peekTip);
+    peekTip.castShadow = true;
+    addCartoonOutline(peekTip, 1.2);
+
+    this.burrowTailPivot.add(peekBase, peekTan, peekJoint, peekMid, peekMidJoint, peekTip);
     this.burrowMoundGroup.add(this.burrowTailPivot);
 
     this.root.add(this.burrowMoundGroup);
@@ -821,6 +888,7 @@ export class Totoro {
     this.applyFacialExpression('happy', t);
     this.resetNosePose();
     this.squashPivot.visible = true;
+    this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
@@ -859,6 +927,7 @@ export class Totoro {
     this.applyFacialExpression('excited', t);
     this.resetNosePose();
     this.squashPivot.visible = true;
+    this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
@@ -893,6 +962,7 @@ export class Totoro {
     this.applyFacialExpression('panicked', t);
     this.resetNosePose();
     this.squashPivot.visible = true;
+    this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -947,6 +1017,7 @@ export class Totoro {
     burrowActive = false
   ): void {
     this.exclamationGroup.visible = false;
+    this.squashPivot.rotation.set(0, 0, 0);
 
     if (burrowActive) {
       this.squashPivot.visible = false;
@@ -1195,6 +1266,7 @@ export class Totoro {
     this.applyFacialExpression('panicked', t);
     this.resetNosePose();
     this.squashPivot.visible = true;
+    this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = true;
@@ -1243,6 +1315,7 @@ export class Totoro {
   public resetPose(): void {
     this.resetNosePose();
     this.squashPivot.visible = true;
+    this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
@@ -1265,7 +1338,8 @@ export class Totoro {
 
   /**
    * Hilarious Looney Tunes head-to-tail "wet-dog" ripple shake used during Continue countdown.
-   * Settles cleanly back to neutral upright crouch at progress01 >= 0.98.
+   * Turns Totoro broadside (~82°) so the camera sees his full stretched silhouette & whippy rat tail,
+   * then smoothly snaps straight forward (0°) right before "GO!".
    */
   public setPoseWetDogShake(progress01: number, dt: number): void {
     const p = Math.max(0, Math.min(1, progress01));
@@ -1289,6 +1363,19 @@ export class Totoro {
       return;
     }
 
+    const smoothstep01 = (t: number): number => {
+      const c = Math.max(0, Math.min(1, t));
+      return c * c * (3 - 2 * c);
+    };
+    const sideEase =
+      p < 0.12
+        ? smoothstep01(p / 0.12)
+        : p <= 0.80
+          ? 1
+          : 1 - smoothstep01((p - 0.80) / 0.18);
+    // +1.43 rad (~82°) puts Totoro broadside (nose left, long rat tail right) to the chase camera
+    this.squashPivot.rotation.set(0, 1.43 * sideEase, 0);
+
     const env = Math.sin(p * Math.PI);
     const wave = p * Math.PI * 12;
 
@@ -1296,15 +1383,27 @@ export class Totoro {
     const headYaw = Math.sin(wave * 0.9 + 0.4) * 0.30 * env;
     const earWhip = Math.sin(wave - 0.65) * 1.15 * env;
     const bodyRoll = Math.sin(wave - 1.1) * 0.30 * env;
-    const tailWag = Math.sin(wave - 1.9) * 0.92 * env;
+    const tailWag = Math.sin(wave - 1.9) * 1.15 * env;
+    const tailWhipPitch = Math.sin(wave * 1.5 - 2.1) * 0.22 * env;
 
-    // Gentle drop onto the road in the opening 15% of the shake
+    // Gentle drop onto the road in the opening 15% of the shake + snappy sprint-ready hop returning forward
     const dropSettle = p < 0.15 ? (1 - p / 0.15) * 0.14 : 0;
+    const turnBackHop =
+      p >= 0.80 ? Math.sin(((p - 0.80) / 0.18) * Math.PI) * 0.16 : 0;
     const squashPulse = Math.abs(Math.sin(wave * 0.5)) * 0.08 * env;
-    this.squashPivot.scale.set(1 + squashPulse, 1 - squashPulse * 0.6, 1 + squashPulse * 0.5);
+    const crouchReady = p >= 0.80 ? Math.sin(((p - 0.80) / 0.18) * Math.PI) * 0.06 : 0;
+    this.squashPivot.scale.set(
+      1 + squashPulse + crouchReady,
+      1 - squashPulse * 0.6 - crouchReady * 0.5,
+      1 + squashPulse * 0.5 + crouchReady
+    );
 
-    this.bodyGroup.position.set(0, dropSettle + Math.abs(Math.sin(wave * 0.5)) * 0.04 * env, 0);
-    this.bodyGroup.rotation.set(0.06 * env, bodyRoll * 0.4, bodyRoll);
+    this.bodyGroup.position.set(
+      0,
+      dropSettle + turnBackHop + Math.abs(Math.sin(wave * 0.5)) * 0.04 * env,
+      0
+    );
+    this.bodyGroup.rotation.set(0.06 * env - crouchReady * 0.9, bodyRoll * 0.4, bodyRoll);
 
     this.headGroup.position.set(0, 0.69 + dropSettle * 0.5, -0.54);
     this.headGroup.rotation.set(-0.08 * env, headYaw, headRoll);
@@ -1318,13 +1417,14 @@ export class Totoro {
     this.backLeftLeg.rotation.set(0.16 * env, 0, 0.12 * env);
     this.backRightLeg.rotation.set(0.16 * env, 0, -0.12 * env);
 
-    this.tailPivot.rotation.set(-0.22, tailWag, 0);
-    this.tailTipPivot.rotation.set(0, tailWag * 0.65, 0);
+    this.tailPivot.rotation.set(-0.22 + tailWhipPitch * 0.4, tailWag, 0);
+    this.tailTipPivot.rotation.set(tailWhipPitch, tailWag * 0.78, 0);
   }
 
   /**
    * Cute dachshund ear-scratch + quick final shake-off used during Minigame Exit countdown.
-   * Settles cleanly back to neutral upright pose at progress01 >= 0.98.
+   * Turns to a readable 3/4 side profile (-60°) showing his right ear & hind leg clearly,
+   * then pivots smoothly back to 0° for the final shake/hop into "GO!".
    */
   public setPoseEarScratch(progress01: number, dt: number): void {
     const p = Math.max(0, Math.min(1, progress01));
@@ -1347,6 +1447,19 @@ export class Totoro {
       this.applyFacialExpression('excited', p * 12);
       return;
     }
+
+    const smoothstep01 = (t: number): number => {
+      const c = Math.max(0, Math.min(1, t));
+      return c * c * (3 - 2 * c);
+    };
+    // -1.05 rad (~-60°) rotates Totoro's right side (rightEarPivot & backRightLeg) toward the chase camera
+    const sideEase =
+      p < 0.12
+        ? smoothstep01(p / 0.12)
+        : p <= 0.70
+          ? 1
+          : 1 - smoothstep01((p - 0.70) / 0.26);
+    this.squashPivot.rotation.set(0, -1.05 * sideEase, 0);
 
     if (p < 0.70) {
       // Phase 1: Adorable tilted ear-scratch with hind right paw
@@ -1371,9 +1484,9 @@ export class Totoro {
       this.backLeftLeg.rotation.set(-0.48 * w, 0.12 * w, 0.12 * w);
       this.backRightLeg.rotation.set(-1.32 * w + scratchOsc * 0.28 * w, -0.12 * w, -0.42 * w);
 
-      const wag = Math.sin(p * Math.PI * 8) * 0.36;
+      const wag = Math.sin(p * Math.PI * 8) * 0.46;
       this.tailPivot.rotation.set(-0.12, wag, 0);
-      this.tailTipPivot.rotation.set(0, wag * 0.5, 0);
+      this.tailTipPivot.rotation.set(0, wag * 0.6, 0);
     } else {
       // Phase 2: Quick happy head shake-off & eager little hop right on "1 -> GO!"
       const hp = (p - 0.70) / 0.28;
@@ -1396,9 +1509,9 @@ export class Totoro {
       this.backLeftLeg.rotation.set(0.35 * env, 0, 0);
       this.backRightLeg.rotation.set(0.35 * env, 0, 0);
 
-      const wag = Math.sin(hp * Math.PI * 10) * 0.72 * env;
+      const wag = Math.sin(hp * Math.PI * 10) * 0.85 * env;
       this.tailPivot.rotation.set(-0.22, wag, 0);
-      this.tailTipPivot.rotation.set(0, wag * 0.55, 0);
+      this.tailTipPivot.rotation.set(0, wag * 0.65, 0);
     }
   }
 
@@ -1412,6 +1525,7 @@ export class Totoro {
     this.applyFacialExpression('happy', p * 6);
     this.resetNosePose();
     this.squashPivot.visible = true;
+    this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
