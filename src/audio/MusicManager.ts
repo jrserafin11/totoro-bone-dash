@@ -2,7 +2,7 @@ import { STORAGE_KEYS } from '../game/config';
 import type { GameState, StageId } from '../game/types';
 import type { SoundManager } from './SoundManager';
 
-export type MusicTheme = 'park' | 'canyon' | 'minigame';
+export type MusicTheme = 'menu' | 'park' | 'canyon' | 'minigame' | 'caught' | 'ad_mock';
 
 export interface MusicStateInput {
   state: GameState;
@@ -25,28 +25,35 @@ export interface MusicParams {
   melodySemitoneShift: number;
   percBoost: number;
   bassBoost: number;
+  dangerUrgent: boolean;
 }
 
 export const MUSIC_BASE_GAIN = 0.24;
-export const MUSIC_READY_GAIN = 0.085;
+export const MUSIC_MENU_GAIN = 0.17;
+export const MUSIC_READY_GAIN = MUSIC_MENU_GAIN;
+export const MUSIC_CAUGHT_GAIN = 0.21;
+export const MUSIC_AD_MOCK_GAIN = 0.22;
 export const MUSIC_COUNTDOWN_GAIN = 0.055;
 
-export const MUSIC_PARK_BPM = 136;
-export const MUSIC_CANYON_BPM = 142;
+export const MUSIC_MENU_BPM = 114;
+export const MUSIC_PARK_BPM = 158;
+export const MUSIC_CANYON_BPM = 164;
 export const MUSIC_MINIGAME_BPM = 132;
+export const MUSIC_CAUGHT_BPM = 122;
+export const MUSIC_AD_MOCK_BPM = 144;
 
-export const MUSIC_DANGER_TEMPO_MULT = 1.06;
-export const MUSIC_ZOOMIES_TEMPO_MULT = 1.22;
-export const MUSIC_SLOWMO_TEMPO_MULT = 0.68;
+export const MUSIC_DANGER_TEMPO_MULT = 1.08;
+export const MUSIC_ZOOMIES_TEMPO_MULT = 1.20;
+export const MUSIC_SLOWMO_TEMPO_MULT = 0.66;
 
 export const MUSIC_FULL_FILTER_HZ = 14000;
-export const MUSIC_READY_FILTER_HZ = 2600;
+export const MUSIC_MENU_FILTER_HZ = 7800;
+export const MUSIC_READY_FILTER_HZ = MUSIC_MENU_FILTER_HZ;
 export const MUSIC_COUNTDOWN_FILTER_HZ = 2200;
 export const MUSIC_SLOWMO_FILTER_HZ = 1100;
 
 const SCHEDULER_INTERVAL_MS = 40;
-const SCHEDULE_AHEAD_SEC = 0.12;
-const STEPS_PER_LOOP = 64; // 8 bars * 8 eighth-notes per bar
+const SCHEDULE_AHEAD_SEC = 0.13;
 
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
@@ -54,10 +61,16 @@ function midiToFreq(midi: number): number {
 
 function baseBpmForTheme(theme: MusicTheme): number {
   switch (theme) {
+    case 'menu':
+      return MUSIC_MENU_BPM;
     case 'canyon':
       return MUSIC_CANYON_BPM;
     case 'minigame':
       return MUSIC_MINIGAME_BPM;
+    case 'caught':
+      return MUSIC_CAUGHT_BPM;
+    case 'ad_mock':
+      return MUSIC_AD_MOCK_BPM;
     case 'park':
     default:
       return MUSIC_PARK_BPM;
@@ -65,17 +78,25 @@ function baseBpmForTheme(theme: MusicTheme): number {
 }
 
 export function resolveMusicParams(input: MusicStateInput): MusicParams {
-  const theme: MusicTheme =
-    input.state === 'MINIGAME' ? 'minigame' : input.stage === 'canyon' ? 'canyon' : 'park';
+  let theme: MusicTheme;
+  if (input.state === 'READY') {
+    theme = 'menu';
+  } else if (input.state === 'MINIGAME') {
+    theme = 'minigame';
+  } else if (input.state === 'CAPTURED' || input.state === 'CONTINUE_PROMPT') {
+    theme = 'caught';
+  } else if (input.state === 'AD_MOCK') {
+    theme = 'ad_mock';
+  } else {
+    theme = input.stage === 'canyon' ? 'canyon' : 'park';
+  }
+
   const baseBpm = baseBpmForTheme(theme);
 
   const silenced =
     Boolean(input.contextLost) ||
     Boolean(input.documentHidden) ||
     input.state === 'PAUSED' ||
-    input.state === 'CAPTURED' ||
-    input.state === 'CONTINUE_PROMPT' ||
-    input.state === 'AD_MOCK' ||
     input.state === 'GAMEOVER' ||
     (input.state === 'MINIGAME' && Boolean(input.minigamePaused));
 
@@ -90,21 +111,52 @@ export function resolveMusicParams(input: MusicStateInput): MusicParams {
       melodySemitoneShift: 0,
       percBoost: 0,
       bassBoost: 0,
+      dangerUrgent: false,
     };
   }
 
-  if (input.state === 'READY') {
-    const tempoMult = 0.92;
+  if (theme === 'menu') {
     return {
       shouldPlay: true,
       theme,
-      bpm: baseBpm * tempoMult,
-      tempoMult,
-      gain: MUSIC_READY_GAIN,
-      filterHz: MUSIC_READY_FILTER_HZ,
+      bpm: baseBpm,
+      tempoMult: 1,
+      gain: MUSIC_MENU_GAIN,
+      filterHz: MUSIC_MENU_FILTER_HZ,
       melodySemitoneShift: 0,
-      percBoost: 0.55,
-      bassBoost: 0.78,
+      percBoost: 0.65,
+      bassBoost: 0.85,
+      dangerUrgent: false,
+    };
+  }
+
+  if (theme === 'caught') {
+    return {
+      shouldPlay: true,
+      theme,
+      bpm: baseBpm,
+      tempoMult: 1,
+      gain: MUSIC_CAUGHT_GAIN,
+      filterHz: 9500,
+      melodySemitoneShift: 0,
+      percBoost: 0.72,
+      bassBoost: 1.05,
+      dangerUrgent: false,
+    };
+  }
+
+  if (theme === 'ad_mock') {
+    return {
+      shouldPlay: true,
+      theme,
+      bpm: baseBpm,
+      tempoMult: 1,
+      gain: MUSIC_AD_MOCK_GAIN,
+      filterHz: MUSIC_FULL_FILTER_HZ,
+      melodySemitoneShift: 0,
+      percBoost: 0.85,
+      bassBoost: 0.95,
+      dangerUrgent: false,
     };
   }
 
@@ -114,17 +166,19 @@ export function resolveMusicParams(input: MusicStateInput): MusicParams {
   let melodySemitoneShift = 0;
   let percBoost = 1.0;
   let bassBoost = 1.0;
+  let dangerUrgent = false;
 
   if (input.dangerLevel >= 1 && input.state === 'PLAYING') {
     tempoMult *= MUSIC_DANGER_TEMPO_MULT;
-    percBoost *= 1.3;
-    bassBoost *= 1.12;
+    percBoost *= 1.32;
+    bassBoost *= 1.15;
+    dangerUrgent = true;
   }
 
   if (input.zoomiesActive && input.state !== 'MINIGAME') {
     tempoMult *= MUSIC_ZOOMIES_TEMPO_MULT;
     melodySemitoneShift = 12;
-    percBoost *= 1.2;
+    percBoost *= 1.22;
     gain = Math.min(0.29, gain * 1.12);
   }
 
@@ -151,153 +205,317 @@ export function resolveMusicParams(input: MusicStateInput): MusicParams {
     melodySemitoneShift,
     percBoost,
     bassBoost,
+    dangerUrgent,
   };
 }
 
 interface ThemeScore {
+  steps: number;
   bass: ReadonlyArray<number>; // 0 = rest, else MIDI note
+  bassStyle: 'pizz' | 'tuba' | 'slap' | 'gallop' | 'bassoon';
   lead: ReadonlyArray<number>; // 0 = rest, else MIDI note
   leadDurSteps: ReadonlyArray<number>;
-  wood: ReadonlyArray<number>; // 0 = none, 1 = low block, 2 = high block
-  snare: ReadonlyArray<number>; // 0 = none, 0..1 velocity
-  leadStyle: 'park' | 'canyon' | 'minigame';
+  brass: ReadonlyArray<ReadonlyArray<number> | null>; // chord stab MIDI notes
+  kick: ReadonlyArray<number>; // 0..1 velocity
+  snare: ReadonlyArray<number>; // 0..1 velocity
+  hat: ReadonlyArray<number>; // 0 = off, 1 = 8th tick, 2 = 16th double-time momentum
+  wood: ReadonlyArray<number>; // 0 = none, 1 = low, 2 = high
+  leadStyle: 'menu' | 'park' | 'canyon' | 'minigame' | 'caught' | 'ad_mock';
 }
 
-// 8 bars (64 eighth-note steps) per loop — catchy, upbeat, non-fatiguing cartoon themes
-const PARK_THEME: ThemeScore = {
-  leadStyle: 'park',
-  // Jaunty C major oom-pah tuba bass
+// 1) MAIN MENU / READY LOBBY ('menu', 114 BPM, warm cheerful C/F/G major groove)
+const MENU_THEME: ThemeScore = {
+  steps: 64,
+  leadStyle: 'menu',
+  bassStyle: 'pizz',
   bass: [
-    // Bar 1 (C)
-    48, 0, 43, 0, 48, 0, 43, 0,
-    // Bar 2 (C -> Am)
-    48, 0, 43, 0, 45, 0, 40, 0,
-    // Bar 3 (Dm)
-    50, 0, 45, 0, 50, 0, 45, 0,
-    // Bar 4 (G7)
-    43, 0, 47, 0, 50, 0, 43, 0,
+    // Bar 1 (Cmaj7)
+    48, 0, 0, 55, 48, 0, 52, 0,
+    // Bar 2 (Am7)
+    45, 0, 0, 52, 45, 0, 48, 0,
+    // Bar 3 (Fmaj7)
+    41, 0, 0, 48, 41, 0, 45, 0,
+    // Bar 4 (G7 bounce)
+    43, 0, 50, 0, 47, 0, 43, 0,
     // Bar 5 (C)
-    48, 0, 43, 0, 48, 0, 43, 0,
-    // Bar 6 (F)
-    41, 0, 48, 0, 41, 0, 48, 0,
-    // Bar 7 (C / G7 turnaround)
-    48, 0, 45, 0, 50, 0, 43, 0,
-    // Bar 8 (C bounce)
-    48, 0, 43, 0, 48, 0, 47, 0,
+    48, 0, 0, 55, 48, 0, 52, 0,
+    // Bar 6 (Dm7 -> G7)
+    50, 0, 45, 0, 43, 0, 50, 0,
+    // Bar 7 (Em7 -> Am)
+    40, 0, 47, 0, 45, 0, 52, 0,
+    // Bar 8 (Dm7 -> G7 turnaround)
+    50, 0, 43, 0, 48, 0, 47, 0,
   ],
-  // Bright Saturday-morning clarinet/xylophone melody
   lead: [
-    // Bar 1
-    72, 0, 76, 79, 76, 0, 74, 72,
-    // Bar 2
-    76, 0, 72, 0, 69, 0, 72, 74,
-    // Bar 3
-    77, 0, 74, 72, 69, 0, 74, 77,
-    // Bar 4
-    79, 0, 74, 0, 71, 74, 79, 0,
-    // Bar 5
-    72, 74, 76, 79, 84, 0, 79, 76,
-    // Bar 6
-    81, 0, 77, 72, 77, 0, 81, 79,
-    // Bar 7
-    76, 0, 72, 74, 77, 76, 74, 71,
-    // Bar 8
-    72, 0, 79, 0, 72, 0, 0, 0,
+    // Breezy playful marimba/clarinet melody with breathing room
+    72, 0, 76, 0, 79, 0, 74, 0,
+    72, 0, 0, 69, 72, 0, 76, 0,
+    77, 0, 74, 0, 72, 0, 69, 0,
+    71, 0, 74, 0, 79, 0, 0, 0,
+    76, 0, 79, 84, 0, 79, 76, 0,
+    77, 0, 74, 0, 71, 0, 74, 77,
+    76, 0, 72, 0, 69, 0, 72, 0,
+    74, 0, 71, 0, 72, 0, 0, 0,
   ],
   leadDurSteps: [
-    1.1, 0, 0.8, 0.8, 1.0, 0, 0.8, 0.8,
-    1.1, 0, 1.0, 0, 1.2, 0, 0.8, 0.8,
-    1.1, 0, 0.8, 0.8, 1.0, 0, 0.8, 0.8,
-    1.2, 0, 1.1, 0, 0.8, 0.8, 1.3, 0,
-    0.8, 0.8, 0.8, 0.8, 1.3, 0, 0.8, 0.8,
-    1.2, 0, 0.8, 0.8, 1.0, 0, 0.8, 0.8,
-    1.0, 0, 0.8, 0.8, 0.8, 0.8, 0.8, 0.9,
-    1.4, 0, 0.9, 0, 1.4, 0, 0, 0,
+    1.1, 0, 1.0, 0, 1.3, 0, 1.0, 0,
+    1.2, 0, 0, 0.9, 1.0, 0, 1.2, 0,
+    1.1, 0, 1.0, 0, 1.1, 0, 1.1, 0,
+    1.0, 0, 1.0, 0, 1.6, 0, 0, 0,
+    1.0, 0, 0.9, 1.3, 0, 0.9, 1.2, 0,
+    1.1, 0, 1.0, 0, 1.0, 0, 0.85, 0.9,
+    1.1, 0, 1.0, 0, 1.2, 0, 1.0, 0,
+    1.1, 0, 1.1, 0, 1.7, 0, 0, 0,
+  ],
+  brass: Array.from({ length: 64 }, () => null),
+  kick: Array.from({ length: 64 }, () => 0),
+  snare: [
+    0, 0, 0.28, 0, 0, 0, 0.32, 0,
+    0, 0, 0.28, 0, 0, 0, 0.35, 0,
+    0, 0, 0.28, 0, 0, 0, 0.32, 0,
+    0, 0, 0.30, 0, 0, 0, 0.38, 0.22,
+    0, 0, 0.28, 0, 0, 0, 0.32, 0,
+    0, 0, 0.30, 0, 0, 0, 0.35, 0,
+    0, 0, 0.28, 0, 0, 0, 0.32, 0,
+    0, 0, 0.30, 0, 0.36, 0, 0, 0,
+  ],
+  hat: [
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 0, 0,
   ],
   wood: [
-    1, 0, 2, 0, 1, 0, 2, 0,
-    1, 0, 2, 0, 1, 2, 1, 0,
-    1, 0, 2, 0, 1, 0, 2, 0,
-    1, 0, 2, 1, 2, 0, 2, 0,
-    1, 0, 2, 0, 1, 0, 2, 0,
-    1, 0, 2, 0, 1, 0, 2, 2,
-    1, 0, 2, 0, 1, 0, 2, 0,
-    1, 0, 2, 0, 2, 1, 0, 0,
-  ],
-  snare: [
-    0, 0, 0.55, 0, 0, 0, 0.65, 0,
-    0, 0, 0.55, 0, 0, 0, 0.7, 0.35,
-    0, 0, 0.55, 0, 0, 0, 0.65, 0,
-    0, 0, 0.6, 0, 0.45, 0, 0.75, 0.35,
-    0, 0, 0.55, 0, 0, 0, 0.65, 0,
-    0, 0, 0.6, 0, 0, 0, 0.7, 0,
-    0, 0, 0.55, 0, 0, 0, 0.75, 0.4,
-    0, 0, 0.65, 0, 0.8, 0, 0.4, 0,
+    0, 0, 0, 1, 0, 0, 2, 0,
+    0, 0, 0, 1, 0, 0, 0, 0,
+    0, 0, 0, 1, 0, 0, 2, 0,
+    0, 0, 2, 0, 0, 1, 0, 0,
+    0, 0, 0, 1, 0, 0, 2, 0,
+    0, 0, 0, 1, 0, 0, 2, 0,
+    0, 0, 0, 1, 0, 0, 2, 0,
+    0, 0, 1, 0, 2, 0, 0, 0,
   ],
 };
 
-// Playful Road Runner / Wild West desert gallop chase (D minor / A7)
-const CANYON_THEME: ThemeScore = {
-  leadStyle: 'canyon',
+// 2) SUNNY PARK HIGH-ENERGY CHASE ('park', 158 BPM, frantic Crash/Looney Tunes brass + xylophone!)
+const PARK_THEME: ThemeScore = {
+  steps: 64,
+  leadStyle: 'park',
+  bassStyle: 'slap',
+  // Driving walking/octave tuba-slap bassline
   bass: [
-    // Galloping Western bass (root-fifth drive)
-    38, 0, 45, 38, 38, 0, 45, 38,
-    38, 0, 45, 41, 43, 0, 45, 0,
-    41, 0, 48, 41, 41, 0, 48, 41,
-    45, 0, 40, 45, 45, 0, 44, 0,
-    38, 0, 45, 38, 43, 0, 50, 43,
-    41, 0, 48, 41, 45, 0, 40, 45,
-    46, 0, 41, 46, 45, 0, 49, 45,
-    38, 0, 45, 0, 38, 0, 0, 0,
+    // Bar 1 (C frantic bounce)
+    48, 60, 43, 55, 48, 52, 55, 58,
+    // Bar 2 (C -> A7)
+    48, 60, 45, 57, 45, 49, 52, 55,
+    // Bar 3 (Dm drive)
+    50, 62, 45, 57, 50, 53, 57, 60,
+    // Bar 4 (G7 punch)
+    43, 55, 47, 59, 50, 53, 55, 47,
+    // Bar 5 (C octave jump)
+    48, 60, 43, 55, 48, 50, 52, 55,
+    // Bar 6 (F drive)
+    41, 53, 45, 57, 48, 60, 47, 59,
+    // Bar 7 (Am -> Dm -> G7 chromatic sprint)
+    45, 57, 44, 56, 43, 55, 50, 47,
+    // Bar 8 (C turnaround riff!)
+    48, 60, 43, 55, 48, 55, 50, 47,
   ],
+  // Catchy staccato cartoon brass/clarinet + xylophone lead riffs & dramatic runs
   lead: [
-    74, 0, 77, 74, 72, 74, 69, 0,
-    74, 77, 81, 0, 79, 77, 76, 0,
-    77, 0, 81, 77, 76, 74, 72, 0,
-    69, 73, 76, 81, 79, 0, 76, 0,
-    74, 0, 77, 81, 82, 0, 79, 77,
-    81, 77, 74, 0, 76, 73, 69, 0,
-    70, 0, 74, 79, 81, 79, 76, 73,
-    74, 0, 69, 73, 74, 0, 0, 0,
+    // Bar 1
+    72, 76, 79, 84, 79, 0, 76, 79,
+    // Bar 2
+    76, 72, 74, 76, 81, 0, 76, 73,
+    // Bar 3
+    77, 74, 72, 69, 74, 77, 81, 0,
+    // Bar 4
+    79, 76, 74, 71, 74, 79, 83, 86,
+    // Bar 5 (Exuberant ascending sprint!)
+    84, 0, 79, 76, 72, 74, 76, 79,
+    // Bar 6
+    81, 77, 72, 77, 81, 84, 83, 81,
+    // Bar 7
+    79, 76, 72, 76, 79, 83, 81, 79,
+    // Bar 8 (Punchy tag!)
+    72, 0, 79, 0, 84, 79, 76, 74,
   ],
   leadDurSteps: [
-    1.0, 0, 0.75, 0.75, 0.75, 0.75, 1.2, 0,
-    0.75, 0.75, 1.2, 0, 0.75, 0.75, 1.2, 0,
-    1.0, 0, 0.75, 0.75, 0.75, 0.75, 1.2, 0,
-    0.75, 0.75, 0.75, 0.9, 1.1, 0, 1.1, 0,
-    1.0, 0, 0.75, 0.75, 1.2, 0, 0.75, 0.75,
-    0.75, 0.75, 1.2, 0, 0.75, 0.75, 1.2, 0,
-    1.0, 0, 0.75, 0.75, 0.75, 0.75, 0.75, 0.75,
-    1.3, 0, 0.75, 0.75, 1.4, 0, 0, 0,
+    0.75, 0.75, 0.75, 1.0, 0.85, 0, 0.7, 0.75,
+    0.75, 0.7, 0.7, 0.75, 1.1, 0, 0.7, 0.75,
+    0.75, 0.7, 0.7, 0.75, 0.75, 0.75, 1.0, 0,
+    0.75, 0.7, 0.7, 0.7, 0.75, 0.75, 0.75, 0.9,
+    1.1, 0, 0.75, 0.75, 0.65, 0.65, 0.65, 0.75,
+    0.75, 0.75, 0.75, 0.75, 0.85, 0.75, 0.75, 0.75,
+    0.75, 0.75, 0.75, 0.75, 0.75, 0.75, 0.75, 0.75,
+    0.95, 0, 0.8, 0, 0.85, 0.7, 0.7, 0.7,
   ],
-  // Horse-hoof clip-clop woodblock rhythm
+  // Punchy Looney Tunes brass chord stabs
+  brass: [
+    [60, 64, 67], null, null, null, [60, 64, 67], null, null, null,
+    null, null, null, null, [57, 61, 64], null, null, null,
+    [62, 65, 69], null, null, null, null, null, [62, 65, 69], null,
+    [59, 62, 67], null, null, null, null, null, [59, 62, 65, 67], null,
+    [60, 64, 67, 72], null, null, null, null, null, [60, 64, 67], null,
+    [57, 60, 65], null, null, null, [57, 60, 65], null, [59, 62, 67], null,
+    [60, 64, 69], null, [59, 63, 68], null, [59, 62, 67], null, [59, 62, 65], null,
+    [60, 64, 67], null, [60, 64, 67], null, [60, 64, 67, 72], null, null, null,
+  ],
+  // Punchy cartoon kick thump on 1 & 3 + energetic pickups
+  kick: [
+    1.0, 0, 0, 0.45, 0.95, 0, 0, 0,
+    1.0, 0, 0, 0.45, 0.95, 0, 0, 0.55,
+    1.0, 0, 0, 0.45, 0.95, 0, 0, 0,
+    1.0, 0, 0, 0.45, 0.95, 0, 0.65, 0,
+    1.0, 0, 0, 0.45, 0.95, 0, 0, 0,
+    1.0, 0, 0, 0.45, 0.95, 0, 0.55, 0,
+    1.0, 0, 0, 0.45, 0.95, 0, 0, 0.55,
+    1.0, 0, 0.6, 0, 1.0, 0, 0.7, 0,
+  ],
+  // Snappy off-beat snare slaps
+  snare: [
+    0, 0, 0.85, 0, 0, 0, 0.9, 0.35,
+    0, 0, 0.85, 0, 0, 0, 0.95, 0.45,
+    0, 0, 0.85, 0, 0, 0, 0.9, 0.35,
+    0, 0, 0.9, 0.35, 0, 0, 0.95, 0.55,
+    0, 0, 0.85, 0, 0, 0, 0.9, 0.35,
+    0, 0, 0.9, 0, 0, 0, 0.95, 0.45,
+    0, 0, 0.85, 0, 0.5, 0, 0.95, 0.55,
+    0, 0, 0.9, 0.4, 0.95, 0.45, 0.8, 0.4,
+  ],
+  // Driving 8th + 16th-note hi-hat momentum bursts (2 = double-time 16th!)
+  hat: [
+    1, 1, 2, 1, 1, 1, 2, 1,
+    1, 1, 2, 1, 1, 1, 2, 2,
+    1, 1, 2, 1, 1, 1, 2, 1,
+    1, 1, 2, 1, 1, 1, 2, 2,
+    1, 1, 2, 1, 1, 1, 2, 1,
+    1, 1, 2, 1, 1, 1, 2, 2,
+    1, 1, 2, 1, 1, 1, 2, 2,
+    1, 2, 1, 2, 1, 2, 1, 2,
+  ],
   wood: [
-    1, 0, 2, 1, 1, 0, 2, 1,
-    1, 0, 2, 1, 2, 0, 2, 0,
-    1, 0, 2, 1, 1, 0, 2, 1,
-    1, 0, 2, 2, 1, 0, 2, 0,
+    0, 2, 0, 1, 0, 2, 0, 1,
+    0, 2, 0, 1, 2, 0, 1, 0,
+    0, 2, 0, 1, 0, 2, 0, 1,
+    0, 2, 1, 0, 2, 0, 2, 1,
+    0, 2, 0, 1, 0, 2, 0, 1,
+    0, 2, 0, 1, 0, 2, 2, 1,
+    0, 2, 0, 1, 2, 0, 1, 0,
+    2, 0, 1, 0, 2, 1, 2, 0,
+  ],
+};
+
+// 3) RED ROCK CANYON HIGH-SPEED DESERT GALLOP ('canyon', 164 BPM, Road Runner Wild West chase!)
+const CANYON_THEME: ThemeScore = {
+  steps: 64,
+  leadStyle: 'canyon',
+  bassStyle: 'gallop',
+  // Relentless galloping Western octave bass (D minor / A7 / F / Gm / Bb)
+  bass: [
+    // Bar 1 (Dm gallop)
+    38, 50, 45, 38, 38, 50, 45, 38,
+    // Bar 2 (Dm -> Gm -> A7)
+    38, 50, 45, 41, 43, 55, 45, 49,
+    // Bar 3 (F gallop)
+    41, 53, 48, 41, 41, 53, 48, 41,
+    // Bar 4 (A7 frantic turnaround)
+    45, 57, 40, 45, 45, 57, 44, 49,
+    // Bar 5 (Dm -> Gm)
+    38, 50, 45, 38, 43, 55, 50, 43,
+    // Bar 6 (F -> A7)
+    41, 53, 48, 41, 45, 57, 40, 45,
+    // Bar 7 (Bb -> A7 desert sprint!)
+    46, 58, 41, 46, 45, 57, 49, 45,
+    // Bar 8 (Dm whiplash button!)
+    38, 50, 45, 38, 38, 50, 45, 49,
+  ],
+  // Twangy plucked Road Runner lead with chromatic wild-west riffs
+  lead: [
+    74, 77, 81, 77, 76, 74, 69, 72,
+    74, 77, 81, 86, 82, 81, 79, 76,
+    77, 81, 84, 81, 79, 77, 72, 76,
+    69, 73, 76, 81, 79, 76, 73, 76,
+    74, 77, 81, 82, 86, 0, 82, 79,
+    81, 77, 74, 77, 81, 79, 76, 73,
+    70, 74, 79, 82, 81, 79, 76, 73,
+    74, 0, 69, 73, 74, 81, 79, 76,
+  ],
+  leadDurSteps: [
+    0.75, 0.7, 0.8, 0.7, 0.7, 0.7, 0.9, 0.7,
+    0.7, 0.7, 0.8, 0.95, 0.75, 0.7, 0.7, 0.85,
+    0.75, 0.7, 0.8, 0.7, 0.7, 0.7, 0.9, 0.7,
+    0.7, 0.7, 0.7, 0.85, 0.75, 0.7, 0.7, 0.85,
+    0.75, 0.7, 0.7, 0.75, 1.05, 0, 0.75, 0.75,
+    0.75, 0.7, 0.75, 0.7, 0.75, 0.7, 0.7, 0.8,
+    0.75, 0.7, 0.75, 0.75, 0.75, 0.7, 0.7, 0.7,
+    1.0, 0, 0.7, 0.7, 0.8, 0.7, 0.7, 0.7,
+  ],
+  // Wild West brass stabs
+  brass: [
+    [62, 65, 69], null, null, null, [62, 65, 69], null, null, null,
+    null, null, [62, 65, 69], null, [55, 58, 62], null, [57, 61, 64], null,
+    [60, 65, 69], null, null, null, [60, 65, 69], null, null, null,
+    [57, 61, 64], null, null, [57, 61, 64], null, null, [57, 61, 64, 67], null,
+    [62, 65, 69], null, null, null, [58, 62, 67], null, null, null,
+    [60, 65, 69], null, null, null, [57, 61, 64], null, null, null,
+    [58, 62, 65], null, [58, 62, 65], null, [57, 61, 64], null, [57, 61, 64, 67], null,
+    [62, 65, 69], null, null, null, [62, 65, 69, 74], null, null, null,
+  ],
+  // Galloping kick pattern
+  kick: [
+    1.0, 0, 0, 0.65, 0.95, 0, 0, 0.65,
+    1.0, 0, 0, 0.65, 0.95, 0, 0.65, 0,
+    1.0, 0, 0, 0.65, 0.95, 0, 0, 0.65,
+    1.0, 0, 0, 0.65, 0.95, 0, 0.7, 0,
+    1.0, 0, 0, 0.65, 0.95, 0, 0, 0.65,
+    1.0, 0, 0, 0.65, 0.95, 0, 0, 0.65,
+    1.0, 0, 0.55, 0, 0.95, 0, 0.7, 0,
+    1.0, 0, 0.65, 0, 1.0, 0, 0.75, 0,
+  ],
+  snare: [
+    0, 0, 0.9, 0, 0, 0.45, 0.9, 0,
+    0, 0, 0.9, 0, 0, 0, 0.95, 0.55,
+    0, 0, 0.9, 0, 0, 0.45, 0.9, 0,
+    0, 0, 0.9, 0.45, 0, 0, 0.95, 0.55,
+    0, 0, 0.9, 0, 0, 0.45, 0.9, 0,
+    0, 0, 0.9, 0, 0, 0.45, 0.95, 0.4,
+    0, 0, 0.9, 0, 0.55, 0, 0.95, 0.6,
+    0, 0, 0.9, 0.45, 0.95, 0.5, 0.85, 0.45,
+  ],
+  hat: [
+    2, 1, 2, 1, 2, 1, 2, 1,
+    2, 1, 2, 1, 2, 1, 2, 2,
+    2, 1, 2, 1, 2, 1, 2, 1,
+    2, 1, 2, 2, 2, 1, 2, 2,
+    2, 1, 2, 1, 2, 1, 2, 1,
+    2, 1, 2, 1, 2, 1, 2, 2,
+    2, 1, 2, 1, 2, 2, 2, 2,
+    2, 2, 1, 2, 2, 2, 1, 2,
+  ],
+  // Fast horse-hoof clip-clop woodblocks
+  wood: [
     1, 0, 2, 1, 1, 0, 2, 1,
     1, 0, 2, 1, 2, 0, 2, 1,
     1, 0, 2, 1, 1, 0, 2, 1,
-    2, 0, 1, 2, 2, 0, 0, 0,
-  ],
-  snare: [
-    0, 0, 0.65, 0, 0, 0.35, 0.65, 0,
-    0, 0, 0.65, 0, 0, 0, 0.75, 0.4,
-    0, 0, 0.65, 0, 0, 0.35, 0.65, 0,
-    0, 0, 0.7, 0.4, 0, 0, 0.75, 0.4,
-    0, 0, 0.65, 0, 0, 0.35, 0.65, 0,
-    0, 0, 0.65, 0, 0, 0.35, 0.75, 0,
-    0, 0, 0.7, 0, 0.45, 0, 0.8, 0.45,
-    0, 0, 0.7, 0, 0.85, 0, 0, 0,
+    1, 0, 2, 2, 1, 0, 2, 1,
+    1, 0, 2, 1, 1, 0, 2, 1,
+    1, 0, 2, 1, 2, 0, 2, 1,
+    1, 0, 2, 1, 1, 0, 2, 1,
+    2, 0, 1, 2, 2, 1, 2, 0,
   ],
 };
 
-// Cheeky circus-ragtime secret minigame loop (F major / C7 / D7 / G7)
+// 4) SECRET MINIGAME CARNIVAL RAGTIME ('minigame', 132 BPM, Long-Dog Snake & Bone Bazooka Blast!)
 const MINIGAME_THEME: ThemeScore = {
+  steps: 64,
   leadStyle: 'minigame',
+  bassStyle: 'tuba',
   bass: [
-    // Ragtime stride bounce
     41, 0, 53, 0, 48, 0, 53, 0,
     41, 0, 53, 0, 42, 0, 43, 0,
     43, 0, 55, 0, 50, 0, 55, 0,
@@ -327,6 +545,46 @@ const MINIGAME_THEME: ThemeScore = {
     0.75, 0.75, 0.75, 0.75, 0.75, 0.75, 0.75, 0.75,
     1.2, 0, 0.85, 0, 1.3, 0, 0, 0,
   ],
+  brass: [
+    [60, 65, 69], null, null, null, null, null, null, null,
+    null, null, [60, 65, 69], null, null, null, null, null,
+    [59, 62, 67], null, null, null, null, null, null, null,
+    [60, 64, 67], null, null, null, null, null, [60, 64, 67], null,
+    [60, 65, 69], null, null, null, null, null, null, null,
+    [58, 62, 65], null, null, null, [59, 62, 65], null, null, null,
+    [60, 65, 69], null, null, null, [60, 64, 67], null, null, null,
+    [60, 65, 69], null, null, null, [60, 65, 69, 72], null, null, null,
+  ],
+  kick: [
+    0.75, 0, 0, 0, 0.7, 0, 0, 0,
+    0.75, 0, 0, 0, 0.7, 0, 0, 0,
+    0.75, 0, 0, 0, 0.7, 0, 0, 0,
+    0.75, 0, 0, 0, 0.7, 0, 0, 0,
+    0.75, 0, 0, 0, 0.7, 0, 0, 0,
+    0.75, 0, 0, 0, 0.7, 0, 0, 0,
+    0.75, 0, 0, 0, 0.7, 0, 0, 0,
+    0.75, 0, 0, 0, 0.85, 0, 0, 0,
+  ],
+  snare: [
+    0, 0, 0.55, 0, 0, 0, 0.65, 0.3,
+    0, 0, 0.55, 0, 0, 0, 0.7, 0,
+    0, 0, 0.6, 0, 0, 0, 0.7, 0.35,
+    0, 0, 0.6, 0, 0.45, 0, 0.75, 0,
+    0, 0, 0.55, 0, 0, 0, 0.65, 0.3,
+    0, 0, 0.6, 0, 0, 0, 0.7, 0,
+    0, 0, 0.6, 0, 0, 0, 0.75, 0.4,
+    0, 0, 0.65, 0, 0.8, 0, 0, 0,
+  ],
+  hat: [
+    1, 0, 1, 0, 1, 0, 1, 1,
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 1,
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 1,
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 1,
+    1, 0, 1, 0, 1, 0, 0, 0,
+  ],
   wood: [
     2, 0, 1, 0, 2, 0, 1, 2,
     2, 0, 1, 0, 2, 1, 2, 0,
@@ -337,24 +595,119 @@ const MINIGAME_THEME: ThemeScore = {
     1, 0, 2, 0, 1, 0, 2, 2,
     2, 0, 1, 0, 2, 0, 0, 0,
   ],
+};
+
+// 5) "CAUGHT UNDER THE NET!" COMEDIC LOOP ('caught', 122 BPM, C minor / G7 sneaky cartoon!)
+const CAUGHT_THEME: ThemeScore = {
+  steps: 32, // 4 bouncy comedic bars looping cleanly across CAPTURED + CONTINUE_PROMPT
+  leadStyle: 'caught',
+  bassStyle: 'bassoon',
+  // Cheeky bassoon/trombone "bomp-ba-domp!"
+  bass: [
+    // Bar 1 (Cm sneaky stomp)
+    48, 0, 0, 43, 48, 0, 51, 50,
+    // Bar 2 (Cm -> Fm)
+    48, 0, 0, 43, 41, 0, 44, 0,
+    // Bar 3 (G7 cheeky wobble)
+    43, 0, 47, 0, 50, 0, 47, 46,
+    // Bar 4 (Cm "oops!")
+    48, 0, 43, 42, 43, 0, 47, 0,
+  ],
+  // Sneaky tip-toe pizzicato plucks
+  lead: [
+    72, 0, 75, 0, 74, 72, 67, 0,
+    72, 0, 75, 0, 77, 0, 75, 74,
+    71, 0, 74, 0, 79, 0, 74, 71,
+    72, 75, 74, 72, 71, 0, 67, 0,
+  ],
+  leadDurSteps: [
+    0.75, 0, 0.7, 0, 0.7, 0.7, 0.9, 0,
+    0.75, 0, 0.7, 0, 0.85, 0, 0.7, 0.7,
+    0.75, 0, 0.7, 0, 0.9, 0, 0.7, 0.7,
+    0.65, 0.65, 0.65, 0.65, 0.85, 0, 0.8, 0,
+  ],
+  // Mocking cartoon trombone "womp" chords
+  brass: [
+    null, null, null, null, [48, 51, 55], null, null, null,
+    null, null, null, null, null, null, [53, 56, 60], null,
+    null, null, null, null, [55, 59, 62], null, null, null,
+    [48, 51, 55], null, null, null, [55, 59, 62], null, null, null,
+  ],
+  kick: [
+    0.55, 0, 0, 0, 0.5, 0, 0, 0,
+    0.55, 0, 0, 0, 0.5, 0, 0, 0,
+    0.55, 0, 0, 0, 0.5, 0, 0, 0,
+    0.6, 0, 0, 0, 0.55, 0, 0, 0,
+  ],
   snare: [
-    0, 0, 0.5, 0, 0, 0, 0.6, 0.3,
-    0, 0, 0.5, 0, 0, 0, 0.65, 0,
-    0, 0, 0.55, 0, 0, 0, 0.65, 0.35,
-    0, 0, 0.55, 0, 0.45, 0, 0.7, 0,
-    0, 0, 0.5, 0, 0, 0, 0.6, 0.3,
-    0, 0, 0.55, 0, 0, 0, 0.65, 0,
-    0, 0, 0.55, 0, 0, 0, 0.7, 0.4,
-    0, 0, 0.65, 0, 0.75, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0.35, 0,
+    0, 0, 0, 0, 0, 0, 0.38, 0,
+    0, 0, 0, 0, 0, 0, 0.4, 0,
+    0, 0, 0.32, 0, 0.42, 0, 0.3, 0,
+  ],
+  hat: Array.from({ length: 32 }, () => 0),
+  // Light comedic ticking clock / woodblock
+  wood: [
+    1, 0, 2, 0, 1, 0, 2, 0,
+    1, 0, 2, 0, 1, 0, 2, 1,
+    1, 0, 2, 0, 1, 0, 2, 0,
+    1, 0, 2, 0, 2, 1, 2, 0,
+  ],
+};
+
+// 6) CHEEKY 1950s RETRO ACME TV COMMERCIAL JINGLE ('ad_mock', 144 BPM, C major -> 2.5s!)
+const AD_MOCK_THEME: ThemeScore = {
+  steps: 16,
+  leadStyle: 'ad_mock',
+  bassStyle: 'tuba',
+  bass: [
+    // C -> Am -> F -> G7 -> C!
+    48, 0, 52, 0, 45, 0, 48, 0,
+    41, 0, 43, 0, 48, 0, 48, 0,
+  ],
+  lead: [
+    // "Buy A-C-M-E! It's swell, ding-DING!"
+    72, 76, 79, 84, 81, 0, 76, 79,
+    77, 74, 79, 83, 84, 0, 88, 0,
+  ],
+  leadDurSteps: [
+    0.75, 0.75, 0.75, 0.9, 0.85, 0, 0.75, 0.75,
+    0.75, 0.75, 0.8, 0.85, 1.3, 0, 1.4, 0,
+  ],
+  brass: [
+    [60, 64, 67], null, null, null, [57, 60, 64], null, null, null,
+    [57, 60, 65], null, [59, 62, 67], null, [60, 64, 67, 72], null, [60, 64, 67, 72], null,
+  ],
+  kick: [
+    0.75, 0, 0, 0, 0.7, 0, 0, 0,
+    0.75, 0, 0.7, 0, 0.85, 0, 0, 0,
+  ],
+  snare: [
+    0, 0, 0.55, 0, 0, 0, 0.55, 0,
+    0, 0, 0.65, 0, 0.7, 0, 0.6, 0,
+  ],
+  hat: [
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 0,
+  ],
+  wood: [
+    0, 0, 2, 0, 0, 0, 2, 0,
+    0, 0, 1, 2, 2, 0, 2, 0,
   ],
 };
 
 function getThemeScore(theme: MusicTheme): ThemeScore {
   switch (theme) {
+    case 'menu':
+      return MENU_THEME;
     case 'canyon':
       return CANYON_THEME;
     case 'minigame':
       return MINIGAME_THEME;
+    case 'caught':
+      return CAUGHT_THEME;
+    case 'ad_mock':
+      return AD_MOCK_THEME;
     case 'park':
     default:
       return PARK_THEME;
@@ -368,12 +721,13 @@ export class MusicManager {
   private masterGain: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private hatBuffer: AudioBuffer | null = null;
   private wiredCtx: AudioContext | null = null;
 
   private schedulerTimer: ReturnType<typeof setInterval> | null = null;
   private nextNoteTime = 0;
   private stepIndex = 0;
-  private activeTheme: MusicTheme = 'park';
+  private activeTheme: MusicTheme = 'menu';
   private activeParams: MusicParams;
   private contextLost = false;
   private documentHidden = false;
@@ -412,6 +766,10 @@ export class MusicManager {
 
   public isSchedulerRunning(): boolean {
     return this.schedulerTimer !== null;
+  }
+
+  public getActiveTheme(): MusicTheme {
+    return this.activeTheme;
   }
 
   public setContextLost(lost: boolean): void {
@@ -468,7 +826,6 @@ export class MusicManager {
 
     const ctx = this.sound.getContext();
     if (!ctx || ctx.state !== 'running') {
-      // Wait quietly until user gesture unlocks AudioContext
       if (this.schedulerTimer !== null) {
         this.stopScheduler();
       }
@@ -481,10 +838,17 @@ export class MusicManager {
     if (this.schedulerTimer === null) {
       this.nextNoteTime = ctx.currentTime + 0.03;
       this.schedulerTimer = setInterval(() => this.schedulerTick(), SCHEDULER_INTERVAL_MS);
+    } else if (themeChanged) {
+      // Snap cleanly into the new mood's bar 1 without waiting on an old long note
+      this.nextNoteTime = ctx.currentTime + 0.03;
     }
   }
 
-  public playClosingCadence(): void {
+  /**
+   * Brief classic Looney Tunes descending slapstick "wah-wah-waaah" / slide-sputter sting
+   * that immediately drops into the continuous 'caught' comedic loop.
+   */
+  public playCaughtSting(): void {
     if (this.disposed || this.musicMuted || this.sound.isMuted() || this.contextLost || this.documentHidden) {
       return;
     }
@@ -495,38 +859,100 @@ export class MusicManager {
 
     const now = ctx.currentTime;
     this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setTargetAtTime(MUSIC_BASE_GAIN * 0.9, now, 0.02);
+    this.masterGain.gain.setTargetAtTime(MUSIC_CAUGHT_GAIN * 1.15, now, 0.02);
     this.musicFilter.frequency.setTargetAtTime(MUSIC_FULL_FILTER_HZ, now, 0.03);
 
-    // Classic playful descending cartoon cadence ("womp-womp-da-dunk!")
-    const cadence = [
-      { midi: 72, delay: 0.0, dur: 0.16, gain: 0.18 },
-      { midi: 71, delay: 0.16, dur: 0.16, gain: 0.16 },
-      { midi: 70, delay: 0.32, dur: 0.18, gain: 0.16 },
-      { midi: 60, delay: 0.54, dur: 0.36, gain: 0.22 },
+    // Descending cartoon slide-sputter + "wah-wah-waaah!" trombone wobble
+    const wahNotes = [
+      { startHz: 392, endHz: 370, delay: 0.0, dur: 0.14, gain: 0.16 },
+      { startHz: 370, endHz: 349, delay: 0.14, dur: 0.14, gain: 0.16 },
+      { startHz: 349, endHz: 247, delay: 0.28, dur: 0.34, gain: 0.19 },
     ];
-    for (const note of cadence) {
-      const t = now + note.delay;
-      const freq = midiToFreq(note.midi);
+    for (const n of wahNotes) {
+      const t = now + n.delay;
       const osc = ctx.createOscillator();
+      const lpf = ctx.createBiquadFilter();
       const env = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      if (note.midi === 60) {
-        osc.frequency.exponentialRampToValueAtTime(freq * 0.92, t + note.dur);
-      }
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(n.startHz, t);
+      osc.frequency.exponentialRampToValueAtTime(n.endHz, t + n.dur);
+
+      lpf.type = 'lowpass';
+      lpf.frequency.setValueAtTime(1600, t);
+      lpf.frequency.exponentialRampToValueAtTime(720, t + n.dur);
+
       env.gain.setValueAtTime(0.0001, t);
-      env.gain.linearRampToValueAtTime(note.gain, t + 0.012);
-      env.gain.exponentialRampToValueAtTime(0.0001, t + note.dur);
-      osc.connect(env);
+      env.gain.linearRampToValueAtTime(n.gain, t + 0.015);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + n.dur);
+
+      osc.connect(lpf);
+      lpf.connect(env);
       env.connect(this.musicFilter);
       osc.onended = () => {
         osc.disconnect();
+        lpf.disconnect();
         env.disconnect();
       };
       osc.start(t);
-      osc.stop(t + note.dur + 0.02);
+      osc.stop(t + n.dur + 0.02);
     }
+
+    // Brief playful slide whistle sputter accent on top
+    const slide = ctx.createOscillator();
+    const sEnv = ctx.createGain();
+    slide.type = 'sine';
+    slide.frequency.setValueAtTime(980, now);
+    slide.frequency.exponentialRampToValueAtTime(310, now + 0.26);
+    sEnv.gain.setValueAtTime(0.0001, now);
+    sEnv.gain.linearRampToValueAtTime(0.09, now + 0.012);
+    sEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    slide.connect(sEnv);
+    sEnv.connect(this.musicFilter);
+    slide.onended = () => {
+      slide.disconnect();
+      sEnv.disconnect();
+    };
+    slide.start(now);
+    slide.stop(now + 0.30);
+
+    // Let the comedic sting ring cleanly right before beat 1 of the 'caught' loop drops in
+    this.nextNoteTime = Math.max(this.nextNoteTime, now + 0.50);
+  }
+
+  /**
+   * Crisp, joyful classic Looney Tunes banjo-brass closing cadence sting for Game Over.
+   * Stops the loop cleanly first and settles quietly afterward.
+   */
+  public playGameOverFinale(): void {
+    this.stopScheduler();
+    if (this.disposed || this.musicMuted || this.sound.isMuted() || this.contextLost || this.documentHidden) {
+      return;
+    }
+    const ctx = this.sound.getContext();
+    if (!ctx || ctx.state !== 'running') return;
+    this.ensureBus(ctx);
+    if (!this.musicFilter || !this.masterGain) return;
+
+    const now = ctx.currentTime;
+    this.masterGain.gain.cancelScheduledValues(now);
+    this.masterGain.gain.setTargetAtTime(MUSIC_BASE_GAIN * 0.95, now, 0.02);
+    this.musicFilter.frequency.setTargetAtTime(MUSIC_FULL_FILTER_HZ, now, 0.03);
+
+    // Classic G7 -> C major Looney Tunes banjo/xylophone run + warm brass button chord
+    const run = [
+      { midi: 79, delay: 0.0, dur: 0.12, gain: 0.14 }, // G5
+      { midi: 76, delay: 0.10, dur: 0.12, gain: 0.13 }, // E5
+      { midi: 74, delay: 0.20, dur: 0.12, gain: 0.13 }, // D5
+      { midi: 71, delay: 0.30, dur: 0.14, gain: 0.14 }, // B4
+    ];
+    for (const n of run) {
+      this.scheduleLeadNote(ctx, this.musicFilter, n.midi, now + n.delay, n.dur, n.gain, 'park');
+    }
+
+    // Final bright C major brass "DA-DUNK!" button harmonized with SoundManager.playThatsAllFolks
+    this.scheduleBrassStab(ctx, this.musicFilter, [55, 59, 62, 65], now + 0.44, 0.14, 0.11);
+    this.scheduleBrassStab(ctx, this.musicFilter, [48, 60, 64, 67, 72], now + 0.62, 0.48, 0.14);
+    this.scheduleLeadNote(ctx, this.musicFilter, 84, now + 0.62, 0.44, 0.15, 'park');
   }
 
   public dispose(): void {
@@ -549,6 +975,7 @@ export class MusicManager {
       this.masterGain = null;
     }
     this.noiseBuffer = null;
+    this.hatBuffer = null;
     this.wiredCtx = null;
   }
 
@@ -594,21 +1021,29 @@ export class MusicManager {
     this.masterGain = gain;
 
     // Pre-allocate short reusable brushed-snare noise buffer once per AudioContext
-    const dur = 0.085;
-    const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * dur));
-    const buf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < sampleCount; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / sampleCount, 1.8);
+    const snareSamples = Math.max(1, Math.floor(ctx.sampleRate * 0.095));
+    const sBuf = ctx.createBuffer(1, snareSamples, ctx.sampleRate);
+    const sData = sBuf.getChannelData(0);
+    for (let i = 0; i < snareSamples; i++) {
+      sData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / snareSamples, 1.7);
     }
-    this.noiseBuffer = buf;
+    this.noiseBuffer = sBuf;
+
+    // Pre-allocate crisp tiny hi-hat buffer once per AudioContext
+    const hatSamples = Math.max(1, Math.floor(ctx.sampleRate * 0.032));
+    const hBuf = ctx.createBuffer(1, hatSamples, ctx.sampleRate);
+    const hData = hBuf.getChannelData(0);
+    for (let i = 0; i < hatSamples; i++) {
+      hData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / hatSamples, 2.2);
+    }
+    this.hatBuffer = hBuf;
   }
 
   private applyBusParameters(ctx: AudioContext, params: MusicParams): void {
     if (!this.masterGain || !this.musicFilter) return;
     const now = ctx.currentTime;
-    this.masterGain.gain.setTargetAtTime(params.gain, now, 0.08);
-    this.musicFilter.frequency.setTargetAtTime(params.filterHz, now, 0.09);
+    this.masterGain.gain.setTargetAtTime(params.gain, now, 0.07);
+    this.musicFilter.frequency.setTargetAtTime(params.filterHz, now, 0.08);
   }
 
   private schedulerTick(): void {
@@ -639,7 +1074,7 @@ export class MusicManager {
     while (this.nextNoteTime < ctx.currentTime + SCHEDULE_AHEAD_SEC) {
       this.scheduleStep(ctx, this.musicFilter, score, this.stepIndex, this.nextNoteTime, eighthDur, params);
       this.nextNoteTime += eighthDur;
-      this.stepIndex = (this.stepIndex + 1) % STEPS_PER_LOOP;
+      this.stepIndex = (this.stepIndex + 1) % score.steps;
     }
   }
 
@@ -654,47 +1089,66 @@ export class MusicManager {
   ): void {
     const bassMidi = score.bass[step];
     if (bassMidi > 0) {
-      this.scheduleTubaBass(ctx, dest, bassMidi, t, eighthDur * 1.15, 0.24 * params.bassBoost);
+      this.scheduleBass(ctx, dest, bassMidi, t, eighthDur * 1.12, 0.23 * params.bassBoost, score.bassStyle);
     }
 
     const leadMidi = score.lead[step];
     if (leadMidi > 0) {
-      const durSteps = Math.max(0.55, score.leadDurSteps[step] || 0.9);
+      const durSteps = Math.max(0.55, score.leadDurSteps[step] || 0.85);
       const shifted = Math.min(96, leadMidi + params.melodySemitoneShift);
-      const vol = params.melodySemitoneShift > 0 ? 0.145 : 0.16;
+      const vol = params.melodySemitoneShift > 0 ? 0.145 : 0.165;
       this.scheduleLeadNote(ctx, dest, shifted, t, eighthDur * durSteps, vol, score.leadStyle);
     }
 
-    const wood = score.wood[step];
-    if (wood > 0 && params.percBoost > 0.05) {
-      this.scheduleWoodblock(ctx, dest, wood === 2, t, 0.075 * params.percBoost);
+    const stab = score.brass[step];
+    if (stab && stab.length > 0) {
+      const boost = params.dangerUrgent ? 1.28 : 1.0;
+      const stabDur = Math.max(0.08, eighthDur * (params.theme === 'ad_mock' ? 1.15 : 0.85));
+      this.scheduleBrassStab(ctx, dest, stab, t, stabDur, 0.095 * boost);
+    } else if (params.dangerUrgent && step % 8 === 6) {
+      // Extra urgent off-beat brass stab hit when Dogcatcher closes in!
+      const urgentChord = params.theme === 'canyon' ? [57, 61, 64] : [59, 62, 67];
+      this.scheduleBrassStab(ctx, dest, urgentChord, t, Math.max(0.07, eighthDur * 0.65), 0.085);
     }
 
-    const snare = score.snare[step];
-    if (snare > 0 && params.percBoost > 0.05 && this.noiseBuffer) {
-      this.scheduleBrushSnare(ctx, dest, t, 0.095 * snare * params.percBoost);
+    if (params.percBoost > 0.05) {
+      const kick = score.kick[step];
+      if (kick > 0) {
+        this.scheduleKick(ctx, dest, t, 0.30 * kick * Math.min(1.25, params.percBoost));
+      }
+
+      const snare = score.snare[step];
+      if (snare > 0 && this.noiseBuffer) {
+        const snareBoost = params.dangerUrgent ? 1.22 : 1.0;
+        this.scheduleBrushSnare(ctx, dest, t, 0.11 * snare * params.percBoost * snareBoost);
+      }
+
+      const hat = score.hat[step];
+      if (hat > 0 && this.hatBuffer) {
+        this.scheduleHiHat(ctx, dest, t, 0.065 * params.percBoost);
+        if (hat === 2) {
+          this.scheduleHiHat(ctx, dest, t + eighthDur * 0.5, 0.048 * params.percBoost);
+        }
+      }
+
+      const wood = score.wood[step];
+      if (wood > 0) {
+        this.scheduleWoodblock(ctx, dest, wood === 2, t, 0.072 * params.percBoost);
+      }
     }
   }
 
-  private scheduleTubaBass(
-    ctx: AudioContext,
-    dest: AudioNode,
-    midi: number,
-    t: number,
-    dur: number,
-    volume: number
-  ): void {
-    const freq = midiToFreq(midi);
+  private scheduleKick(ctx: AudioContext, dest: AudioNode, t: number, volume: number): void {
     const osc = ctx.createOscillator();
     const env = ctx.createGain();
-    osc.type = 'triangle';
-    // Warm cartoon tuba pluck drop
-    osc.frequency.setValueAtTime(freq * 1.045, t);
-    osc.frequency.exponentialRampToValueAtTime(freq, t + 0.045);
+    osc.type = 'sine';
+    // Punchy cartoon kick thump
+    osc.frequency.setValueAtTime(145, t);
+    osc.frequency.exponentialRampToValueAtTime(46, t + 0.09);
 
     env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(volume, t + 0.01);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.08, dur));
+    env.gain.linearRampToValueAtTime(volume, t + 0.004);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
 
     osc.connect(env);
     env.connect(dest);
@@ -703,7 +1157,127 @@ export class MusicManager {
       env.disconnect();
     };
     osc.start(t);
-    osc.stop(t + Math.max(0.09, dur) + 0.02);
+    osc.stop(t + 0.13);
+  }
+
+  private scheduleHiHat(ctx: AudioContext, dest: AudioNode, t: number, volume: number): void {
+    if (!this.hatBuffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.hatBuffer;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 6200;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(volume, t);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+
+    src.connect(hp);
+    hp.connect(env);
+    env.connect(dest);
+    src.onended = () => {
+      src.disconnect();
+      hp.disconnect();
+      env.disconnect();
+    };
+    src.start(t);
+    src.stop(t + 0.035);
+  }
+
+  private scheduleBass(
+    ctx: AudioContext,
+    dest: AudioNode,
+    midi: number,
+    t: number,
+    dur: number,
+    volume: number,
+    style: ThemeScore['bassStyle']
+  ): void {
+    const freq = midiToFreq(midi);
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = style === 'pizz' ? 'sine' : 'triangle';
+
+    if (style === 'bassoon') {
+      // Comedic trombone/bassoon swoop
+      osc.frequency.setValueAtTime(freq * 1.07, t);
+      osc.frequency.exponentialRampToValueAtTime(freq, t + 0.055);
+    } else if (style === 'slap' || style === 'gallop') {
+      // Snappy slap-tuba punch
+      osc.frequency.setValueAtTime(freq * 1.12, t);
+      osc.frequency.exponentialRampToValueAtTime(freq, t + 0.035);
+    } else {
+      osc.frequency.setValueAtTime(freq * 1.045, t);
+      osc.frequency.exponentialRampToValueAtTime(freq, t + 0.042);
+    }
+
+    const safeDur = Math.max(0.075, style === 'pizz' ? dur * 0.85 : dur);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(volume, t + 0.008);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + safeDur);
+
+    osc.connect(env);
+    env.connect(dest);
+    osc.onended = () => {
+      osc.disconnect();
+      env.disconnect();
+    };
+    osc.start(t);
+    osc.stop(t + safeDur + 0.02);
+  }
+
+  private scheduleBrassStab(
+    ctx: AudioContext,
+    dest: AudioNode,
+    chordMidi: ReadonlyArray<number>,
+    t: number,
+    dur: number,
+    volume: number
+  ): void {
+    const perNoteGain = volume / Math.max(1, chordMidi.length);
+    const safeDur = Math.max(0.07, dur);
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(2200, t);
+    lpf.frequency.exponentialRampToValueAtTime(1150, t + safeDur);
+    lpf.Q.value = 0.9;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(1, t + 0.01);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + safeDur);
+
+    lpf.connect(env);
+    env.connect(dest);
+
+    let lastOsc: OscillatorNode | null = null;
+    const oscs: OscillatorNode[] = [];
+    for (const midi of chordMidi) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(midiToFreq(midi), t);
+      g.gain.value = perNoteGain;
+      osc.connect(g);
+      g.connect(lpf);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+        if (osc === lastOsc) {
+          lpf.disconnect();
+          env.disconnect();
+        }
+      };
+      oscs.push(osc);
+      lastOsc = osc;
+    }
+
+    const stopAt = t + safeDur + 0.02;
+    for (const osc of oscs) {
+      osc.start(t);
+      osc.stop(stopAt);
+    }
   }
 
   private scheduleLeadNote(
@@ -713,41 +1287,55 @@ export class MusicManager {
     t: number,
     dur: number,
     volume: number,
-    style: 'park' | 'canyon' | 'minigame'
+    style: ThemeScore['leadStyle']
   ): void {
     const freq = midiToFreq(midi);
-    const safeDur = Math.max(0.08, dur);
+    const safeDur = Math.max(0.07, dur);
 
-    // Warm sine body + subtle triangle shimmer (no harsh square waves)
+    // Warm sine/triangle layered voice (no harsh raw square waves)
     const body = ctx.createOscillator();
     const shimmer = ctx.createOscillator();
     const shimmerGain = ctx.createGain();
     const env = ctx.createGain();
 
-    body.type = style === 'park' ? 'triangle' : 'sine';
+    body.type = style === 'park' || style === 'ad_mock' ? 'triangle' : 'sine';
     shimmer.type = 'triangle';
 
     if (style === 'canyon') {
       // Twangy desert pluck micro-bend
-      body.frequency.setValueAtTime(freq * 1.03, t);
-      body.frequency.exponentialRampToValueAtTime(freq, t + 0.032);
+      body.frequency.setValueAtTime(freq * 1.035, t);
+      body.frequency.exponentialRampToValueAtTime(freq, t + 0.03);
       shimmer.frequency.setValueAtTime(freq * 2, t);
-      shimmerGain.gain.value = 0.24;
+      shimmerGain.gain.value = 0.28;
+    } else if (style === 'caught') {
+      // Sneaky tip-toe pizzicato pluck
+      body.frequency.setValueAtTime(freq, t);
+      shimmer.frequency.setValueAtTime(freq * 2, t);
+      shimmerGain.gain.value = 0.14;
+    } else if (style === 'ad_mock') {
+      // Sparkling 1950s TV chime sparkle
+      body.frequency.setValueAtTime(freq, t);
+      shimmer.frequency.setValueAtTime(freq * 3, t);
+      shimmerGain.gain.value = 0.2;
+    } else if (style === 'menu') {
+      // Warm soft marimba lobby tone
+      body.frequency.setValueAtTime(freq, t);
+      shimmer.frequency.setValueAtTime(freq * 2, t);
+      shimmerGain.gain.value = 0.11;
     } else if (style === 'minigame') {
-      // Bubbly carnival marimba feel
       body.frequency.setValueAtTime(freq, t);
       shimmer.frequency.setValueAtTime(freq * 2, t);
       shimmerGain.gain.value = 0.22;
     } else {
-      // Crisp xylophone/clarinet Sunny Park sparkle
+      // Bright Sunny Park xylophone/clarinet sparkle
       body.frequency.setValueAtTime(freq, t);
       shimmer.frequency.setValueAtTime(freq * 2, t);
-      shimmerGain.gain.value = 0.16;
+      shimmerGain.gain.value = 0.2;
     }
 
     env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(volume, t + 0.009);
-    env.gain.exponentialRampToValueAtTime(volume * 0.42, t + Math.min(safeDur * 0.45, 0.08));
+    env.gain.linearRampToValueAtTime(volume, t + 0.008);
+    env.gain.exponentialRampToValueAtTime(volume * 0.42, t + Math.min(safeDur * 0.45, 0.07));
     env.gain.exponentialRampToValueAtTime(0.0001, t + safeDur);
 
     body.connect(env);

@@ -633,8 +633,15 @@ export class GameEngine {
       onHidden: this.pauseIfPlaying,
     });
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
-    window.addEventListener('pointerdown', this.handleFirstUserGesture, { passive: true });
-    window.addEventListener('keydown', this.handleFirstUserGesture);
+    window.addEventListener('pointerdown', this.handleFirstUserGesture, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener('touchstart', this.handleFirstUserGesture, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener('keydown', this.handleFirstUserGesture, { capture: true });
     window.addEventListener('resize', this.handleResize);
     this.updateCameraProjection();
     this.resetToReady();
@@ -792,8 +799,9 @@ export class GameEngine {
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
-    window.removeEventListener('pointerdown', this.handleFirstUserGesture);
-    window.removeEventListener('keydown', this.handleFirstUserGesture);
+    window.removeEventListener('pointerdown', this.handleFirstUserGesture, { capture: true });
+    window.removeEventListener('touchstart', this.handleFirstUserGesture, { capture: true });
+    window.removeEventListener('keydown', this.handleFirstUserGesture, { capture: true });
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.unbindWebGLLifecycle();
     this.music.dispose();
@@ -1454,6 +1462,7 @@ export class GameEngine {
     this.updateLightsAround(new THREE.Vector3(0, 0, -2));
     this.applyReadyCamera(0, true);
     this.skyDome.position.copy(this.camera.position);
+    this.syncMusic();
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
@@ -1600,7 +1609,7 @@ export class GameEngine {
 
   private startIntroFromReady(): void {
     if (this.state !== 'READY') return;
-    this.sound.unlock();
+    this.unlockAudio();
     this.renderer.domElement.focus({ preventScroll: true });
     this.state = 'INTRO';
     this.introTimer = 0;
@@ -1608,6 +1617,7 @@ export class GameEngine {
     this.introSpotted = false;
     this.totoro.triggerSquash(1.22, 0.72, 1.18);
     this.particles.spawnDustPuff(new THREE.Vector3(0, 0, 0), 8);
+    this.syncMusic();
   }
 
   private pauseIfPlaying = (): void => {
@@ -3974,7 +3984,7 @@ export class GameEngine {
     this.state = 'CAPTURED';
     this.capturedTimer = 0;
     this.syncMusic();
-    this.music.playClosingCadence();
+    this.music.playCaughtSting();
     this.totoro.squashPivot.rotation.set(0, 0, 0);
     this.superMagnetTimer = 0;
     this.zoomiesTimer = 0;
@@ -4112,6 +4122,7 @@ export class GameEngine {
   private enterContinuePrompt(): void {
     this.state = 'CONTINUE_PROMPT';
     this.continueCountdown = CONTINUE_COUNTDOWN_SEC;
+    this.syncMusic();
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
@@ -4141,6 +4152,7 @@ export class GameEngine {
     this.adMockTimer = CONTINUE_AD_MOCK_SEC;
     this.pendingAdRewardCallback = onRewarded;
     this.state = 'AD_MOCK';
+    this.syncMusic();
     this.sound.playAdBreakJingle();
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
@@ -4148,7 +4160,7 @@ export class GameEngine {
   private startAdContinue(): void {
     if (this.state !== 'CONTINUE_PROMPT') return;
     if (!canUseAdContinue(this.adContinuesUsedThisRun)) return;
-    this.sound.unlock();
+    this.unlockAudio();
     this.launchRewardedAd(() => {
       this.adContinuesUsedThisRun += 1;
       this.resumeFromContinue('ad');
@@ -4174,7 +4186,7 @@ export class GameEngine {
     if (this.state !== 'CONTINUE_PROMPT') return;
     const purchase = applyBoneContinueCost(this.bank.bones, this.boneContinuesUsedThisRun);
     if (!purchase.success) return;
-    this.sound.unlock();
+    this.unlockAudio();
     this.bank.bones = purchase.nextBankBones;
     this.saveBank();
     this.boneContinuesUsedThisRun = purchase.nextBoneContinuesUsed;
@@ -4183,7 +4195,7 @@ export class GameEngine {
 
   private declineContinue(): void {
     if (this.state !== 'CONTINUE_PROMPT') return;
-    this.sound.unlock();
+    this.unlockAudio();
     this.finalizeGameOver();
   }
 
@@ -4207,6 +4219,8 @@ export class GameEngine {
     this.saveBank();
     saveMissionState(this.missionState);
     saveStampProfile(this.stampProfile);
+    this.syncMusic();
+    this.music.playGameOverFinale();
     this.sound.playThatsAllFolks();
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
