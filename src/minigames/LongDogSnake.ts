@@ -70,6 +70,74 @@ export function getSnakeStepInterval(bonesEaten: number): number {
   return SNAKE_STEP_INTERVAL_START + (SNAKE_STEP_INTERVAL_MIN - SNAKE_STEP_INTERVAL_START) * t;
 }
 
+export interface TotoroPawAnchor {
+  pair: 'front' | 'back';
+  side: -1 | 1;
+  x: number;
+  y: number;
+  angle: number;
+}
+
+export function computeTotoroPawAnchors(
+  points: ReadonlyArray<{ x: number; y: number }>,
+  bodyW: number,
+  tile: number,
+  animTime: number
+): TotoroPawAnchor[] {
+  if (points.length < 2) return [];
+
+  const head = points[0];
+  const shoulder = points[1];
+  const fdx = head.x - shoulder.x;
+  const fdy = head.y - shoulder.y;
+  const frontAngle = Math.hypot(fdx, fdy) > 1e-4 ? Math.atan2(fdy, fdx) : 0;
+
+  const frontBase =
+    points.length === 2
+      ? {
+          x: shoulder.x + fdx * 0.38,
+          y: shoulder.y + fdy * 0.38,
+        }
+      : {
+          x: shoulder.x + Math.cos(frontAngle) * tile * 0.08,
+          y: shoulder.y + Math.sin(frontAngle) * tile * 0.08,
+        };
+
+  const rump = points[points.length - 1];
+  const preRump = points[points.length - 2];
+  const bdx = preRump.x - rump.x;
+  const bdy = preRump.y - rump.y;
+  const backAngle = Math.hypot(bdx, bdy) > 1e-4 ? Math.atan2(bdy, bdx) : frontAngle;
+
+  const anchors: TotoroPawAnchor[] = [];
+  const specs: Array<{
+    pair: 'front' | 'back';
+    base: { x: number; y: number };
+    angle: number;
+    phaseOffset: number;
+  }> = [
+    { pair: 'front', base: frontBase, angle: frontAngle, phaseOffset: 0 },
+    { pair: 'back', base: rump, angle: backAngle, phaseOffset: Math.PI },
+  ];
+
+  for (const spec of specs) {
+    const nx = -Math.sin(spec.angle);
+    const ny = Math.cos(spec.angle);
+    const stride = Math.sin(animTime * 14 + spec.phaseOffset) * tile * 0.06;
+    for (const side of [-1, 1] as const) {
+      anchors.push({
+        pair: spec.pair,
+        side,
+        x: spec.base.x + nx * side * bodyW * 0.56 + Math.cos(spec.angle) * stride * side,
+        y: spec.base.y + ny * side * bodyW * 0.56 + Math.sin(spec.angle) * stride * side,
+        angle: spec.angle,
+      });
+    }
+  }
+
+  return anchors;
+}
+
 export function spawnSnakeBone(
   segments: readonly SnakeCell[],
   gridSize: number,
@@ -714,26 +782,16 @@ export function createLongDogSnakeMinigame(): MinigameModule {
           ctx2d.restore();
         }
 
-        // Tiny stubby tan paws peeking out along alternating body tiles
+        // Strictly two stubby tan paw pairs: front shoulders (behind head) + back rump (before tail)
         ctx2d.fillStyle = '#d98236';
         ctx2d.strokeStyle = '#18181b';
         ctx2d.lineWidth = Math.max(1.5, tile * 0.06);
-        for (let i = 1; i < points.length; i++) {
-          const cur = points[i];
-          const ahead = points[i - 1];
-          const ang = Math.atan2(ahead.y - cur.y, ahead.x - cur.x);
-          const nx = -Math.sin(ang);
-          const ny = Math.cos(ang);
-          const stride = Math.sin(animTime * 14 + i * 1.4) * tile * 0.06;
-          for (const side of [-1, 1]) {
-            if ((i + (side > 0 ? 1 : 0)) % 2 !== 0 && i !== 1 && i !== points.length - 1) continue;
-            const px = cur.x + nx * side * bodyW * 0.56 + Math.cos(ang) * stride * side;
-            const py = cur.y + ny * side * bodyW * 0.56 + Math.sin(ang) * stride * side;
-            ctx2d.beginPath();
-            ctx2d.arc(px, py, tile * 0.115, 0, Math.PI * 2);
-            ctx2d.fill();
-            ctx2d.stroke();
-          }
+        const paws = computeTotoroPawAnchors(points, bodyW, tile, animTime);
+        for (const paw of paws) {
+          ctx2d.beginPath();
+          ctx2d.arc(paw.x, paw.y, tile * 0.12, 0, Math.PI * 2);
+          ctx2d.fill();
+          ctx2d.stroke();
         }
 
         // Continuous ink-outlined black-and-tan dachshund body tube
