@@ -13,8 +13,19 @@ const engine = new GameEngine(canvas, hudRoot);
 if (import.meta.env.DEV) {
   const params = new URLSearchParams(window.location.search);
   const devStage = params.get('devMinigame');
+  const devMgRaw = params.get('mg');
+  const devMgId =
+    devMgRaw === 'bazooka' || devMgRaw === 'bone_bazooka_blast'
+      ? 'bone_bazooka_blast'
+      : devMgRaw === 'snake' || devMgRaw === 'long_dog_snake'
+        ? 'long_dog_snake'
+        : devStage === 'bazooka'
+          ? 'bone_bazooka_blast'
+          : undefined;
   if (devStage === 'park' || devStage === 'canyon') {
-    window.setTimeout(() => engine.triggerDevMinigame(devStage), 120);
+    window.setTimeout(() => engine.triggerDevMinigame(devStage, devMgId), 120);
+  } else if (devStage === 'bazooka') {
+    window.setTimeout(() => engine.triggerDevMinigame('park', 'bone_bazooka_blast'), 120);
   }
   const devContinue = params.get('devContinue');
   if (

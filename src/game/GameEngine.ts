@@ -389,6 +389,7 @@ export class GameEngine {
   private detourExitRampTimer = 0;
   private pendingExitPopup: { text: string; color: string } | null = null;
   private minigamePaused = false;
+  private devPreferredMinigameId: string | undefined = undefined;
   private boneStreak = 0;
   private footstepAccum = 0;
   private zoneBannerTimer = 0;
@@ -627,8 +628,9 @@ export class GameEngine {
     return this.minigameHost;
   }
 
-  public triggerDevMinigame(stage?: BiomeId): void {
+  public triggerDevMinigame(stage?: BiomeId, minigameId?: string): void {
     this.resetRunState();
+    this.devPreferredMinigameId = minigameId;
     const targetStage: BiomeId = stage ?? this.stageProfile.selected;
     this.activeSegment = this.trackManager.reset(this.pace, targetStage);
     this.applyBiomeAtmosphere(targetStage, true);
@@ -1477,6 +1479,7 @@ export class GameEngine {
     this.totoro.root.rotation.set(0, 0, 0);
     this.pendingExitPopup = null;
     this.minigamePaused = false;
+    this.devPreferredMinigameId = undefined;
     this.minigameHost.abort();
     this.minigameHost.setFadeOpacity(0);
     this.boneStreak = 0;
@@ -2897,12 +2900,15 @@ export class GameEngine {
         this.detourPhaseTimer = 0;
         const mult = this.getScoreMultiplier();
         const bankMult = this.getTreatBankMultiplier();
+        const preferredId = this.devPreferredMinigameId;
+        this.devPreferredMinigameId = undefined;
         this.minigameHost.launch(
           this.currentBiome,
           mult,
           bankMult,
           this.sound,
-          (result) => this.handleMinigameComplete(result)
+          (result) => this.handleMinigameComplete(result),
+          preferredId
         );
       }
       return;

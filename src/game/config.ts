@@ -1654,6 +1654,23 @@ export const SNAKE_PER_BONE_SCORE = 50;
 export const SNAKE_JACKPOT_BONUS_BONES = 25;
 export const SNAKE_JACKPOT_BONUS_SCORE = 500;
 
+// Minigame #2: Bone Bazooka Blast
+export const BAZOOKA_DURATION_SEC = 25.0;
+export const BAZOOKA_TARGET_SCORE = 1200;
+export const BAZOOKA_FIRE_COOLDOWN_SEC = 0.14;
+export const BAZOOKA_PROJECTILE_FLIGHT_SEC = 0.14;
+export const BAZOOKA_CATCHER_POINTS = 100;
+export const BAZOOKA_CATCHER_BONES = 2;
+export const BAZOOKA_GOLDEN_POINTS = 250;
+export const BAZOOKA_GOLDEN_BONES = 4;
+export const BAZOOKA_BOMB_PENALTY_POINTS = 100;
+export const BAZOOKA_STREAK_MIN = 3;
+export const BAZOOKA_STREAK_BONUS = 50;
+export const BAZOOKA_JACKPOT_BONUS_BONES = 25;
+export const BAZOOKA_JACKPOT_BONUS_SCORE = 500;
+export const BAZOOKA_LEAD_IN_SEC = 0.5;
+export const BAZOOKA_RESULT_BANNER_SEC = 1.25;
+
 // Post-Capture Looney Tunes Continue & ACME Mock Commercial
 export const CONTINUE_COUNTDOWN_SEC = 5.0;
 export const CONTINUE_BONE_COSTS = [25, 50, 100, 200] as const;

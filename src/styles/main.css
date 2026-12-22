@@ -3420,6 +3420,299 @@ body {
   }
 }
 
+/* MINIGAME #2: BONE BAZOOKA BLAST! */
+.bazooka-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.bazooka-hud {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+
+.bazooka-title-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  background: #ff6b6b;
+  color: #fff;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 0 3px 0 var(--ink);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1.5px 0 var(--ink);
+}
+
+.bazooka-shell.is-canyon .bazooka-title-pill {
+  background: #f59f00;
+  color: var(--ink);
+  text-shadow: none;
+}
+
+.bazooka-stats-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bazooka-score-pill {
+  flex: 0 0 auto;
+  padding: 5px 11px;
+  background: #fff9eb;
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 0 3px 0 var(--ink);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.bazooka-streak-pill {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  background: linear-gradient(180deg, #ffe066, #ff922b);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 0 3px 0 var(--ink);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.bazooka-timer-wrap {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.bazooka-timer-bar {
+  flex: 1 1 auto;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  overflow: hidden;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.bazooka-timer-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #51cf66, #ffd43b);
+  transition: width 0.08s linear;
+}
+
+.bazooka-timer-fill.is-warn {
+  background: linear-gradient(90deg, #ff922b, #ffd43b);
+}
+
+.bazooka-timer-fill.is-urgent {
+  background: linear-gradient(90deg, #fa5252, #ff8787);
+}
+
+.bazooka-timer-text {
+  flex: 0 0 46px;
+  text-align: right;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 var(--ink);
+}
+
+.bazooka-board-wrap {
+  position: relative;
+  box-sizing: content-box;
+  border: 5px solid var(--ink);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 10px 0 rgba(10, 8, 16, 0.65);
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.bazooka-board-wrap.is-park {
+  background: #2b8a3e;
+}
+
+.bazooka-board-wrap.is-canyon {
+  background: #3b1e12;
+}
+
+.bazooka-canvas {
+  display: block;
+  touch-action: none;
+}
+
+.bazooka-lead-badge {
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 22px;
+  background: var(--gold);
+  color: var(--ink);
+  border: 4px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 0 6px 0 var(--ink);
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 900;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: snakePopIn 0.25s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.bazooka-result-banner {
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: calc(100% - 28px);
+  max-width: 320px;
+  padding: 16px 14px;
+  background: var(--cream);
+  color: var(--ink);
+  border: 4.5px solid var(--ink);
+  border-radius: 22px;
+  box-shadow: 0 8px 0 var(--ink);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  animation: snakePopIn 0.24s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.bazooka-result-banner.is-jackpot {
+  background: linear-gradient(180deg, #fff3bf 0%, #ffd43b 100%);
+}
+
+.bazooka-result-banner.is-timeout {
+  background: #e7f5ff;
+}
+
+.bazooka-res-title {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.05;
+}
+
+.bazooka-res-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.bazooka-res-pills span {
+  padding: 4px 10px;
+  background: #fff;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.bazooka-res-pills span.is-power {
+  background: #d0ebff;
+}
+
+.bazooka-hint {
+  padding: 5px 14px;
+  background: rgba(24, 24, 27, 0.68);
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.bazooka-hint-touch {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .bazooka-hint-touch {
+    display: inline;
+  }
+  .bazooka-hint-desktop {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .bazooka-shell {
+    gap: 8px;
+  }
+
+  .bazooka-hud {
+    max-width: 390px;
+    gap: 6px;
+  }
+
+  .bazooka-title-pill {
+    font-size: 12px;
+    padding: 4px 12px;
+  }
+
+  .bazooka-score-pill {
+    font-size: 13px;
+    padding: 4px 9px;
+  }
+
+  .bazooka-streak-pill {
+    font-size: 11.5px;
+    padding: 3px 8px;
+  }
+
+  .bazooka-timer-text {
+    font-size: 13.5px;
+    flex-basis: 42px;
+  }
+
+  .bazooka-lead-badge {
+    font-size: 24px;
+    padding: 6px 18px;
+  }
+
+  .bazooka-res-title {
+    font-size: 19px;
+  }
+
+  .bazooka-hint {
+    font-size: 10.5px;
+    padding: 4px 12px;
+  }
+}
+
 /* LOONEY TUNES CONTINUE PROMPT ("SAVE TOTORO?!") & ACME COMMERCIAL BREAK */
 .continue-backdrop {
   display: flex;

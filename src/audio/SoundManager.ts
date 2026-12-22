@@ -509,6 +509,48 @@ export class SoundManager {
     osc.stop(now + 0.38);
   }
 
+  public playBazookaFire(): void {
+    // Punchy cartoon cork-pop + air-whoosh
+    this.playNoise(0.075, 1150, 0.09);
+    this.playTone(230, 74, 0.12, 'triangle', 0.16);
+  }
+
+  public playBazookaTargetHit(isGolden: boolean, streak: number): void {
+    if (isGolden) {
+      const ctx = this.getReadyContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const pitchBoost = Math.min(streak, 8) * 28;
+      const notes = [659.25 + pitchBoost, 880 + pitchBoost, 1174.66 + pitchBoost];
+      for (let i = 0; i < notes.length; i++) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        const t = now + i * 0.045;
+        osc.frequency.setValueAtTime(notes[i], t);
+        gain.gain.setValueAtTime(0.11, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.2);
+      }
+      return;
+    }
+
+    // Woody cartoon cutout bonk scaled slightly with streak
+    const lift = Math.min(Math.max(0, streak - 1), 6) * 32;
+    this.playNoise(0.04, 1500, 0.06);
+    this.playTone(390 + lift, 170 + lift * 0.4, 0.09, 'triangle', 0.14);
+    this.playTone(280 + lift, 470 + lift, 0.07, 'sine', 0.08);
+  }
+
+  public playBazookaBombPuff(): void {
+    // Playful cartoon soot-puff + goofy boop (non-punishing decoy)
+    this.playNoise(0.16, 320, 0.14);
+    this.playTone(195, 62, 0.24, 'sawtooth', 0.10);
+    this.playTone(140, 88, 0.18, 'triangle', 0.11);
+  }
+
   public playContinueRevive(): void {
     // Upward cartoon spring-boing
     this.playTone(190, 540, 0.24, 'triangle', 0.16);
