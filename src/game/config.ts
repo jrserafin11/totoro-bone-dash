@@ -1640,9 +1640,9 @@ export function applyMinigameRewards(input: {
 }
 
 // Minigame #1: Long-Dog Snake
-export const SNAKE_DURATION_SEC = 20.0;
+export const SNAKE_DURATION_SEC = 30.0;
 export const SNAKE_GRID_SIZE = 11;
-export const SNAKE_TARGET_BONES = 10;
+export const SNAKE_TARGET_BONES = 12;
 export const SNAKE_STEP_INTERVAL_START = 0.245;
 export const SNAKE_STEP_INTERVAL_MIN = 0.175;
 export const SNAKE_LEAD_IN_SEC = 0.5;
