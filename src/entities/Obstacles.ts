@@ -6,9 +6,11 @@ import {
   createAcmeCrateTexture,
   createAnvilLabelTexture,
   createAnvilTargetTexture,
+  createMesaRockTexture,
   createPianoKeyboardTexture,
   createSprinklerTargetTexture,
   createTennisBallTexture,
+  createTntBarrelTexture,
   getSharedBasicMaterial,
   getSharedGeometry,
   getToonMaterial,
@@ -1856,6 +1858,946 @@ export function createFallingPianoObstacle(
     anvilWarningRing: warningRing,
     anvilShadow: shadow,
     anvilPlayAudio: playAudio,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Stage 2: Red Rock Canyon ('canyon') — 100% Wild West / Looney Tunes Hazards
+// ---------------------------------------------------------------------------
+
+export function createCactusObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const cactusMat = getToonMaterial(0x37a846);
+  const cactusLightMat = getToonMaterial(0x52c459);
+  const flowerYellowMat = getToonMaterial(0xffd43b);
+  const flowerPinkMat = getToonMaterial(0xff6b9d);
+  const dirtMat = getToonMaterial(0xb96839);
+
+  const moundGeo = getSharedGeometry('obs:cactus_mound', () => new THREE.CylinderGeometry(0.46, 0.56, 0.14, 10));
+  const trunkGeo = getSharedGeometry('obs:cactus_trunk', () => new THREE.CylinderGeometry(0.18, 0.21, 0.78, 9));
+  const capGeo = getSharedGeometry('obs:cactus_cap', () => new THREE.SphereGeometry(0.185, 9, 7));
+  const armVertGeo = getSharedGeometry('obs:cactus_arm_v', () => new THREE.CylinderGeometry(0.105, 0.115, 0.34, 8));
+  const armHorizGeo = getSharedGeometry('obs:cactus_arm_h', () => new THREE.CylinderGeometry(0.10, 0.10, 0.26, 8));
+  const armCapGeo = getSharedGeometry('obs:cactus_arm_cap', () => new THREE.SphereGeometry(0.11, 8, 6));
+  const flowerGeo = getSharedGeometry('obs:cactus_flower', () => new THREE.SphereGeometry(0.085, 7, 6));
+
+  const offsets =
+    spanLanes === 2
+      ? [-LANE_WIDTH * 0.52, 0, LANE_WIDTH * 0.52]
+      : [-0.36, 0.36];
+
+  for (let i = 0; i < offsets.length; i++) {
+    const ox = offsets[i];
+    const cluster = new THREE.Group();
+    cluster.position.set(ox, 0, i % 2 === 0 ? 0.04 : -0.05);
+    const scaleY = i % 2 === 0 ? 1.0 : 0.88;
+
+    const mound = new THREE.Mesh(moundGeo, dirtMat);
+    mound.position.y = 0.06;
+    mound.scale.set(1.0, 1.0, 0.85);
+    mound.receiveShadow = true;
+    cluster.add(mound);
+
+    const trunk = new THREE.Mesh(trunkGeo, i % 2 === 0 ? cactusMat : cactusLightMat);
+    trunk.position.y = 0.42 * scaleY;
+    trunk.scale.set(1, scaleY, 1);
+    trunk.castShadow = true;
+    addCartoonOutline(trunk, 1.08);
+    cluster.add(trunk);
+
+    const cap = new THREE.Mesh(capGeo, i % 2 === 0 ? cactusMat : cactusLightMat);
+    cap.position.y = 0.80 * scaleY;
+    addCartoonOutline(cap, 1.08);
+    cluster.add(cap);
+
+    // Classic saguaro bent side arm(s)
+    const armSide = i % 2 === 0 ? 1 : -1;
+    const armH = new THREE.Mesh(armHorizGeo, cactusMat);
+    armH.rotation.z = Math.PI / 2;
+    armH.position.set(armSide * 0.24, 0.44 * scaleY, 0);
+    addCartoonOutline(armH, 1.09);
+    cluster.add(armH);
+
+    const armV = new THREE.Mesh(armVertGeo, cactusMat);
+    armV.position.set(armSide * 0.35, 0.59 * scaleY, 0);
+    addCartoonOutline(armV, 1.09);
+    cluster.add(armV);
+
+    const armCap = new THREE.Mesh(armCapGeo, cactusMat);
+    armCap.position.set(armSide * 0.35, 0.76 * scaleY, 0);
+    addCartoonOutline(armCap, 1.1);
+    cluster.add(armCap);
+
+    // Tiny bright yellow/pink desert cactus flower bud on top
+    const bud = new THREE.Mesh(flowerGeo, i % 2 === 0 ? flowerYellowMat : flowerPinkMat);
+    bud.position.set(0, 0.98 * scaleY, 0);
+    addCartoonOutline(bud, 1.12);
+    cluster.add(bud);
+
+    group.add(cluster);
+  }
+
+  const width = spanLanes === 2 ? LANE_WIDTH + 1.45 : 1.50;
+  return {
+    id: nextObstacleId++,
+    kind: 'cactus',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: width / 2 - 0.12,
+    halfDepth: 0.40,
+    minY: 0,
+    maxY: 0.96,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createWagonWheelObstacle(s: number, lane: number, centerX: number): ObstacleInstance {
+  const group = new THREE.Group();
+  const woodMat = getToonMaterial(0x9a5b29);
+  const woodDarkMat = getToonMaterial(0x6e3d1a);
+  const ironMat = getToonMaterial(0x3a3f4b);
+  const sandMat = getToonMaterial(0xc87a43);
+  const scrubMat = getToonMaterial(0x8ba342);
+
+  // Sandy mound partially burying the bottom third of the Old West wagon wheel
+  const mound = new THREE.Mesh(
+    getSharedGeometry('obs:wheel_mound', () => new THREE.CylinderGeometry(0.66, 0.86, 0.24, 10)),
+    sandMat
+  );
+  mound.scale.set(1.25, 1, 0.72);
+  mound.position.y = 0.08;
+  mound.receiveShadow = true;
+  addCartoonOutline(mound, 1.05);
+  group.add(mound);
+
+  // Leaning wooden spoked wagon wheel facing Totoro (+Z)
+  const wheelPivot = new THREE.Group();
+  wheelPivot.position.set(0, 0.24, 0);
+  wheelPivot.rotation.z = 0.14;
+  wheelPivot.rotation.x = -0.18;
+
+  const rim = new THREE.Mesh(
+    getSharedGeometry('obs:wheel_rim', () => new THREE.TorusGeometry(0.58, 0.075, 8, 18)),
+    woodMat
+  );
+  rim.castShadow = true;
+  addCartoonOutline(rim, 1.07);
+  wheelPivot.add(rim);
+
+  const ironTire = new THREE.Mesh(
+    getSharedGeometry('obs:wheel_tire', () => new THREE.TorusGeometry(0.64, 0.028, 6, 18)),
+    ironMat
+  );
+  wheelPivot.add(ironTire);
+
+  const hub = new THREE.Mesh(
+    getSharedGeometry('obs:wheel_hub', () => new THREE.CylinderGeometry(0.14, 0.14, 0.26, 10)),
+    woodDarkMat
+  );
+  hub.rotation.x = Math.PI / 2;
+  addCartoonOutline(hub, 1.08);
+  wheelPivot.add(hub);
+
+  const spokeGeo = getSharedGeometry('obs:wheel_spoke', () => new THREE.BoxGeometry(0.06, 1.12, 0.06));
+  for (let i = 0; i < 4; i++) {
+    const spoke = new THREE.Mesh(spokeGeo, woodDarkMat);
+    spoke.rotation.z = (i * Math.PI) / 4;
+    wheelPivot.add(spoke);
+  }
+  group.add(wheelPivot);
+
+  // Desert scrub tufts beside the wheel
+  const tuftGeo = getSharedGeometry('obs:wheel_scrub', () => new THREE.ConeGeometry(0.14, 0.36, 5));
+  for (const [tx, rz] of [
+    [-0.58, 0.28],
+    [-0.48, -0.15],
+    [0.56, -0.22],
+  ] as [number, number][]) {
+    const tuft = new THREE.Mesh(tuftGeo, scrubMat);
+    tuft.position.set(tx, 0.20, 0.12);
+    tuft.rotation.z = rz;
+    addCartoonOutline(tuft, 1.09);
+    group.add(tuft);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'wagonwheel',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.66,
+    halfDepth: 0.42,
+    minY: 0,
+    maxY: 0.92,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createDesertRockObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const rockMat = getToonMaterial(0xd97342, { map: createMesaRockTexture() });
+  const rockDarkMat = getToonMaterial(0xa64222);
+  const skullMat = getToonMaterial(0xfff4e0);
+
+  const rockGeo = getSharedGeometry('obs:drock_chunk', () => new THREE.DodecahedronGeometry(0.46, 0));
+  const positions: Array<[number, number, number, number, number, number]> =
+    spanLanes === 2
+      ? [
+          [-LANE_WIDTH * 0.54, 0.36, 0.02, 1.25, 0.85, 0.90],
+          [-0.55, 0.30, -0.05, 1.15, 0.72, 0.82],
+          [0.45, 0.38, 0.04, 1.20, 0.88, 0.88],
+          [LANE_WIDTH * 0.54, 0.32, -0.03, 1.18, 0.76, 0.84],
+        ]
+      : [
+          [-0.40, 0.34, 0.03, 1.15, 0.82, 0.88],
+          [0.08, 0.40, -0.02, 1.10, 0.92, 0.86],
+          [0.46, 0.28, 0.05, 0.92, 0.68, 0.82],
+        ];
+
+  positions.forEach(([rx, ry, rz, sx, sy, sz], i) => {
+    const rock = new THREE.Mesh(rockGeo, i % 2 === 0 ? rockMat : rockDarkMat);
+    rock.position.set(rx, ry, rz);
+    rock.scale.set(sx, sy, sz);
+    rock.castShadow = true;
+    rock.receiveShadow = true;
+    addCartoonOutline(rock, 1.07);
+    group.add(rock);
+  });
+
+  // Sun-bleached cartoon steer skull perched on the low rock ridge
+  const skullGroup = new THREE.Group();
+  skullGroup.position.set(spanLanes === 2 ? -0.1 : -0.06, 0.74, 0.16);
+  skullGroup.rotation.x = 0.22;
+  skullGroup.rotation.z = -0.12;
+  const cranium = new THREE.Mesh(
+    getSharedGeometry('obs:drock_skull', () => new THREE.BoxGeometry(0.32, 0.20, 0.34)),
+    skullMat
+  );
+  addCartoonOutline(cranium, 1.09);
+  skullGroup.add(cranium);
+  const hornGeo = getSharedGeometry('obs:drock_horn', () => new THREE.ConeGeometry(0.055, 0.32, 6));
+  for (const side of [-1, 1]) {
+    const horn = new THREE.Mesh(hornGeo, skullMat);
+    horn.position.set(side * 0.24, 0.06, -0.04);
+    horn.rotation.z = side * -1.25;
+    addCartoonOutline(horn, 1.12);
+    skullGroup.add(horn);
+  }
+  group.add(skullGroup);
+
+  const width = spanLanes === 2 ? LANE_WIDTH + 1.45 : 1.54;
+  return {
+    id: nextObstacleId++,
+    kind: 'desertrock',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: width / 2 - 0.10,
+    halfDepth: 0.44,
+    minY: 0,
+    maxY: 0.92,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createMineBeamObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const width = spanLanes === 2 ? LANE_WIDTH + 1.72 : 1.95;
+  const timberMat = getToonMaterial(0x7c4a21);
+  const timberDarkMat = getToonMaterial(0x523015);
+  const ironMat = getToonMaterial(0x3a3f4b);
+  const lanternGlowMat = getSharedBasicMaterial({ color: 0xffe066 });
+
+  const postGeo = getSharedGeometry('obs:minebeam_post', () => new THREE.BoxGeometry(0.24, 2.28, 0.26));
+  const braceGeo = getSharedGeometry('obs:minebeam_brace', () => new THREE.BoxGeometry(0.16, 0.62, 0.18));
+  const lanternCapGeo = getSharedGeometry('obs:minebeam_lcap', () => new THREE.CylinderGeometry(0.12, 0.15, 0.10, 8));
+  const lanternGlassGeo = getSharedGeometry('obs:minebeam_lglass', () => new THREE.CylinderGeometry(0.11, 0.11, 0.22, 8));
+  const chainGeo = getSharedGeometry('obs:minebeam_chain', () => new THREE.CylinderGeometry(0.025, 0.025, 0.26, 6));
+
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(postGeo, timberMat);
+    post.position.set(side * (width / 2), 1.14, 0);
+    post.castShadow = true;
+    addCartoonOutline(post, 1.06);
+    group.add(post);
+
+    const brace = new THREE.Mesh(braceGeo, timberDarkMat);
+    brace.position.set(side * (width / 2 - 0.24), 1.62, 0);
+    brace.rotation.z = side * -0.78;
+    addCartoonOutline(brace, 1.06);
+    group.add(brace);
+
+    // Hanging yellow warning lantern under side edge (clears Totoro's slide)
+    const lx = side * (width / 2 - 0.34);
+    const chain = new THREE.Mesh(chainGeo, ironMat);
+    chain.position.set(lx, 1.16, 0.14);
+    group.add(chain);
+
+    const lCap = new THREE.Mesh(lanternCapGeo, ironMat);
+    lCap.position.set(lx, 1.05, 0.14);
+    addCartoonOutline(lCap, 1.08);
+    group.add(lCap);
+
+    const lGlass = new THREE.Mesh(lanternGlassGeo, lanternGlowMat);
+    lGlass.position.set(lx, 0.92, 0.14);
+    group.add(lGlass);
+  }
+
+  // Heavy weathered cross-beam sitting cleanly at y = 0.75..1.52 (slide under cleanly, Glide clears at 3.65)
+  const beam = new THREE.Mesh(
+    getSharedGeometry(`obs:minebeam_cross_${spanLanes}`, () => new THREE.BoxGeometry(width + 0.32, 0.68, 0.34)),
+    timberMat
+  );
+  beam.position.set(0, 1.24, 0);
+  beam.castShadow = true;
+  addCartoonOutline(beam, 1.04);
+  group.add(beam);
+
+  const upperBeam = new THREE.Mesh(
+    getSharedGeometry(`obs:minebeam_top_${spanLanes}`, () => new THREE.BoxGeometry(width + 0.44, 0.28, 0.38)),
+    timberDarkMat
+  );
+  upperBeam.position.set(0, 2.22, 0);
+  upperBeam.castShadow = true;
+  addCartoonOutline(upperBeam, 1.04);
+  group.add(upperBeam);
+
+  // Dark iron strap bands wrapping cross-beam
+  const strapGeo = getSharedGeometry('obs:minebeam_strap', () => new THREE.BoxGeometry(0.14, 0.72, 0.37));
+  const straps = spanLanes === 2 ? [-1.0, 0, 1.0] : [-0.46, 0.46];
+  for (const sx of straps) {
+    const strap = new THREE.Mesh(strapGeo, ironMat);
+    strap.position.set(sx, 1.24, 0);
+    group.add(strap);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'minebeam',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: width / 2 - 0.14,
+    halfDepth: 0.38,
+    minY: 0.75,
+    maxY: 2.38,
+    severity: 'stumble',
+    action: 'slide',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createRanchBarObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 2
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const width = spanLanes === 2 ? LANE_WIDTH + 1.75 : 1.95;
+  const woodMat = getToonMaterial(0xa86c34);
+  const railMat = getToonMaterial(0xc48b52);
+  const ropeMat = getToonMaterial(0xf0d79c);
+  const bandMat = getToonMaterial(0xc93b2b);
+
+  const postGeo = getSharedGeometry('obs:ranch_post', () => new THREE.CylinderGeometry(0.12, 0.15, 2.42, 8));
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(postGeo, woodMat);
+    post.position.set(side * (width / 2), 1.21, 0);
+    post.castShadow = true;
+    addCartoonOutline(post, 1.06);
+    group.add(post);
+  }
+
+  // Lower ranch crossbar & top archway rail
+  const lowBar = new THREE.Mesh(
+    getSharedGeometry(`obs:ranch_low_${spanLanes}`, () => new THREE.CylinderGeometry(0.13, 0.13, width + 0.36, 8)),
+    railMat
+  );
+  lowBar.rotation.z = Math.PI / 2;
+  lowBar.position.set(0, 1.18, 0);
+  lowBar.castShadow = true;
+  addCartoonOutline(lowBar, 1.05);
+  group.add(lowBar);
+
+  const topBar = new THREE.Mesh(
+    getSharedGeometry(`obs:ranch_top_${spanLanes}`, () => new THREE.CylinderGeometry(0.15, 0.15, width + 0.56, 8)),
+    woodMat
+  );
+  topBar.rotation.z = Math.PI / 2;
+  topBar.position.set(0, 2.30, 0);
+  topBar.castShadow = true;
+  addCartoonOutline(topBar, 1.05);
+  group.add(topBar);
+
+  // Hanging red bandana/ranch pennant & lasso loops under crossbar
+  const laundryItems: THREE.Object3D[] = [];
+  const loopGeo = getSharedGeometry('obs:ranch_lasso', () => new THREE.TorusGeometry(0.28, 0.055, 7, 14));
+  const pennantGeo = getSharedGeometry('obs:ranch_pennant', () => new THREE.ConeGeometry(0.26, 0.52, 3));
+  const count = spanLanes === 2 ? 4 : 2;
+  for (let i = 0; i < count; i++) {
+    const lx = -width / 2 + 0.50 + (i * (width - 1.0)) / Math.max(1, count - 1);
+    const pivot = new THREE.Group();
+    pivot.position.set(lx, 1.14, 0.06);
+
+    if (i % 2 === 0) {
+      const lasso = new THREE.Mesh(loopGeo, ropeMat);
+      lasso.position.y = -0.14;
+      addCartoonOutline(lasso, 1.08);
+      pivot.add(lasso);
+    } else {
+      const pennant = new THREE.Mesh(pennantGeo, bandMat);
+      pennant.rotation.x = Math.PI;
+      pennant.position.y = -0.12;
+      addCartoonOutline(pennant, 1.08);
+      pivot.add(pennant);
+    }
+
+    group.add(pivot);
+    laundryItems.push(pivot);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'ranchbar',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: width / 2 - 0.14,
+    halfDepth: 0.36,
+    minY: 0.75,
+    maxY: 2.48,
+    severity: 'stumble',
+    action: 'slide',
+    speed: 0,
+    activated: true,
+    hit: false,
+    laundryItems,
+  };
+}
+
+export function createCanyonBoulderObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const rockMat = getToonMaterial(0xffffff, { map: createMesaRockTexture() });
+  const rockDarkMat = getToonMaterial(0x9e3f20);
+
+  const mainBoulder = new THREE.Mesh(
+    getSharedGeometry('obs:cboulder_main', () => new THREE.DodecahedronGeometry(0.96, 1)),
+    rockMat
+  );
+  mainBoulder.position.set(0, 0.92, 0);
+  mainBoulder.scale.set(0.92, 1.18, 0.90);
+  mainBoulder.rotation.set(0.32, 0.45, 0.18);
+  mainBoulder.castShadow = true;
+  mainBoulder.receiveShadow = true;
+  addCartoonOutline(mainBoulder, 1.045);
+  group.add(mainBoulder);
+
+  const sideChunk = new THREE.Mesh(
+    getSharedGeometry('obs:cboulder_side', () => new THREE.DodecahedronGeometry(0.54, 0)),
+    rockDarkMat
+  );
+  sideChunk.position.set(0.52, 0.44, 0.36);
+  sideChunk.scale.set(0.9, 0.85, 0.9);
+  sideChunk.castShadow = true;
+  addCartoonOutline(sideChunk, 1.06);
+  group.add(sideChunk);
+
+  const capRock = new THREE.Mesh(
+    getSharedGeometry('obs:cboulder_cap', () => new THREE.DodecahedronGeometry(0.56, 0)),
+    rockMat
+  );
+  capRock.position.set(-0.22, 1.88, -0.06);
+  capRock.scale.set(1.05, 0.72, 0.88);
+  capRock.rotation.z = -0.22;
+  capRock.castShadow = true;
+  addCartoonOutline(capRock, 1.05);
+  group.add(capRock);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'canyonboulder',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.78,
+    halfDepth: 0.78,
+    minY: 0,
+    maxY: 2.35,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createTntBarrelsObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const barrelSideMat = getToonMaterial(0xffffff, { map: createTntBarrelTexture() });
+  const barrelTopMat = getToonMaterial(0x7c2d12);
+  const crateMat = getToonMaterial(0xffffff, { map: createAcmeCrateTexture() });
+  const fuseMat = getToonMaterial(0x1f2029);
+  const sparkMat = getSharedBasicMaterial({ color: 0xffd43b });
+
+  const barrelGeo = getSharedGeometry(
+    'obs:tnt_barrel',
+    () => new THREE.CylinderGeometry(0.42, 0.42, 1.12, 12)
+  );
+  const barrelMats = [barrelSideMat, barrelTopMat, barrelTopMat];
+
+  // Pair of bright red ACME TNT barrels flanking a dynamite crate base
+  for (const [bx, bz, ry] of [
+    [-0.36, 0.24, 0.3],
+    [0.36, -0.22, -0.4],
+  ] as [number, number, number][]) {
+    const barrel = new THREE.Mesh(barrelGeo, barrelMats);
+    barrel.position.set(bx, 0.56, bz);
+    barrel.rotation.y = ry;
+    barrel.castShadow = true;
+    barrel.receiveShadow = true;
+    addCartoonOutline(barrel, 1.05);
+    group.add(barrel);
+  }
+
+  // Stacked top TNT crate + comical sticking-up black fuse & bright yellow spark!
+  const topCrate = new THREE.Mesh(
+    getSharedGeometry('obs:tnt_crate', () => new THREE.BoxGeometry(0.96, 0.92, 0.96)),
+    crateMat
+  );
+  topCrate.position.set(0, 1.56, 0);
+  topCrate.rotation.y = 0.20;
+  topCrate.castShadow = true;
+  addCartoonOutline(topCrate, 1.05);
+  group.add(topCrate);
+
+  const fuse = new THREE.Mesh(
+    getSharedGeometry('obs:tnt_fuse', () => new THREE.CylinderGeometry(0.04, 0.04, 0.34, 6)),
+    fuseMat
+  );
+  fuse.position.set(0.06, 2.14, 0);
+  fuse.rotation.z = -0.3;
+  group.add(fuse);
+
+  const spark = new THREE.Mesh(
+    getSharedGeometry('obs:tnt_spark', () => new THREE.OctahedronGeometry(0.11, 0)),
+    sparkMat
+  );
+  spark.position.set(0.12, 2.30, 0);
+  group.add(spark);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'tntbarrels',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.78,
+    halfDepth: 0.74,
+    minY: 0,
+    maxY: 2.35,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createStagecoachObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const coachRedMat = getToonMaterial(0xb92b27);
+  const coachGoldMat = getToonMaterial(0xd99b26);
+  const woodDarkMat = getToonMaterial(0x523015);
+  const glassMat = getToonMaterial(0x28324a);
+  const bagMat = getToonMaterial(0x8c5a32);
+
+  // Broken tilted Old West wooden stagecoach sitting squarely across 1 lane
+  const coachRoot = new THREE.Group();
+  coachRoot.position.set(0, 0.04, 0);
+  coachRoot.rotation.z = 0.09; // comical broken-axle tilt!
+  coachRoot.rotation.y = 0.14;
+
+  const cabin = new THREE.Mesh(
+    getSharedGeometry('obs:coach_cabin', () => new THREE.BoxGeometry(1.42, 1.38, 1.56)),
+    coachRedMat
+  );
+  cabin.position.set(0, 1.18, 0);
+  cabin.castShadow = true;
+  cabin.receiveShadow = true;
+  addCartoonOutline(cabin, 1.045);
+  coachRoot.add(cabin);
+
+  // Gold coach belt trim & curved roof cap
+  const trim = new THREE.Mesh(
+    getSharedGeometry('obs:coach_trim', () => new THREE.BoxGeometry(1.48, 0.20, 1.62)),
+    coachGoldMat
+  );
+  trim.position.set(0, 0.94, 0);
+  coachRoot.add(trim);
+
+  const roof = new THREE.Mesh(
+    getSharedGeometry('obs:coach_roof', () => new THREE.BoxGeometry(1.52, 0.22, 1.68)),
+    woodDarkMat
+  );
+  roof.position.set(0, 1.94, 0);
+  roof.castShadow = true;
+  addCartoonOutline(roof, 1.04);
+  coachRoot.add(roof);
+
+  // Dark coach windows facing Totoro (+Z) and sides
+  const frontWin = new THREE.Mesh(
+    getSharedGeometry('obs:coach_fwin', () => new THREE.BoxGeometry(0.92, 0.44, 0.08)),
+    glassMat
+  );
+  frontWin.position.set(0, 1.44, 0.78);
+  coachRoot.add(frontWin);
+
+  // Roof luggage trunk
+  const trunk = new THREE.Mesh(
+    getSharedGeometry('obs:coach_trunk', () => new THREE.BoxGeometry(0.76, 0.34, 0.62)),
+    bagMat
+  );
+  trunk.position.set(-0.08, 2.20, -0.05);
+  trunk.rotation.y = -0.18;
+  trunk.castShadow = true;
+  addCartoonOutline(trunk, 1.06);
+  coachRoot.add(trunk);
+
+  // Large spoked wooden coach wheels
+  const wheelGeo = getSharedGeometry('obs:coach_wheel', () => new THREE.TorusGeometry(0.42, 0.065, 7, 14));
+  const hubGeo = getSharedGeometry('obs:coach_hub', () => new THREE.CylinderGeometry(0.11, 0.11, 0.18, 8));
+  for (const [wx, wz, wy] of [
+    [-0.78, 0.56, 0.48],
+    [0.78, 0.56, 0.44],
+    [-0.78, -0.56, 0.48],
+    [0.78, -0.56, 0.44],
+  ] as [number, number, number][]) {
+    const wheel = new THREE.Mesh(wheelGeo, woodDarkMat);
+    wheel.rotation.y = Math.PI / 2;
+    wheel.position.set(wx, wy, wz);
+    wheel.castShadow = true;
+    addCartoonOutline(wheel, 1.07);
+    coachRoot.add(wheel);
+
+    const hub = new THREE.Mesh(hubGeo, coachGoldMat);
+    hub.rotation.z = Math.PI / 2;
+    hub.position.set(wx, wy, wz);
+    coachRoot.add(hub);
+  }
+
+  group.add(coachRoot);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'stagecoach',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.82,
+    halfDepth: 0.86,
+    minY: 0,
+    maxY: 2.42,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createRollingBoulderObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  speed: number = ONCOMING_BASE_SPEEDS.rollingboulder
+): ObstacleInstance {
+  const group = new THREE.Group();
+
+  // Pulsing warm amber/orange warning ring below tumbling boulder
+  const boulderGlow = new THREE.Mesh(
+    getSharedGeometry('obs:rboulder_glow', () => new THREE.CircleGeometry(1.04, 18)),
+    getSharedBasicMaterial({
+      color: 0xff922b,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    })
+  );
+  boulderGlow.rotation.x = -Math.PI / 2;
+  boulderGlow.position.set(0, 0.042, 0.42);
+  group.add(boulderGlow);
+
+  // Giant tumbling Looney Tunes red-rock desert boulder
+  const rockMat = getToonMaterial(0xffffff, { map: createMesaRockTexture() });
+  const rockDarkMat = getToonMaterial(0x9e3f20);
+  const boulderVisual = new THREE.Group();
+  boulderVisual.position.y = 0.86;
+
+  const core = new THREE.Mesh(
+    getSharedGeometry('obs:rboulder_core', () => new THREE.DodecahedronGeometry(0.86, 1)),
+    rockMat
+  );
+  core.castShadow = true;
+  addCartoonOutline(core, 1.055);
+  boulderVisual.add(core);
+
+  // Chunky protruding rock facets so rolling rotation reads clearly!
+  const lumpGeo = getSharedGeometry('obs:rboulder_lump', () => new THREE.DodecahedronGeometry(0.32, 0));
+  for (const [lx, ly, lz] of [
+    [0.52, 0.48, 0.25],
+    [-0.48, -0.44, 0.34],
+    [0.20, -0.54, -0.46],
+    [-0.36, 0.50, -0.42],
+  ] as [number, number, number][]) {
+    const lump = new THREE.Mesh(lumpGeo, rockDarkMat);
+    lump.position.set(lx, ly, lz);
+    addCartoonOutline(lump, 1.07);
+    boulderVisual.add(lump);
+  }
+  group.add(boulderVisual);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'rollingboulder',
+    mesh: group,
+    s,
+    prevS: s,
+    lane,
+    centerX,
+    halfWidth: 0.78,
+    halfDepth: 0.78,
+    minY: 0,
+    maxY: 1.72,
+    severity: 'hard',
+    action: 'dodge',
+    speed,
+    activated: false,
+    warned: false,
+    hit: false,
+    boulderVisual,
+    boulderGlow,
+    boulderDustTimer: 0,
+  };
+}
+
+export function createMineCartObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  speed: number = ONCOMING_BASE_SPEEDS.minecart
+): ObstacleInstance {
+  const group = new THREE.Group();
+
+  // Pulsing gold & orange forward warning strip in front of cart (+Z toward Totoro)
+  const mineCartGlow = new THREE.Group();
+  const strip = new THREE.Mesh(
+    getSharedGeometry('obs:mcart_strip', () => new THREE.PlaneGeometry(1.18, 2.2)),
+    getSharedBasicMaterial({
+      color: 0xffb703,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    })
+  );
+  strip.rotation.x = -Math.PI / 2;
+  strip.position.set(0, 0.042, 1.75);
+  mineCartGlow.add(strip);
+
+  const spot = new THREE.Mesh(
+    getSharedGeometry('obs:mcart_spot', () => new THREE.CircleGeometry(0.95, 18)),
+    getSharedBasicMaterial({
+      color: 0xffe066,
+      transparent: true,
+      opacity: 0.40,
+      depthWrite: false,
+    })
+  );
+  spot.rotation.x = -Math.PI / 2;
+  spot.scale.set(0.95, 1.35, 1);
+  spot.position.set(0, 0.044, 1.65);
+  mineCartGlow.add(spot);
+  group.add(mineCartGlow);
+
+  // Classic ACME wooden-and-iron mine cart brimming with gold nuggets facing +Z
+  const mineCartVisual = new THREE.Group();
+  const ironMat = getToonMaterial(0x3a3f50);
+  const ironLightMat = getToonMaterial(0x646e84);
+  const woodMat = getToonMaterial(0x7c4a21);
+  const goldMat = getToonMaterial(0xffd43b);
+  const goldBrightMat = getSharedBasicMaterial({ color: 0xfff3bf });
+
+  const body = new THREE.Mesh(
+    getSharedGeometry('obs:mcart_body', () => new THREE.BoxGeometry(1.26, 0.84, 1.66)),
+    woodMat
+  );
+  body.position.set(0, 0.72, 0);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  addCartoonOutline(body, 1.045);
+  mineCartVisual.add(body);
+
+  // Iron rim & vertical rib braces
+  const rim = new THREE.Mesh(
+    getSharedGeometry('obs:mcart_rim', () => new THREE.BoxGeometry(1.36, 0.14, 1.76)),
+    ironMat
+  );
+  rim.position.set(0, 1.14, 0);
+  addCartoonOutline(rim, 1.05);
+  mineCartVisual.add(rim);
+
+  const band = new THREE.Mesh(
+    getSharedGeometry('obs:mcart_band', () => new THREE.BoxGeometry(1.32, 0.12, 1.70)),
+    ironLightMat
+  );
+  band.position.set(0, 0.50, 0);
+  mineCartVisual.add(band);
+
+  // Heaping pile of gleaming cartoon gold nuggets inside the cart!
+  const nuggetGeo = getSharedGeometry('obs:mcart_nugget', () => new THREE.DodecahedronGeometry(0.24, 0));
+  for (const [nx, ny, nz, sN] of [
+    [0, 1.38, 0.10, 1.35],
+    [-0.36, 1.28, 0.34, 0.95],
+    [0.34, 1.28, 0.28, 0.92],
+    [-0.32, 1.30, -0.34, 1.02],
+    [0.30, 1.28, -0.28, 0.96],
+    [0, 1.54, -0.06, 0.92],
+  ] as [number, number, number, number][]) {
+    const nugget = new THREE.Mesh(nuggetGeo, ny > 1.5 ? goldBrightMat : goldMat);
+    nugget.position.set(nx, ny, nz);
+    nugget.scale.setScalar(sN);
+    addCartoonOutline(nugget, 1.07);
+    mineCartVisual.add(nugget);
+  }
+
+  // Front brass headlamp & soft light cone (+Z)
+  const lampHousing = new THREE.Mesh(
+    getSharedGeometry('obs:mcart_lamp', () => new THREE.CylinderGeometry(0.18, 0.14, 0.16, 10)),
+    goldMat
+  );
+  lampHousing.rotation.x = Math.PI / 2;
+  lampHousing.position.set(0, 0.86, 0.86);
+  addCartoonOutline(lampHousing, 1.08);
+  mineCartVisual.add(lampHousing);
+
+  const lampBulb = new THREE.Mesh(
+    getSharedGeometry('obs:mcart_bulb', () => new THREE.SphereGeometry(0.13, 8, 8)),
+    goldBrightMat
+  );
+  lampBulb.position.set(0, 0.86, 0.92);
+  mineCartVisual.add(lampBulb);
+
+  const beam = new THREE.Mesh(
+    getSharedGeometry('obs:mcart_beam', () => new THREE.ConeGeometry(0.42, 1.45, 10, 1, true)),
+    getSharedBasicMaterial({
+      color: 0xffe066,
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false,
+    })
+  );
+  beam.rotation.x = -Math.PI / 2;
+  beam.position.set(0, 0.72, 1.62);
+  mineCartVisual.add(beam);
+
+  // 4 flanged iron mine-cart wheels
+  const mineCartWheels: THREE.Object3D[] = [];
+  const wheelGeo = getSharedGeometry('obs:mcart_wheel', () => new THREE.CylinderGeometry(0.24, 0.24, 0.14, 12));
+  const hubGeo = getSharedGeometry('obs:mcart_hub', () => new THREE.CylinderGeometry(0.10, 0.10, 0.16, 8));
+  for (const [wx, wz] of [
+    [-0.62, 0.48],
+    [0.62, 0.48],
+    [-0.62, -0.48],
+    [0.62, -0.48],
+  ] as [number, number][]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(wx, 0.24, wz);
+    const tire = new THREE.Mesh(wheelGeo, ironMat);
+    tire.rotation.z = Math.PI / 2;
+    tire.castShadow = true;
+    addCartoonOutline(tire, 1.08);
+    const hub = new THREE.Mesh(hubGeo, goldMat);
+    hub.rotation.z = Math.PI / 2;
+    pivot.add(tire, hub);
+    mineCartVisual.add(pivot);
+    mineCartWheels.push(pivot);
+  }
+
+  group.add(mineCartVisual);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'minecart',
+    mesh: group,
+    s,
+    prevS: s,
+    lane,
+    centerX,
+    halfWidth: 0.72,
+    halfDepth: 0.86,
+    minY: 0,
+    maxY: 1.95,
+    severity: 'hard',
+    action: 'dodge',
+    speed,
+    activated: false,
+    warned: false,
+    hit: false,
+    mineCartVisual,
+    mineCartWheels,
+    mineCartGlow,
+    mineCartDustTimer: 0,
   };
 }
 

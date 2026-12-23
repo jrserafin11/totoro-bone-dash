@@ -825,6 +825,48 @@ export class SoundManager {
     this.playNoise(0.22, 1100, 0.18);
   }
 
+  public playBoulderRumble(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Low rolling canyon stone thump + sandy gravel rumble
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(118, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.34);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    osc.connect(gain).connect(this.getSfxDestination(ctx));
+    osc.start(now);
+    osc.stop(now + 0.4);
+    this.playNoise(0.32, 460, 0.15);
+    this.playTone(92, 44, 0.22, 'sine', 0.14);
+  }
+
+  public playMineCartRattle(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Brisk Old West rail clack-clack + metallic cart jingle
+    const clacks = [540, 720, 560, 810];
+    clacks.forEach((f, i) => {
+      const t = now + i * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.72, t + 0.065);
+      gain.gain.setValueAtTime(0.11, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+      osc.connect(gain).connect(this.getSfxDestination(ctx));
+      osc.start(t);
+      osc.stop(t + 0.085);
+    });
+    this.playNoise(0.18, 1650, 0.09);
+  }
+
   private getReadyContext(): AudioContext | null {
     if (this.muted || this.sfxMuted) return null;
     const ctx = this.ensureContext();

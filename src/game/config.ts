@@ -319,6 +319,8 @@ export const ONCOMING_BASE_SPEEDS: Record<OncomingObstacleKind, number> = {
   tennisball: 9.2,
   icecream_rush: 7.6,
   trashcan: 8.8,
+  rollingboulder: 8.6,
+  minecart: 7.8,
 };
 
 export const ONCOMING_SPEED_CURVE = {
@@ -552,7 +554,7 @@ export const STAGES: StageDef[] = [
     icon: '🏜️',
     color: '#e8590c',
     available: true,
-    desc: 'Desert highway, rolling tumbleweeds & Falling ACME Anvils!',
+    desc: 'Cacti, runaway mine carts, rolling boulders & Falling ACME Anvils!',
     costBones: 30,
     costChickens: 0,
     costSalmon: 0,
@@ -752,7 +754,9 @@ export function isOncomingObstacleKind(kind: ObstacleKind): kind is OncomingObst
     kind === 'rccar' ||
     kind === 'tennisball' ||
     kind === 'icecream_rush' ||
-    kind === 'trashcan'
+    kind === 'trashcan' ||
+    kind === 'rollingboulder' ||
+    kind === 'minecart'
   );
 }
 

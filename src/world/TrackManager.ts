@@ -110,7 +110,10 @@ import {
 } from '../entities/Collectibles';
 import {
   createAcmeCratesObstacle,
+  createCactusObstacle,
+  createCanyonBoulderObstacle,
   createClotheslineObstacle,
+  createDesertRockObstacle,
   createDoghouseObstacle,
   createFallingAnvilObstacle,
   createFallingPianoObstacle,
@@ -118,15 +121,22 @@ import {
   createHurdleObstacle,
   createHydrantObstacle,
   createIceCreamRushObstacle,
+  createMineBeamObstacle,
+  createMineCartObstacle,
   createParkBenchObstacle,
   createParkBranchObstacle,
   createParkCartObstacle,
   createParkConesObstacle,
+  createRanchBarObstacle,
   createRcCarObstacle,
   createRcKidControllerProp,
+  createRollingBoulderObstacle,
   createSprinklerObstacle,
+  createStagecoachObstacle,
   createTennisBallObstacle,
+  createTntBarrelsObstacle,
   createTrashcanObstacle,
+  createWagonWheelObstacle,
 } from '../entities/Obstacles';
 import {
   createAcmeTrampoline,
@@ -398,6 +408,7 @@ export class TrackManager {
   private segmentLayer3State = new Map<number, Layer3Carryover>();
   private segmentDetourState = new Map<number, number>();
   private minNextDetourDist = 0;
+  private nextMineCartRushDist = 385;
 
   public static isGrassLawnSegment(segment: TrackSegment): boolean {
     return segment.biome === 'park' && segment.parkZone === 'meadow';
@@ -446,6 +457,7 @@ export class TrackManager {
     this.clearAll();
     this.simTime = 0;
     this.minNextDetourDist = 0;
+    this.nextMineCartRushDist = 385;
     this.layer2ConvoyCountThisRun = 0;
     this.pace = pace;
     this.stage = stage;
@@ -735,6 +747,17 @@ export class TrackManager {
               if (obs.trashcanLid) {
                 obs.trashcanLid.rotation.z = Math.sin(time * 8 + obs.id) * 0.08;
               }
+            } else if (obs.kind === 'rollingboulder') {
+              if (obs.boulderVisual) {
+                obs.boulderVisual.position.y = 0.86 + Math.abs(Math.sin(time * 4.5 + obs.id)) * 0.08;
+              }
+              if (obs.boulderGlow) {
+                const pulse = 0.92 + Math.sin(time * 9 + obs.id) * 0.10;
+                obs.boulderGlow.scale.set(pulse, 1, pulse);
+              }
+            } else if (obs.kind === 'minecart' && obs.mineCartGlow) {
+              const pulse = 0.92 + Math.sin(time * 10 + obs.id) * 0.10;
+              obs.mineCartGlow.scale.set(pulse, 1, pulse);
             }
             continue;
           }
@@ -775,6 +798,18 @@ export class TrackManager {
                 worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.55),
                 playAudio: true,
               });
+            } else if (obs.kind === 'rollingboulder') {
+              events.push({
+                type: 'rollingboulder_warn',
+                worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.9),
+                playAudio: true,
+              });
+            } else if (obs.kind === 'minecart') {
+              events.push({
+                type: 'minecart_warn',
+                worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.9),
+                playAudio: true,
+              });
             }
           }
 
@@ -790,6 +825,49 @@ export class TrackManager {
                 obs.ballVisual.rotation.x -= (obs.speed * dt) / 0.86;
                 const bounce = Math.abs(Math.sin(time * 7.5 + obs.id)) * 0.26;
                 obs.ballVisual.position.y = 0.86 + bounce;
+              }
+            } else if (obs.kind === 'rollingboulder') {
+              if (obs.boulderVisual) {
+                obs.boulderVisual.rotation.x += (obs.speed * dt) / 0.86;
+                obs.boulderVisual.rotation.z = Math.sin(time * 10 + obs.id) * 0.08;
+                obs.boulderVisual.position.y = 0.86 + Math.abs(Math.sin(time * 9 + obs.id)) * 0.20;
+              }
+              if (obs.boulderGlow) {
+                const pulse = 0.94 + Math.sin(time * 16 + obs.id) * 0.12;
+                obs.boulderGlow.scale.set(pulse, 1, pulse);
+              }
+              obs.boulderDustTimer = (obs.boulderDustTimer ?? 0) + dt;
+              if (obs.boulderDustTimer >= 0.11 && distAhead > -2 && distAhead < 85) {
+                obs.boulderDustTimer = 0;
+                events.push({
+                  type: 'rollingboulder_dust',
+                  worldPos: this.segmentWorldPos(seg, obs.s + 0.85, obs.centerX, 0.22),
+                  playAudio: false,
+                });
+              }
+            } else if (obs.kind === 'minecart') {
+              if (obs.mineCartWheels) {
+                const spin = (obs.speed * dt) / 0.24;
+                for (const wheel of obs.mineCartWheels) {
+                  wheel.rotation.x += spin;
+                }
+              }
+              if (obs.mineCartVisual) {
+                obs.mineCartVisual.position.y = Math.abs(Math.sin(time * 18 + obs.id)) * 0.04;
+                obs.mineCartVisual.rotation.z = Math.sin(time * 13 + obs.id) * 0.036;
+              }
+              if (obs.mineCartGlow) {
+                const pulse = 0.92 + Math.sin(time * 18 + obs.id) * 0.14;
+                obs.mineCartGlow.scale.set(pulse, 1, pulse);
+              }
+              obs.mineCartDustTimer = (obs.mineCartDustTimer ?? 0) + dt;
+              if (obs.mineCartDustTimer >= 0.09 && distAhead > -2 && distAhead < 85) {
+                obs.mineCartDustTimer = 0;
+                events.push({
+                  type: 'minecart_dust',
+                  worldPos: this.segmentWorldPos(seg, obs.s + 0.95, obs.centerX, 0.24),
+                  playAudio: false,
+                });
               }
             } else if (obs.kind === 'trashcan') {
               if (obs.trashcanVisual) {
@@ -883,6 +961,17 @@ export class TrackManager {
             } else if (obs.kind === 'trashcan' && obs.trashcanGlow) {
               const pulse = 0.92 + Math.sin(time * 9 + obs.id) * 0.10;
               obs.trashcanGlow.scale.set(pulse, 1, pulse);
+            } else if (obs.kind === 'rollingboulder') {
+              if (obs.boulderVisual) {
+                obs.boulderVisual.position.y = 0.86 + Math.abs(Math.sin(time * 4.5 + obs.id)) * 0.08;
+              }
+              if (obs.boulderGlow) {
+                const pulse = 0.92 + Math.sin(time * 9 + obs.id) * 0.10;
+                obs.boulderGlow.scale.set(pulse, 1, pulse);
+              }
+            } else if (obs.kind === 'minecart' && obs.mineCartGlow) {
+              const pulse = 0.92 + Math.sin(time * 10 + obs.id) * 0.10;
+              obs.mineCartGlow.scale.set(pulse, 1, pulse);
             } else if (obs.kind === 'icecream_rush') {
               if (obs.iceCreamCone) {
                 obs.iceCreamCone.rotation.y += dt * 2.0;
@@ -1141,6 +1230,7 @@ export class TrackManager {
     this.segmentLayer3State.clear();
     this.segmentDetourState.clear();
     this.minNextDetourDist = 0;
+    this.nextMineCartRushDist = 385;
     this.nextLayer3Id = 1;
     this.nextLayer3GroupId = 1;
     this.nextDetourId = 1;
@@ -4068,7 +4158,18 @@ export class TrackManager {
       !segment.isQuickTurn &&
       pathDist >= 385 &&
       segment.length >= 60;
-    const hasParkSetPiece = hasSprinklerGauntlet || hasIceCreamRush;
+    const isCanyonBiome = segment.biome === 'canyon';
+    const hasMineCartRush =
+      !isFirst &&
+      !hasIncomingLayer3 &&
+      isCanyonBiome &&
+      !segment.isQuickTurn &&
+      pathDist >= Math.max(385, this.nextMineCartRushDist) &&
+      segment.length >= 60;
+    if (hasMineCartRush) {
+      this.nextMineCartRushDist = pathDist + 165;
+    }
+    const hasParkSetPiece = hasSprinklerGauntlet || hasIceCreamRush || hasMineCartRush;
 
     // Layer 3: Rare Long Elevated High Skyway Deck (y = 5.6, 140-260m across chained straights)
     const reservedClearZones: Array<[number, number]> = [];
@@ -4378,7 +4479,9 @@ export class TrackManager {
       } else {
         cursor = safeEventS + 13;
       }
-    } else if (hasIceCreamRush) {
+    } else if (hasIceCreamRush || hasMineCartRush) {
+      const isRushMineCart = hasMineCartRush;
+      const rushKind: OncomingObstacleKind = isRushMineCart ? 'minecart' : 'icecream_rush';
       const isStraightSeg = segment.junctionKind === 'straight';
       const rushS2 = segment.length - (isStraightSeg ? 4 : 8);
       const rushS1 = rushS2 - 12;
@@ -4388,8 +4491,10 @@ export class TrackManager {
       const lane2 = otherLanes1[Math.floor(Math.random() * otherLanes1.length)];
 
       if (rushS1 >= 34) {
-        const speed1 = getOncomingHazardSpeed('icecream_rush', pathDist + rushS1, this.pace);
-        const rush1 = createIceCreamRushObstacle(rushS1, lane1, LANE_OFFSETS[lane1 + 1], speed1);
+        const speed1 = getOncomingHazardSpeed(rushKind, pathDist + rushS1, this.pace);
+        const rush1 = isRushMineCart
+          ? createMineCartObstacle(rushS1, lane1, LANE_OFFSETS[lane1 + 1], speed1)
+          : createIceCreamRushObstacle(rushS1, lane1, LANE_OFFSETS[lane1 + 1], speed1);
         rush1.oncomingMinMeetS = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S : 6;
         this.addObstacle(segment, rush1);
         const expectedMeet1 = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 2 : 16;
@@ -4411,8 +4516,10 @@ export class TrackManager {
       }
 
       if (rushS2 > rushS1 + 6 && rushS2 <= segment.length - 4) {
-        const speed2 = getOncomingHazardSpeed('icecream_rush', pathDist + rushS2, this.pace);
-        const rush2 = createIceCreamRushObstacle(rushS2, lane2, LANE_OFFSETS[lane2 + 1], speed2);
+        const speed2 = getOncomingHazardSpeed(rushKind, pathDist + rushS2, this.pace);
+        const rush2 = isRushMineCart
+          ? createMineCartObstacle(rushS2, lane2, LANE_OFFSETS[lane2 + 1], speed2)
+          : createIceCreamRushObstacle(rushS2, lane2, LANE_OFFSETS[lane2 + 1], speed2);
         rush2.oncomingMinMeetS = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 12 : 14;
         this.addObstacle(segment, rush2);
         const safeFinal = this.shuffledLanes().find((l) => l !== lane2) ?? 0;
@@ -4483,8 +4590,9 @@ export class TrackManager {
         if (Math.random() < 0.56) {
           chosenKind = 'trashcan';
         }
-      } else if (allowBallHere && Math.random() < 0.34) {
-        chosenKind = 'tennisball';
+      } else if (allowBallHere && Math.random() < 0.46) {
+        // Pure Wild West Canyon oncoming hazards (zero suburban tennis balls!)
+        chosenKind = Math.random() < 0.60 ? 'rollingboulder' : 'minecart';
       }
 
       if (chosenKind) {
@@ -4537,6 +4645,36 @@ export class TrackManager {
             treatY: 0.72,
             boneLane: lane,
             boneStartS: Math.max(8, treatS - 3),
+            boneCount: 3,
+            boneStepS: 2.5,
+            boneY: 0.55,
+          };
+        } else if (chosenKind === 'rollingboulder') {
+          const boulderObs = createRollingBoulderObstacle(farS, lane, centerX, hazardSpeed);
+          boulderObs.oncomingMinMeetS = minMeetS;
+          this.addObstacle(segment, boulderObs);
+          const treatS = Math.max(11, Math.min(farS - 6, expectedMeetS - 1.5));
+          pendingOncomingReward = {
+            treatS,
+            treatLane: safeLane,
+            treatY: 0.72,
+            boneLane: safeLane,
+            boneStartS: Math.max(8, treatS - 2.6),
+            boneCount: 3,
+            boneStepS: 2.5,
+            boneY: 0.55,
+          };
+        } else if (chosenKind === 'minecart') {
+          const cartObs = createMineCartObstacle(farS, lane, centerX, hazardSpeed);
+          cartObs.oncomingMinMeetS = minMeetS;
+          this.addObstacle(segment, cartObs);
+          const treatS = Math.max(11, Math.min(farS - 6, expectedMeetS - 1.5));
+          pendingOncomingReward = {
+            treatS,
+            treatLane: safeLane,
+            treatY: 0.72,
+            boneLane: safeLane,
+            boneStartS: Math.max(8, treatS - 2.6),
             boneCount: 3,
             boneStepS: 2.5,
             boneY: 0.55,
@@ -4707,9 +4845,12 @@ export class TrackManager {
     const createBlocker = (bS: number, bLane: number, bX: number): ObstacleInstance => {
       if (isAlley) return createAcmeCratesObstacle(bS, bLane, bX);
       if (isCanyon) {
-        return Math.random() < 0.5
-          ? createDoghouseObstacle(bS, bLane, bX)
-          : createAcmeCratesObstacle(bS, bLane, bX);
+        const r = Math.random();
+        return r < 0.36
+          ? createCanyonBoulderObstacle(bS, bLane, bX)
+          : r < 0.72
+            ? createTntBarrelsObstacle(bS, bLane, bX)
+            : createStagecoachObstacle(bS, bLane, bX);
       }
       const r = Math.random();
       return r < 0.45
@@ -4718,6 +4859,33 @@ export class TrackManager {
           ? createDoghouseObstacle(bS, bLane, bX)
           : createAcmeCratesObstacle(bS, bLane, bX);
     };
+    const createCanyonJump = (
+      jS: number,
+      jLane: number,
+      jX: number,
+      spanLanes: 1 | 2
+    ): ObstacleInstance => {
+      if (spanLanes === 2) {
+        return Math.random() < 0.52
+          ? createCactusObstacle(jS, jLane, jX, 2)
+          : createDesertRockObstacle(jS, jLane, jX, 2);
+      }
+      const r = Math.random();
+      return r < 0.38
+        ? createCactusObstacle(jS, jLane, jX, 1)
+        : r < 0.70
+          ? createWagonWheelObstacle(jS, jLane, jX)
+          : createDesertRockObstacle(jS, jLane, jX, 1);
+    };
+    const createCanyonSlide = (
+      oS: number,
+      oLane: number,
+      oX: number,
+      spanLanes: 1 | 2
+    ): ObstacleInstance =>
+      Math.random() < 0.52
+        ? createMineBeamObstacle(oS, oLane, oX, spanLanes)
+        : createRanchBarObstacle(oS, oLane, oX, spanLanes);
     const parkZone = segment.parkZone ?? 'sidewalk';
     const isGrassLawn = TrackManager.isGrassLawnSegment(segment);
     const underLayer3Skyway = segment.layer3Skyways.some(
@@ -4777,8 +4945,9 @@ export class TrackManager {
               s
             );
           } else if (r < 0.72) {
-            const obs =
-              (isPark || isAlley) && Math.random() < 0.5
+            const obs = isCanyon
+              ? createCanyonJump(s, openLane, centerX, 1)
+              : (isPark || isAlley) && Math.random() < 0.5
                 ? createParkBenchObstacle(s, openLane, centerX)
                 : createHydrantObstacle(s, openLane, centerX);
             this.addObstacle(segment, obs);
@@ -4797,8 +4966,9 @@ export class TrackManager {
               s
             );
           } else {
-            const obs =
-              isPark && (parkZone === 'meadow' || Math.random() < 0.45)
+            const obs = isCanyon
+              ? createCanyonSlide(s, openLane, centerX, 1)
+              : isPark && (parkZone === 'meadow' || Math.random() < 0.45)
                 ? createParkBranchObstacle(s, openLane, centerX, 1)
                 : createClotheslineObstacle(s, openLane, centerX, 1);
             this.addObstacle(segment, obs);
@@ -4829,16 +4999,18 @@ export class TrackManager {
         } else if (safeSprinkler && (forceSprinkler || r < (absDist >= 400 ? 0.44 : 0.34))) {
           this.addObstacle(segment, createSprinklerObstacle(s, obsLane, obsX, 1));
         } else if (r < 0.62) {
-          const obs =
-            (isPark || isAlley) && Math.random() < 0.45
+          const obs = isCanyon
+            ? createCanyonJump(s, obsLane, obsX, 1)
+            : (isPark || isAlley) && Math.random() < 0.45
               ? createParkBenchObstacle(s, obsLane, obsX)
               : Math.random() < 0.55
                 ? createHydrantObstacle(s, obsLane, obsX)
                 : createHurdleObstacle(s, obsLane, obsX, 1);
           this.addObstacle(segment, obs);
         } else if (r < 0.80) {
-          const obs =
-            isPark && (parkZone === 'meadow' || Math.random() < 0.45)
+          const obs = isCanyon
+            ? createCanyonSlide(s, obsLane, obsX, 1)
+            : isPark && (parkZone === 'meadow' || Math.random() < 0.45)
               ? createParkBranchObstacle(s, obsLane, obsX, 1)
               : createClotheslineObstacle(s, obsLane, obsX, 1);
           this.addObstacle(segment, obs);
@@ -4945,8 +5117,9 @@ export class TrackManager {
       if (twoLane) {
         const pair = Math.random() < 0.5 ? -0.5 : 0.5;
         const centerX = pair * LANE_WIDTH;
-        const obs =
-          (isPark || isAlley) && Math.random() < 0.55
+        const obs = isCanyon
+          ? createCanyonJump(s, pair, centerX, 2)
+          : (isPark || isAlley) && Math.random() < 0.55
             ? createParkConesObstacle(s, pair, centerX, 2)
             : createHurdleObstacle(s, pair, centerX, 2);
         this.addObstacle(segment, obs);
@@ -4971,10 +5144,7 @@ export class TrackManager {
         const centerX = LANE_OFFSETS[lane + 1];
         let obs: ObstacleInstance;
         if (isCanyon) {
-          obs =
-            Math.random() < 0.55
-              ? createHydrantObstacle(s, lane, centerX)
-              : createHurdleObstacle(s, lane, centerX, 1);
+          obs = createCanyonJump(s, lane, centerX, 1);
         } else if (isAlley) {
           const r = Math.random();
           obs =
@@ -5033,7 +5203,9 @@ export class TrackManager {
         const pair = Math.random() < 0.5 ? -0.5 : 0.5;
         const centerX = pair * LANE_WIDTH;
         let obs: ObstacleInstance;
-        if (isPark && (parkZone === 'meadow' || Math.random() < 0.45)) {
+        if (isCanyon) {
+          obs = createCanyonSlide(s, pair, centerX, 2);
+        } else if (isPark && (parkZone === 'meadow' || Math.random() < 0.45)) {
           obs = createParkBranchObstacle(s, pair, centerX, 2);
         } else {
           obs =
@@ -5061,7 +5233,9 @@ export class TrackManager {
         const lane = Math.floor(Math.random() * 3) - 1;
         const centerX = LANE_OFFSETS[lane + 1];
         let obs: ObstacleInstance;
-        if (isPark && (parkZone === 'meadow' || Math.random() < 0.5)) {
+        if (isCanyon) {
+          obs = createCanyonSlide(s, lane, centerX, 1);
+        } else if (isPark && (parkZone === 'meadow' || Math.random() < 0.5)) {
           obs = createParkBranchObstacle(s, lane, centerX, 1);
         } else {
           obs =
@@ -5113,15 +5287,17 @@ export class TrackManager {
       this.addObstacle(segment, createBlocker(s, blockLane, LANE_OFFSETS[blockLane + 1]));
 
       if (Math.random() < 0.5) {
-        const jumpObs =
-          (isPark || isAlley) && Math.random() < 0.55
+        const jumpObs = isCanyon
+          ? createCanyonJump(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
+          : (isPark || isAlley) && Math.random() < 0.55
             ? createParkBenchObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1])
             : createHydrantObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1]);
         this.addObstacle(segment, jumpObs);
         this.addCollectible(segment, 'bone', actionLane, LANE_OFFSETS[actionLane + 1], s, 2.25);
       } else {
-        const slideObs =
-          isPark && Math.random() < 0.55
+        const slideObs = isCanyon
+          ? createCanyonSlide(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
+          : isPark && Math.random() < 0.55
             ? createParkBranchObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
             : createClotheslineObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1], 1);
         this.addObstacle(segment, slideObs);

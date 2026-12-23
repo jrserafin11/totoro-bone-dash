@@ -104,9 +104,25 @@ export type ObstacleKind =
   | 'sprinkler'
   | 'icecream_rush'
   | 'trashcan'
-  | 'piano';
+  | 'piano'
+  | 'cactus'
+  | 'wagonwheel'
+  | 'desertrock'
+  | 'minebeam'
+  | 'ranchbar'
+  | 'canyonboulder'
+  | 'tntbarrels'
+  | 'stagecoach'
+  | 'rollingboulder'
+  | 'minecart';
 
-export type OncomingObstacleKind = 'rccar' | 'tennisball' | 'icecream_rush' | 'trashcan';
+export type OncomingObstacleKind =
+  | 'rccar'
+  | 'tennisball'
+  | 'icecream_rush'
+  | 'trashcan'
+  | 'rollingboulder'
+  | 'minecart';
 
 export type CollectibleKind = 'bone' | 'chicken' | 'salmon';
 
@@ -190,7 +206,11 @@ export interface TrackHazardEvent {
     | 'sprinkler_warn'
     | 'sprinkler_spray'
     | 'icecream_warn'
-    | 'icecream_dust';
+    | 'icecream_dust'
+    | 'rollingboulder_warn'
+    | 'rollingboulder_dust'
+    | 'minecart_warn'
+    | 'minecart_dust';
   worldPos: THREE.Vector3;
   playAudio: boolean;
 }
@@ -246,6 +266,13 @@ export interface ObstacleInstance {
   iceCreamWheels?: THREE.Object3D[];
   iceCreamGlow?: THREE.Object3D;
   iceCreamDustTimer?: number;
+  boulderVisual?: THREE.Object3D;
+  boulderGlow?: THREE.Object3D;
+  boulderDustTimer?: number;
+  mineCartVisual?: THREE.Group;
+  mineCartWheels?: THREE.Object3D[];
+  mineCartGlow?: THREE.Object3D;
+  mineCartDustTimer?: number;
 }
 
 export interface CollectibleInstance {

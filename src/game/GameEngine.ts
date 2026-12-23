@@ -2821,6 +2821,26 @@ export class GameEngine {
         );
       } else if (ev.type === 'icecream_dust') {
         this.particles.spawnDustPuff(ev.worldPos, 2);
+      } else if (ev.type === 'rollingboulder_warn') {
+        if (ev.playAudio) this.sound.playBoulderRumble();
+        this.hud.spawnPopup(
+          'BOULDER!',
+          '#ff922b',
+          ev.worldPos.clone().add(new THREE.Vector3(0, 1.7, 0)),
+          1.08
+        );
+      } else if (ev.type === 'rollingboulder_dust') {
+        this.particles.spawnDustPuff(ev.worldPos, 2);
+      } else if (ev.type === 'minecart_warn') {
+        if (ev.playAudio) this.sound.playMineCartRattle();
+        this.hud.spawnPopup(
+          'RUNAWAY CART!',
+          '#ffd43b',
+          ev.worldPos.clone().add(new THREE.Vector3(0, 1.85, 0)),
+          1.12
+        );
+      } else if (ev.type === 'minecart_dust') {
+        this.particles.spawnDustPuff(ev.worldPos, 2);
       }
     }
 
@@ -3747,7 +3767,11 @@ export class GameEngine {
             1.08
           );
         } else if (
-          (obs.kind === 'clothesline' || obs.kind === 'gate' || obs.kind === 'branch') &&
+          (obs.kind === 'clothesline' ||
+            obs.kind === 'gate' ||
+            obs.kind === 'branch' ||
+            obs.kind === 'minebeam' ||
+            obs.kind === 'ranchbar') &&
           this.totoroS >= obs.s - 0.3 &&
           prevTotoroS <= obs.s + 1.5 &&
           Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.65 &&
@@ -3917,6 +3941,7 @@ export class GameEngine {
 
         if (
           obs.kind !== 'tennisball' &&
+          obs.kind !== 'rollingboulder' &&
           !isSkyDropObstacleKind(obs.kind) &&
           (isSwitchingLanes || isEdgeGraze)
         ) {

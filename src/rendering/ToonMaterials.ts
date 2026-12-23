@@ -2061,4 +2061,69 @@ export function createDetourTrailTexture(biome: BiomeId): THREE.CanvasTexture {
   return tex;
 }
 
+let tntBarrelTexCache: THREE.CanvasTexture | null = null;
+
+export function createTntBarrelTexture(): THREE.CanvasTexture {
+  if (tntBarrelTexCache) return tntBarrelTexCache;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  // Classic Looney Tunes bright red wooden barrel staves
+  ctx.fillStyle = '#d93226';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle vertical stave seams
+  for (let x = 0; x < 256; x += 32) {
+    ctx.fillStyle = x % 64 === 0 ? 'rgba(255, 110, 90, 0.22)' : 'rgba(90, 12, 12, 0.16)';
+    ctx.fillRect(x, 0, 28, 256);
+    ctx.strokeStyle = '#3d0e0a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 256);
+    ctx.stroke();
+  }
+
+  // Dark iron barrel hoops top & bottom
+  for (const hy of [22, 206]) {
+    ctx.fillStyle = '#2d3142';
+    ctx.fillRect(0, hy, 256, 28);
+    ctx.fillStyle = '#6c758d';
+    ctx.fillRect(0, hy + 4, 256, 6);
+    ctx.strokeStyle = '#14141c';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(0, hy, 256, 28);
+    // Rivets
+    ctx.fillStyle = '#adb5bd';
+    for (let rx = 20; rx < 256; rx += 42) {
+      ctx.beginPath();
+      ctx.arc(rx, hy + 14, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Bold yellow & black "TNT" hazard band repeated twice around circumference
+  for (const cx of [64, 192]) {
+    ctx.fillStyle = '#ffd43b';
+    ctx.strokeStyle = '#14141c';
+    ctx.lineWidth = 5;
+    ctx.fillRect(cx - 54, 92, 108, 72);
+    ctx.strokeRect(cx - 54, 92, 108, 72);
+
+    ctx.fillStyle = '#14141c';
+    ctx.font = '900 44px "Arial Black", Impact, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('TNT', cx, 130);
+  }
+
+  tntBarrelTexCache = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tntBarrelTexCache.wrapS = THREE.RepeatWrapping;
+  tntBarrelTexCache.wrapT = THREE.ClampToEdgeWrapping;
+  return tntBarrelTexCache;
+}
+
 
