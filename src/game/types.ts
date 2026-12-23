@@ -17,11 +17,11 @@ export type ResumeCountdownMode = 'pause' | 'continue' | 'minigame';
 export type PaceMode = 'chill' | 'classic' | 'turbo';
 export type PacePresetId = PaceMode;
 
-export type BiomeId = 'park' | 'canyon';
+export type BiomeId = 'park' | 'canyon' | 'alley';
 
 export type StageId = BiomeId;
 
-export type StageCatalogId = StageId | 'alley' | 'alps';
+export type StageCatalogId = StageId | 'alps';
 
 export interface StageDef {
   id: StageCatalogId;
@@ -102,13 +102,15 @@ export type ObstacleKind =
   | 'branch'
   | 'cart'
   | 'sprinkler'
-  | 'icecream_rush';
+  | 'icecream_rush'
+  | 'trashcan'
+  | 'piano';
 
-export type OncomingObstacleKind = 'rccar' | 'tennisball' | 'icecream_rush';
+export type OncomingObstacleKind = 'rccar' | 'tennisball' | 'icecream_rush' | 'trashcan';
 
 export type CollectibleKind = 'bone' | 'chicken' | 'salmon';
 
-export type CaptureReason = 'net' | 'crash' | 'wall' | 'missed-turn' | 'anvil';
+export type CaptureReason = 'net' | 'crash' | 'wall' | 'missed-turn' | 'anvil' | 'piano';
 
 export type MissionKind =
   | 'jump_hydrants'
@@ -119,8 +121,11 @@ export type MissionKind =
   | 'grab_salmon'
   | 'make_turns'
   | 'dodge_anvils'
+  | 'dodge_pianos'
+  | 'jump_trashcans'
   | 'reach_milestone'
   | 'canyon_distance'
+  | 'alley_distance'
   | 'run_distance';
 
 export interface ActiveMission {
@@ -176,8 +181,12 @@ export interface TrackHazardEvent {
   type:
     | 'anvil_warn'
     | 'anvil_slam'
+    | 'piano_warn'
+    | 'piano_slam'
     | 'rc_warn'
     | 'rc_dust'
+    | 'trashcan_warn'
+    | 'trashcan_dust'
     | 'sprinkler_warn'
     | 'sprinkler_spray'
     | 'icecream_warn'
@@ -220,6 +229,10 @@ export interface ObstacleInstance {
   rcWheels?: THREE.Object3D[];
   rcHeadlightGlow?: THREE.Object3D;
   rcDustTimer?: number;
+  trashcanVisual?: THREE.Group;
+  trashcanLid?: THREE.Object3D;
+  trashcanGlow?: THREE.Object3D;
+  trashcanDustTimer?: number;
   sprinklerState?: 'idle' | 'warning' | 'spraying';
   sprinklerTimer?: number;
   sprinklerHead?: THREE.Object3D;
@@ -254,7 +267,9 @@ export type Layer2PlatformTheme =
   | 'park_trailer'
   | 'park_deck'
   | 'canyon_boxcar'
-  | 'canyon_shelf';
+  | 'canyon_shelf'
+  | 'alley_van'
+  | 'alley_dumpster';
 
 export interface LanePlatformInstance {
   id: number;
@@ -378,6 +393,14 @@ export interface HudSnapshot {
   biome: BiomeId;
   stageProfile: StageProfile;
   canAffordCanyonUnlock: boolean;
+  nextLockedStage: {
+    id: StageId;
+    name: string;
+    shortName: string;
+    icon: string;
+    costBones: number;
+    canAfford: boolean;
+  } | null;
   stageMilestoneLabel: string;
   stageProgress: number;
   nextMilestoneDist: number;

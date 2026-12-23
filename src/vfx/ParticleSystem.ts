@@ -330,6 +330,27 @@ export class ParticleSystem {
     }
   }
 
+  public spawnPianoImpact(pos: THREE.Vector3): void {
+    const colors = [0xfffdf7, 0x1c1c26, 0xffd43b];
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2;
+      const spd = 4.8 + Math.random() * 3.4;
+      this.spawnOne(
+        pos.x,
+        0.32,
+        pos.z,
+        Math.cos(a) * spd,
+        3.0 + Math.random() * 3.8,
+        Math.sin(a) * spd,
+        colors[i % colors.length],
+        0.58,
+        1.18,
+        0.09,
+        -13
+      );
+    }
+  }
+
   public update(dt: number): void {
     for (const p of this.particles) {
       if (!p.active) continue;

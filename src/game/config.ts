@@ -300,7 +300,7 @@ export const LANE_SWITCH_SPEED = 14.5;
 
 export const READY_BONE_S = 5.8;
 export const ZONE_LENGTH = 200;
-export const PLAYABLE_BIOMES: BiomeId[] = ['park', 'canyon'];
+export const PLAYABLE_BIOMES: BiomeId[] = ['park', 'canyon', 'alley'];
 
 export const INCOMING_HAZARD_MIN_SEG_LEN = 54;
 export const STRAIGHT_LOOKAHEAD_DEPTH = 3; // Keeps ~170-210m straight road ahead into horizon fog
@@ -318,6 +318,7 @@ export const ONCOMING_BASE_SPEEDS: Record<OncomingObstacleKind, number> = {
   rccar: 8.4,
   tennisball: 9.2,
   icecream_rush: 7.6,
+  trashcan: 8.8,
 };
 
 export const ONCOMING_SPEED_CURVE = {
@@ -524,6 +525,11 @@ export const BIOME_LABELS: Record<BiomeId, { title: string; shortLabel: string; 
     shortLabel: '🏜️ Red Rock Canyon',
     fogHex: 0xf0d8a8,
   },
+  alley: {
+    title: '🌙 MOONLIT ALLEY!',
+    shortLabel: '🌙 Moonlit Alley',
+    fogHex: 0x3b4172,
+  },
 };
 
 export const STAGES: StageDef[] = [
@@ -557,9 +563,9 @@ export const STAGES: StageDef[] = [
     shortName: 'Alley',
     icon: '🌙',
     color: '#5c7cfa',
-    available: false,
-    desc: 'Coming Soon — Rooftop moonlit chase',
-    costBones: 0,
+    available: true,
+    desc: 'Twilight cobblestones, rolling trash cans, falling pianos & rooftop chase!',
+    costBones: 60,
     costChickens: 0,
     costSalmon: 0,
   },
@@ -599,8 +605,8 @@ export const STAMP_CARD_SLOTS: StampSlotDef[] = [
     name: 'Moonlit Alley',
     icon: '🌙',
     color: '#5c7cfa',
-    available: false,
-    subtitle: 'Coming Soon',
+    available: true,
+    subtitle: 'Reach 200m in Alley',
   },
   {
     id: 'alps',
@@ -742,7 +748,16 @@ export function computeTurnWindows(
 }
 
 export function isOncomingObstacleKind(kind: ObstacleKind): kind is OncomingObstacleKind {
-  return kind === 'rccar' || kind === 'tennisball' || kind === 'icecream_rush';
+  return (
+    kind === 'rccar' ||
+    kind === 'tennisball' ||
+    kind === 'icecream_rush' ||
+    kind === 'trashcan'
+  );
+}
+
+export function isSkyDropObstacleKind(kind: ObstacleKind): boolean {
+  return kind === 'anvil' || kind === 'piano';
 }
 
 export function getOncomingHazardSpeed(
@@ -1283,9 +1298,9 @@ export function shouldAwardGlideSkyHop(input: {
   obsActivated?: boolean;
 }): boolean {
   if (!input.glideActive || input.obsCleared || input.obsHit) return false;
-  if (input.obsKind === 'rccar') return false;
+  if (input.obsKind === 'rccar' || input.obsKind === 'trashcan') return false;
   if (input.obsKind === 'sprinkler' && input.obsSprinklerState === 'spraying') return false;
-  if (input.obsKind === 'anvil' && (!input.obsActivated || input.obsMaxY > 2.2)) return false;
+  if (isSkyDropObstacleKind(input.obsKind) && (!input.obsActivated || input.obsMaxY > 2.2)) return false;
 
   const d0 = input.prevTotoroS - input.prevObsS;
   const d1 = input.currTotoroS - input.currObsS;

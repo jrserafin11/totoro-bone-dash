@@ -21,6 +21,8 @@ import type {
 } from '../game/types';
 import {
   addCartoonOutline,
+  createAlleyBrickTexture,
+  createAlleyRooftopTexture,
   createBoardwalkTexture,
   createCanyonTrestleTexture,
   createRampChevronTexture,
@@ -349,6 +351,9 @@ function pickDefaultLayer2Theme(biome: BiomeId, id: number): Layer2PlatformTheme
     const options: Layer2PlatformTheme[] = ['park_camper', 'park_trailer', 'park_deck'];
     return options[id % options.length];
   }
+  if (biome === 'alley') {
+    return id % 2 === 0 ? 'alley_van' : 'alley_dumpster';
+  }
   return id % 3 === 0 ? 'canyon_shelf' : 'canyon_boxcar';
 }
 
@@ -378,9 +383,7 @@ export function createLanePlatform(
 
   // Single unshared UV-tiled flat runnable roof cap (top flush at y = 2.0)
   const roofTex =
-    theme === 'park_deck'
-      ? createBoardwalkTexture()
-      : createRooftopRunnerTexture(biome === 'park' ? 'park' : 'canyon');
+    theme === 'park_deck' ? createBoardwalkTexture() : createRooftopRunnerTexture(biome);
   const roofMat = getToonMaterial(0xffffff, { map: roofTex });
   const roofCap = new THREE.Mesh(
     createTiledDeckGeometry(
@@ -535,6 +538,127 @@ export function createLanePlatform(
         }
       }
     }
+  } else if (theme === 'alley_van') {
+    // Parked twilight Delivery Van / Box Truck with bright cream/slate contrast & warm headlights
+    const hullMat = getToonMaterial(0xe2e8f0);
+    const stripeMat = getToonMaterial(0x5c7cfa);
+    const cabMat = getToonMaterial(0x3b82f6);
+    const bumperMat = getToonMaterial(0x64748b);
+
+    const hull = new THREE.Mesh(unitBoxGeo, hullMat);
+    hull.position.set(0, 1.12, 0);
+    hull.scale.set(LAYER2_PLATFORM_WIDTH - 0.08, 1.54, len - 0.20);
+    hull.castShadow = true;
+    hull.receiveShadow = true;
+    addCartoonOutline(hull, 1.025);
+    group.add(hull);
+
+    // Cobalt-blue racing stripe along the cargo box
+    const stripe = new THREE.Mesh(unitBoxGeo, stripeMat);
+    stripe.position.set(0, 0.94, 0);
+    stripe.scale.set(LAYER2_PLATFORM_WIDTH - 0.02, 0.26, len - 0.14);
+    group.add(stripe);
+
+    // Front dark-tinted windshield facing player (+Z)
+    const windshield = new THREE.Mesh(unitBoxGeo, glassMat);
+    windshield.position.set(0, 1.42, len * 0.5 - 0.06);
+    windshield.scale.set(LAYER2_PLATFORM_WIDTH - 0.34, 0.52, 0.08);
+    addCartoonOutline(windshield, 1.06);
+    group.add(windshield);
+
+    const cabAccent = new THREE.Mesh(unitBoxGeo, cabMat);
+    cabAccent.position.set(0, 0.72, len * 0.5 - 0.05);
+    cabAccent.scale.set(LAYER2_PLATFORM_WIDTH - 0.12, 0.42, 0.12);
+    group.add(cabAccent);
+
+    const bumper = new THREE.Mesh(unitBoxGeo, bumperMat);
+    bumper.position.set(0, 0.40, len * 0.5 + 0.04);
+    bumper.scale.set(LAYER2_PLATFORM_WIDTH - 0.10, 0.20, 0.18);
+    addCartoonOutline(bumper, 1.06);
+    group.add(bumper);
+
+    // Glowing yellow headlights for high-contrast twilight visibility
+    const hlMat = getSharedBasicMaterial({ color: 0xfef08a });
+    const hlGeo = getSharedGeometry('l2:headlight', () => new THREE.CylinderGeometry(0.14, 0.14, 0.08, 10));
+    for (const side of [-1, 1]) {
+      const hl = new THREE.Mesh(hlGeo, hlMat);
+      hl.rotation.x = Math.PI / 2;
+      hl.position.set(side * 0.58, 0.72, len * 0.5 + 0.03);
+      group.add(hl);
+    }
+
+    const wheelPairs = len >= 18 ? 3 : 2;
+    for (let i = 0; i < wheelPairs; i++) {
+      const wz = -len * 0.34 + (i * (len * 0.68)) / Math.max(1, wheelPairs - 1);
+      for (const side of [-1, 1]) {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(side * (hw - 0.06), 0.32, wz);
+        addCartoonOutline(w, 1.08);
+        group.add(w);
+
+        const h = new THREE.Mesh(hubGeo, hubMat);
+        h.rotation.z = Math.PI / 2;
+        h.position.set(side * (hw + 0.02), 0.32, wz);
+        group.add(h);
+      }
+    }
+  } else if (theme === 'alley_dumpster') {
+    // Classic bright teal-green alley metal Dumpster with corrugated ribs & yellow caution trim
+    const binMat = getToonMaterial(0x1f9d78);
+    const ribMat = getToonMaterial(0x147058);
+    const trimMat = getToonMaterial(0xfbbf24);
+
+    const hull = new THREE.Mesh(unitBoxGeo, binMat);
+    hull.position.set(0, 1.06, 0);
+    hull.scale.set(LAYER2_PLATFORM_WIDTH - 0.08, 1.62, len - 0.16);
+    hull.castShadow = true;
+    hull.receiveShadow = true;
+    addCartoonOutline(hull, 1.025);
+    group.add(hull);
+
+    // Thick yellow caution bumper stripe wrapping around dumpster
+    const stripe = new THREE.Mesh(unitBoxGeo, trimMat);
+    stripe.position.set(0, 1.50, 0);
+    stripe.scale.set(LAYER2_PLATFORM_WIDTH - 0.02, 0.16, len - 0.10);
+    group.add(stripe);
+
+    const lowerLip = new THREE.Mesh(unitBoxGeo, ribMat);
+    lowerLip.position.set(0, 0.42, 0);
+    lowerLip.scale.set(LAYER2_PLATFORM_WIDTH - 0.02, 0.18, len - 0.10);
+    group.add(lowerLip);
+
+    // Vertical corrugated reinforcement ribs
+    const ribCount = Math.max(3, Math.floor(len / 3.4));
+    for (let i = 0; i <= ribCount; i++) {
+      const rz = -len * 0.5 + 0.55 + (i * (len - 1.1)) / ribCount;
+      for (const side of [-1, 1]) {
+        const rib = new THREE.Mesh(unitBoxGeo, ribMat);
+        rib.position.set(side * (hw - 0.01), 1.04, rz);
+        rib.scale.set(0.08, 1.52, 0.16);
+        group.add(rib);
+      }
+    }
+
+    // Front steel forklift bumper pockets
+    for (const side of [-1, 1]) {
+      const handle = new THREE.Mesh(unitBoxGeo, trimInkMat);
+      handle.position.set(side * 0.56, 0.94, len * 0.5 + 0.03);
+      handle.scale.set(0.28, 0.16, 0.14);
+      group.add(handle);
+    }
+
+    // Compact dark steel caster wheels at corners
+    for (const wz of [-len * 0.36, len * 0.36]) {
+      for (const side of [-1, 1]) {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.rotation.z = Math.PI / 2;
+        w.scale.setScalar(0.68);
+        w.position.set(side * (hw - 0.18), 0.22, wz);
+        addCartoonOutline(w, 1.08);
+        group.add(w);
+      }
+    }
   } else if (theme === 'canyon_boxcar') {
     // Looney Tunes rust-red western mine boxcar
     const carMat = getToonMaterial(0xb9382c);
@@ -670,10 +794,15 @@ interface Layer3MaterialSet {
   all: THREE.Material[];
   parkDeck: THREE.MeshToonMaterial;
   canyonDeck: THREE.MeshToonMaterial;
+  alleyDeck: THREE.MeshToonMaterial;
   parkTrim: THREE.MeshToonMaterial;
   canyonTrim: THREE.MeshToonMaterial;
+  alleyTrim: THREE.MeshToonMaterial;
   parkRail: THREE.MeshToonMaterial;
   canyonRail: THREE.MeshToonMaterial;
+  alleyParapet: THREE.MeshToonMaterial;
+  alleyCap: THREE.MeshToonMaterial;
+  alleyGlow: THREE.MeshBasicMaterial;
   parkPost: THREE.MeshToonMaterial;
   canyonPost: THREE.MeshToonMaterial;
   vine: THREE.MeshToonMaterial;
@@ -727,10 +856,15 @@ function getLayer3Materials(): Layer3MaterialSet {
 
   const parkDeck = makeLayer3Toon(0xffe9b5, createBoardwalkTexture());
   const canyonDeck = makeLayer3Toon(0xffffff, createCanyonTrestleTexture());
+  const alleyDeck = makeLayer3Toon(0xffffff, createAlleyRooftopTexture());
   const parkTrim = makeLayer3Toon(0x7c441c);
   const canyonTrim = makeLayer3Toon(0x562f18);
+  const alleyTrim = makeLayer3Toon(0x475569);
   const parkRail = makeLayer3Toon(0xfacc15);
   const canyonRail = makeLayer3Toon(0x9a5c32);
+  const alleyParapet = makeLayer3Toon(0xffffff, createAlleyBrickTexture());
+  const alleyCap = makeLayer3Toon(0xcbd5e1);
+  const alleyGlow = makeLayer3Basic(0xfde68a);
   const parkPost = makeLayer3Toon(0x6b3e1b);
   const canyonPost = makeLayer3Toon(0x4b2814);
   const vine = makeLayer3Toon(0x3ca342);
@@ -747,10 +881,15 @@ function getLayer3Materials(): Layer3MaterialSet {
     all: [
       parkDeck,
       canyonDeck,
+      alleyDeck,
       parkTrim,
       canyonTrim,
+      alleyTrim,
       parkRail,
       canyonRail,
+      alleyParapet,
+      alleyCap,
+      alleyGlow,
       parkPost,
       canyonPost,
       vine,
@@ -765,10 +904,15 @@ function getLayer3Materials(): Layer3MaterialSet {
     ],
     parkDeck,
     canyonDeck,
+    alleyDeck,
     parkTrim,
     canyonTrim,
+    alleyTrim,
     parkRail,
     canyonRail,
+    alleyParapet,
+    alleyCap,
+    alleyGlow,
     parkPost,
     canyonPost,
     vine,
@@ -844,13 +988,14 @@ export function createLayer3SkywayChunk(
   const chunkLen = Math.max(8, endS - startS);
   const centerS = (startS + endS) * 0.5;
   const isPark = biome === 'park';
+  const isAlley = biome === 'alley';
   const mats = getLayer3Materials();
 
   const group = new THREE.Group();
   group.position.set(0, 0, -centerS);
 
   // Single unshared UV-tiled deck geometry (disposed cleanly with segment group)
-  const deckMat = isPark ? mats.parkDeck : mats.canyonDeck;
+  const deckMat = isPark ? mats.parkDeck : isAlley ? mats.alleyDeck : mats.canyonDeck;
   const deck = new THREE.Mesh(
     createTiledDeckGeometry(
       TRACK_WIDTH,
@@ -867,12 +1012,22 @@ export function createLayer3SkywayChunk(
   group.add(deck);
 
   // Shared overhead trim beams & safety rails (auto-translucent!)
-  const trimMat = isPark ? mats.parkTrim : mats.canyonTrim;
-  const railMat = isGlideSecret ? mats.secretTrim : isPark ? mats.parkRail : mats.canyonRail;
-  const postMat = isPark ? mats.parkPost : mats.canyonPost;
+  const trimMat = isPark ? mats.parkTrim : isAlley ? mats.alleyTrim : mats.canyonTrim;
+  const railMat = isGlideSecret
+    ? mats.secretTrim
+    : isPark
+      ? mats.parkRail
+      : isAlley
+        ? mats.alleyCap
+        : mats.canyonRail;
+  const postMat = isPark ? mats.parkPost : isAlley ? mats.alleyTrim : mats.canyonPost;
 
   const beamGeo = getSharedGeometry('l3:unit_beam', () => new THREE.BoxGeometry(0.28, 0.36, 1));
   const railGeo = getSharedGeometry('l3:unit_rail', () => new THREE.BoxGeometry(0.16, 0.14, 1));
+  const parapetGeo = getSharedGeometry('l3:unit_parapet', () => new THREE.BoxGeometry(0.26, 0.48, 1));
+  const chimneyGeo = getSharedGeometry('l3:chimney', () => new THREE.BoxGeometry(0.54, 1.05, 0.54));
+  const chimneyCapGeo = getSharedGeometry('l3:chimney_cap', () => new THREE.BoxGeometry(0.68, 0.14, 0.68));
+  const skylightGeo = getSharedGeometry('l3:skylight', () => new THREE.BoxGeometry(0.42, 0.24, 1.35));
   const girderGeo = getSharedGeometry(
     'l3:cross_girder',
     () => new THREE.BoxGeometry(TRACK_WIDTH + 1.8, 0.24, 0.38)
@@ -898,11 +1053,25 @@ export function createLayer3SkywayChunk(
     addLayer3Outline(beam, 1.04, mats.outline);
     group.add(beam);
 
-    const rail = new THREE.Mesh(railGeo, railMat);
-    rail.position.set(side * (TRACK_WIDTH / 2 - 0.10), LAYER3_SKYWAY_Y + 0.42, 0);
-    rail.scale.z = chunkLen;
-    addLayer3Outline(rail, 1.04, mats.outline);
-    group.add(rail);
+    if (isAlley) {
+      const parapet = new THREE.Mesh(parapetGeo, mats.alleyParapet);
+      parapet.position.set(side * (TRACK_WIDTH / 2 + 0.04), LAYER3_SKYWAY_Y + 0.24, 0);
+      parapet.scale.z = chunkLen;
+      addLayer3Outline(parapet, 1.03, mats.outline);
+      group.add(parapet);
+
+      const cap = new THREE.Mesh(railGeo, railMat);
+      cap.position.set(side * (TRACK_WIDTH / 2 + 0.04), LAYER3_SKYWAY_Y + 0.52, 0);
+      cap.scale.set(1.9, 0.9, chunkLen);
+      addLayer3Outline(cap, 1.03, mats.outline);
+      group.add(cap);
+    } else {
+      const rail = new THREE.Mesh(railGeo, railMat);
+      rail.position.set(side * (TRACK_WIDTH / 2 - 0.10), LAYER3_SKYWAY_Y + 0.42, 0);
+      rail.scale.z = chunkLen;
+      addLayer3Outline(rail, 1.04, mats.outline);
+      group.add(rail);
+    }
   }
 
   // Subtle sky-blue leading-edge trim & twin wing crests marking Glide-Only Secret Skyways
@@ -936,8 +1105,8 @@ export function createLayer3SkywayChunk(
   // Outer ground-to-skyway support pillars (solid shared toon, strictly OUTSIDE |x| = 4.3!)
   const pillarX = 4.35;
   const pillarH = LAYER3_SKYWAY_Y - 0.20;
-  const groundPillarMat = getToonMaterial(isPark ? 0x6b3e1b : 0x4b2814);
-  const groundCollarMat = getToonMaterial(isPark ? 0x7c441c : 0x334155);
+  const groundPillarMat = getToonMaterial(isPark ? 0x6b3e1b : isAlley ? 0x475569 : 0x4b2814);
+  const groundCollarMat = getToonMaterial(isPark ? 0x7c441c : isAlley ? 0x64748b : 0x334155);
   const pillarGeo = isPark
     ? getSharedGeometry('l3:park_pillar', () => new THREE.CylinderGeometry(0.24, 0.30, pillarH, 8))
     : getSharedGeometry('l3:canyon_pillar', () => new THREE.BoxGeometry(0.46, pillarH, 0.46));
@@ -969,10 +1138,12 @@ export function createLayer3SkywayChunk(
       addCartoonOutline(collar, 1.05);
       group.add(collar);
 
-      const rPost = new THREE.Mesh(railPostGeo, postMat);
-      rPost.position.set(side * (TRACK_WIDTH / 2 - 0.10), LAYER3_SKYWAY_Y + 0.29, zLocal);
-      addLayer3Outline(rPost, 1.05, mats.outline);
-      group.add(rPost);
+      if (!isAlley) {
+        const rPost = new THREE.Mesh(railPostGeo, postMat);
+        rPost.position.set(side * (TRACK_WIDTH / 2 - 0.10), LAYER3_SKYWAY_Y + 0.29, zLocal);
+        addLayer3Outline(rPost, 1.05, mats.outline);
+        group.add(rPost);
+      }
 
       if (isPark) {
         const vine = new THREE.Mesh(vineGeo, mats.vine);
@@ -991,6 +1162,25 @@ export function createLayer3SkywayChunk(
         cap.position.set(lx, ly + 0.20, zLocal);
         addLayer3Outline(cap, 1.07, mats.outline);
         group.add(cap);
+      } else if (isAlley) {
+        // Outer rooftop chimneys & glowing skylight accents strictly outside lane edges
+        const ox = side * (TRACK_WIDTH / 2 + 0.42);
+        if (i % 2 === 0) {
+          const ch = new THREE.Mesh(chimneyGeo, mats.alleyParapet);
+          ch.position.set(ox, LAYER3_SKYWAY_Y + 0.42, zLocal);
+          addLayer3Outline(ch, 1.05, mats.outline);
+          group.add(ch);
+
+          const chCap = new THREE.Mesh(chimneyCapGeo, mats.alleyCap);
+          chCap.position.set(ox, LAYER3_SKYWAY_Y + 0.96, zLocal);
+          addLayer3Outline(chCap, 1.06, mats.outline);
+          group.add(chCap);
+        } else {
+          const sky = new THREE.Mesh(skylightGeo, mats.alleyGlow);
+          sky.position.set(ox, LAYER3_SKYWAY_Y + 0.56, zLocal);
+          addLayer3Outline(sky, 1.06, mats.outline);
+          group.add(sky);
+        }
       } else if (i < bayCount) {
         // Outer Canyon X-braces kept strictly outside |x| = 4.5
         const nextZ = -chunkLen / 2 + 1.2 + ((i + 1) * (chunkLen - 2.4)) / bayCount;

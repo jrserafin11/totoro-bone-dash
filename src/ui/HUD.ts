@@ -1105,7 +1105,9 @@ export class HUD {
       this.titleKicker.textContent =
         snapshot.stageProfile.selected === 'canyon'
           ? '🏜️ RED ROCK CANYON'
-          : '🏡 SUNNY PARK';
+          : snapshot.stageProfile.selected === 'alley'
+            ? '🌙 MOONLIT ALLEY'
+            : '🏡 SUNNY PARK';
       this.readyBonesVal.textContent = String(snapshot.bank.bones);
 
       const remainingGoals = snapshot.missions.filter((m) => !m.completed).length;
@@ -1119,10 +1121,13 @@ export class HUD {
         : `${snapshot.stamps.collected.length}/${PLAYABLE_BIOMES.length}`;
 
       this.stagesRailIcon.textContent =
-        snapshot.stageProfile.selected === 'canyon' ? '🏜️' : '🏡';
-      const showCanyonUnlock =
-        !snapshot.stageProfile.unlocked.includes('canyon') && snapshot.canAffordCanyonUnlock;
-      this.stagesRailBadge.classList.toggle('hidden', !showCanyonUnlock);
+        snapshot.stageProfile.selected === 'canyon'
+          ? '🏜️'
+          : snapshot.stageProfile.selected === 'alley'
+            ? '🌙'
+            : '🏡';
+      const showNextStageUnlock = Boolean(snapshot.nextLockedStage?.canAfford);
+      this.stagesRailBadge.classList.toggle('hidden', !showNextStageUnlock);
 
       const slot1Power = snapshot.powerProfile.equippedLoadout[0];
       if (this.renderedRailPowerId !== slot1Power) {
@@ -1591,15 +1596,17 @@ export class HUD {
 
       this.renderGameOverMilestones(snapshot);
 
-      if (!snapshot.stageProfile.unlocked.includes('canyon')) {
-        const canyonDef = STAGES.find((st) => st.id === 'canyon');
-        const costBones = canyonDef?.costBones ?? 30;
-        const pct = Math.min(100, Math.round((snapshot.bank.bones / Math.max(1, costBones)) * 100));
+      if (snapshot.nextLockedStage) {
+        const nextStage = snapshot.nextLockedStage;
+        const pct = Math.min(
+          100,
+          Math.round((snapshot.bank.bones / Math.max(1, nextStage.costBones)) * 100)
+        );
         this.goStageUnlock.classList.remove('hidden');
-        this.goStageUnlock.classList.toggle('is-ready', snapshot.canAffordCanyonUnlock);
-        this.goStageUnlock.innerHTML = snapshot.canAffordCanyonUnlock
-          ? `<div class="nu-row"><span>✨ 🏜️ <b>Red Rock Canyon</b></span><strong>READY TO UNLOCK!</strong></div>`
-          : `<div class="nu-row"><span>🏜️ Unlock Canyon: <b>${snapshot.bank.bones}/${costBones} 🦴</b></span><strong>${pct}%</strong></div>
+        this.goStageUnlock.classList.toggle('is-ready', nextStage.canAfford);
+        this.goStageUnlock.innerHTML = nextStage.canAfford
+          ? `<div class="nu-row"><span>✨ ${nextStage.icon} <b>${nextStage.name}</b></span><strong>READY TO UNLOCK!</strong></div>`
+          : `<div class="nu-row"><span>${nextStage.icon} Unlock ${nextStage.shortName}: <b>${snapshot.bank.bones}/${nextStage.costBones} 🦴</b></span><strong>${pct}%</strong></div>
              <div class="nu-bar"><div class="nu-fill" style="width:${pct}%"></div></div>`;
       } else {
         this.goStageUnlock.classList.add('hidden');
@@ -1817,7 +1824,7 @@ export class HUD {
         : isStamped
           ? `<div class="stamp-seal">STAMPED!</div>`
           : !isStageUnlocked
-            ? `<div class="stamp-status">🔒 Unlock ${slot.id === 'canyon' ? 'Canyon Stage' : 'Stage'}</div>`
+            ? `<div class="stamp-status">🔒 Unlock ${slot.id === 'canyon' ? 'Canyon Stage' : slot.id === 'alley' ? 'Alley Stage' : 'Stage'}</div>`
             : `<div class="stamp-status">${slot.subtitle}</div>`;
 
       cell.innerHTML = `
@@ -1836,7 +1843,7 @@ export class HUD {
       `
       : `
         <div class="sweep-box-head"><span>⚡ STAGE MASTER PERK</span><b>${s.collected.length}/${PLAYABLE_BIOMES.length} Stamps</b></div>
-        <div class="sweep-box-desc">Stamp both Park &amp; Canyon (or clear 3 milestones in one run) to permanently unlock <b>+1× Treat Multiplier &amp; Golden Trail</b>!</div>
+        <div class="sweep-box-desc">Stamp all stages (or clear 3 milestones in one run) to permanently unlock <b>+1× Treat Multiplier &amp; Golden Trail</b>!</div>
       `;
   }
 
@@ -1895,6 +1902,7 @@ export class HUD {
       } else if (isUnlocked) {
         const playBtn = document.createElement('button');
         playBtn.type = 'button';
+        playBtn.id = `btn-play-stage-${stage.id}`;
         playBtn.className = `ci-btn ${isSelected ? 'equipped' : 'equip'}`;
         playBtn.textContent = isSelected ? '✓ PLAYING' : 'PLAY STAGE';
         playBtn.disabled = isSelected;
@@ -1921,7 +1929,7 @@ export class HUD {
 
         const unlockBtn = document.createElement('button');
         unlockBtn.type = 'button';
-        if (sId === 'canyon') unlockBtn.id = 'btn-unlock-canyon-treats';
+        unlockBtn.id = `btn-unlock-${sId}-treats`;
         unlockBtn.className = `ci-btn ${canAfford ? 'buy' : 'locked'}`;
         unlockBtn.textContent = `UNLOCK ${stage.costBones} 🦴`;
         unlockBtn.disabled = !canAfford;
@@ -1932,7 +1940,7 @@ export class HUD {
 
         const testBtn = document.createElement('button');
         testBtn.type = 'button';
-        if (sId === 'canyon') testBtn.id = 'btn-unlock-canyon-test';
+        testBtn.id = `btn-unlock-${sId}-test`;
         testBtn.className = 'stage-test-btn';
         testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
         testBtn.addEventListener('click', () => {
@@ -2137,6 +2145,8 @@ export class HUD {
     switch (reason) {
       case 'anvil':
         return 'SQUASHED BY ACME ANVIL!';
+      case 'piano':
+        return 'SQUASHED BY GRAND PIANO!';
       case 'missed-turn':
         return 'SPLAT! PAINTED TUNNEL WALL!';
       case 'crash':

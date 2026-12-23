@@ -114,6 +114,33 @@ export const MISSION_TEMPLATES: MissionTemplate[] = [
     rewardSalmon: 1,
     stageOnly: 'park',
   },
+  {
+    kind: 'dodge_pianos',
+    icon: '🎹',
+    title: 'Dodge 3 grand pianos',
+    target: 3,
+    rewardBones: 22,
+    rewardSalmon: 1,
+    stageOnly: 'alley',
+  },
+  {
+    kind: 'jump_trashcans',
+    icon: '🗑️',
+    title: 'Jump 3 rolling cans',
+    target: 3,
+    rewardBones: 20,
+    rewardSalmon: 1,
+    stageOnly: 'alley',
+  },
+  {
+    kind: 'alley_distance',
+    icon: '🌙',
+    title: 'Dash 200m in Alley',
+    target: 200,
+    rewardBones: 25,
+    rewardSalmon: 1,
+    stageOnly: 'alley',
+  },
 ];
 
 let nextMissionInstanceId = 1;

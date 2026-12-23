@@ -6,6 +6,7 @@ import {
   createAcmeCrateTexture,
   createAnvilLabelTexture,
   createAnvilTargetTexture,
+  createPianoKeyboardTexture,
   createSprinklerTargetTexture,
   createTennisBallTexture,
   getSharedBasicMaterial,
@@ -1629,4 +1630,233 @@ export function createIceCreamRushObstacle(
     iceCreamDustTimer: 0,
   };
 }
+
+export function createTrashcanObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  speed = ONCOMING_BASE_SPEEDS.trashcan
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const canMat = getToonMaterial(0xbcc8d8);
+  const darkRimMat = getToonMaterial(0x64748b);
+  const lidMat = getToonMaterial(0xdbe4ee);
+
+  // Subtle bright ground warning glow for oncoming twilight visibility
+  const trashcanGlow = new THREE.Mesh(
+    getSharedGeometry('obs:trashcan_glow', () => new THREE.CircleGeometry(0.95, 16)),
+    getSharedBasicMaterial({
+      color: 0xfde68a,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+    })
+  );
+  trashcanGlow.rotation.x = -Math.PI / 2;
+  trashcanGlow.position.set(0, 0.04, 0.35);
+  group.add(trashcanGlow);
+
+  // Horizontal rolling corrugated metal trash can with wobbling lid
+  const trashcanVisual = new THREE.Group();
+  trashcanVisual.position.set(0, 0.56, 0);
+
+  const drum = new THREE.Mesh(
+    getSharedGeometry('obs:trashcan_drum', () => new THREE.CylinderGeometry(0.46, 0.50, 1.08, 12)),
+    canMat
+  );
+  drum.rotation.z = Math.PI / 2;
+  drum.castShadow = true;
+  addCartoonOutline(drum, 1.07);
+  trashcanVisual.add(drum);
+
+  const ribGeo = getSharedGeometry(
+    'obs:trashcan_rib',
+    () => new THREE.TorusGeometry(0.49, 0.045, 6, 14)
+  );
+  for (const rx of [-0.36, 0, 0.36]) {
+    const rib = new THREE.Mesh(ribGeo, darkRimMat);
+    rib.rotation.y = Math.PI / 2;
+    rib.position.x = rx;
+    trashcanVisual.add(rib);
+  }
+
+  // Wobbling tin lid strapped on the side end
+  const trashcanLid = new THREE.Group();
+  trashcanLid.position.set(0.56, 0, 0);
+
+  const lidDisc = new THREE.Mesh(
+    getSharedGeometry('obs:trashcan_lid', () => new THREE.CylinderGeometry(0.52, 0.52, 0.09, 12)),
+    lidMat
+  );
+  lidDisc.rotation.z = Math.PI / 2;
+  addCartoonOutline(lidDisc, 1.08);
+  trashcanLid.add(lidDisc);
+
+  const lidHandle = new THREE.Mesh(
+    getSharedGeometry('obs:trashcan_handle', () => new THREE.TorusGeometry(0.11, 0.032, 6, 10, Math.PI)),
+    darkRimMat
+  );
+  lidHandle.rotation.z = -Math.PI / 2;
+  lidHandle.position.set(0.05, 0, 0);
+  trashcanLid.add(lidHandle);
+
+  trashcanVisual.add(trashcanLid);
+  group.add(trashcanVisual);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'trashcan',
+    mesh: group,
+    s,
+    prevS: s,
+    lane,
+    centerX,
+    halfWidth: 0.62,
+    halfDepth: 0.62,
+    minY: 0,
+    maxY: 1.08,
+    severity: 'stumble',
+    action: 'jump',
+    speed,
+    activated: false,
+    warned: false,
+    hit: false,
+    trashcanVisual,
+    trashcanLid,
+    trashcanGlow,
+    trashcanDustTimer: 0,
+  };
+}
+
+export function createFallingPianoObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  playAudio = true
+): ObstacleInstance {
+  const group = new THREE.Group();
+
+  // Shared shrinking ground shadow & danger target ring matching ACME anvil reticle
+  const shadow = new THREE.Mesh(
+    getSharedGeometry('obs:anvil_shadow', () => new THREE.CircleGeometry(0.86, 20)),
+    getSharedBasicMaterial({
+      color: 0x120f1c,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.036;
+  shadow.scale.setScalar(0.28);
+  group.add(shadow);
+
+  const warningRing = new THREE.Mesh(
+    getSharedGeometry('obs:anvil_target', () => new THREE.PlaneGeometry(1.95, 1.95)),
+    getSharedBasicMaterial({
+      map: createAnvilTargetTexture(),
+      transparent: true,
+      depthWrite: false,
+    })
+  );
+  warningRing.rotation.x = -Math.PI / 2;
+  warningRing.position.y = 0.048;
+  warningRing.renderOrder = 3;
+  group.add(warningRing);
+
+  // Classic Looney Tunes glossy ebony Grand Piano with bright ivory/black keyboard!
+  const pianoVisual = new THREE.Group();
+  const ebonyMat = getToonMaterial(0x1f202c);
+  const trimMat = getToonMaterial(0xd4a03a);
+  const keyMat = getToonMaterial(0xffffff, { map: createPianoKeyboardTexture() });
+
+  const body = new THREE.Mesh(
+    getSharedGeometry('obs:piano_body', () => new THREE.BoxGeometry(1.48, 0.58, 1.24)),
+    ebonyMat
+  );
+  body.position.set(0, 0.96, -0.06);
+  body.castShadow = true;
+  addCartoonOutline(body, 1.05);
+  pianoVisual.add(body);
+
+  // Open propped wing lid (reads unmistakably as a grand piano even from high altitude!)
+  const lid = new THREE.Mesh(
+    getSharedGeometry('obs:piano_lid', () => new THREE.BoxGeometry(1.46, 0.08, 1.22)),
+    ebonyMat
+  );
+  lid.position.set(0.08, 1.48, -0.06);
+  lid.rotation.z = -0.34;
+  lid.castShadow = true;
+  addCartoonOutline(lid, 1.05);
+  pianoVisual.add(lid);
+
+  const propStick = new THREE.Mesh(
+    getSharedGeometry('obs:piano_prop', () => new THREE.CylinderGeometry(0.032, 0.032, 0.54, 6)),
+    trimMat
+  );
+  propStick.position.set(0.56, 1.38, 0.36);
+  pianoVisual.add(propStick);
+
+  // Bright gold trim stripe around body for crisp twilight pop
+  const band = new THREE.Mesh(
+    getSharedGeometry('obs:piano_band', () => new THREE.BoxGeometry(1.52, 0.08, 1.28)),
+    trimMat
+  );
+  band.position.set(0, 0.86, -0.06);
+  pianoVisual.add(band);
+
+  // Protruding keyboard deck facing the player (+Z)
+  const keysBed = new THREE.Mesh(
+    getSharedGeometry('obs:piano_keys', () => new THREE.BoxGeometry(1.42, 0.16, 0.36)),
+    [ebonyMat, ebonyMat, keyMat, ebonyMat, keyMat, ebonyMat]
+  );
+  keysBed.position.set(0, 0.72, 0.62);
+  addCartoonOutline(keysBed, 1.06);
+  pianoVisual.add(keysBed);
+
+  // 3 sturdy cartoon piano legs
+  const legGeo = getSharedGeometry('obs:piano_leg', () => new THREE.CylinderGeometry(0.085, 0.06, 0.72, 8));
+  for (const [lx, lz] of [
+    [-0.56, 0.42],
+    [0.56, 0.42],
+    [0, -0.46],
+  ] as [number, number][]) {
+    const leg = new THREE.Mesh(legGeo, ebonyMat);
+    leg.position.set(lx, 0.36, lz);
+    leg.castShadow = true;
+    addCartoonOutline(leg, 1.08);
+    pianoVisual.add(leg);
+  }
+
+  pianoVisual.position.set(0, 22, 0);
+  pianoVisual.visible = false;
+  group.add(pianoVisual);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'piano',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.78,
+    halfDepth: 0.70,
+    minY: 10,
+    maxY: 12,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: false,
+    hit: false,
+    anvilState: 'idle',
+    anvilTimer: 0,
+    anvilY: 22,
+    anvilBounce: 0,
+    anvilVisual: pianoVisual,
+    anvilWarningRing: warningRing,
+    anvilShadow: shadow,
+    anvilPlayAudio: playAudio,
+  };
+}
+
 

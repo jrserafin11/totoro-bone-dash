@@ -896,6 +896,11 @@ export function createSkyDomeTexture(biome: BiomeId): THREE.CanvasTexture {
     skyGrad.addColorStop(0, '#369ee6');
     skyGrad.addColorStop(0.55, '#86d6ff');
     skyGrad.addColorStop(1, '#fff3cf');
+  } else if (biome === 'alley') {
+    // High-contrast twilight cartoon sky so black-coat Totoro (#1f1f24) pops sharply
+    skyGrad.addColorStop(0, '#1d2a57');
+    skyGrad.addColorStop(0.54, '#2e326a');
+    skyGrad.addColorStop(1, '#4e4688');
   } else {
     // Classic turquoise-cerulean -> aqua -> warm apricot desert horizon (image_2 & image_3)
     skyGrad.addColorStop(0, '#1986b3');
@@ -907,25 +912,67 @@ export function createSkyDomeTexture(biome: BiomeId): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 1024, 290);
 
   // Lower hemisphere tint below horizon
-  ctx.fillStyle = biome === 'park' ? '#6bc95a' : '#eeb85f';
+  ctx.fillStyle =
+    biome === 'park' ? '#6bc95a' : biome === 'alley' ? '#2c3158' : '#eeb85f';
   ctx.fillRect(0, 286, 1024, 226);
 
-  // Glowing Looney Tunes sun disc + soft concentric halo
-  const sunX = 250;
-  const sunY = 142;
-  const sunHalo = ctx.createRadialGradient(sunX, sunY, 14, sunX, sunY, 96);
-  sunHalo.addColorStop(0, 'rgba(255, 250, 214, 0.96)');
-  sunHalo.addColorStop(0.32, 'rgba(255, 240, 166, 0.45)');
-  sunHalo.addColorStop(1, 'rgba(255, 240, 166, 0)');
-  ctx.fillStyle = sunHalo;
-  ctx.beginPath();
-  ctx.arc(sunX, sunY, 96, 0, Math.PI * 2);
-  ctx.fill();
+  if (biome === 'alley') {
+    // Twinkling cartoon starfield
+    const stars: [number, number, number][] = [
+      [54, 42, 2.2], [118, 76, 1.8], [186, 36, 2.6], [332, 48, 2.0], [392, 92, 1.7],
+      [446, 34, 2.4], [520, 68, 2.1], [588, 40, 1.8], [648, 86, 2.3], [712, 30, 2.0],
+      [784, 72, 2.5], [848, 42, 1.7], [912, 64, 2.2], [974, 38, 2.0], [82, 128, 1.6],
+      [492, 118, 1.5], [682, 126, 1.9], [940, 122, 1.6],
+    ];
+    for (const [sx, sy, sr] of stars) {
+      ctx.fillStyle = sr >= 2.2 ? '#fff6b8' : '#e0e7ff';
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-  ctx.fillStyle = '#fff9d6';
-  ctx.beginPath();
-  ctx.arc(sunX, sunY, 26, 0, Math.PI * 2);
-  ctx.fill();
+    // Glowing big full cartoon moon + concentric halo
+    const moonX = 260;
+    const moonY = 128;
+    const moonHalo = ctx.createRadialGradient(moonX, moonY, 18, moonX, moonY, 118);
+    moonHalo.addColorStop(0, 'rgba(255, 250, 220, 0.92)');
+    moonHalo.addColorStop(0.32, 'rgba(202, 216, 255, 0.42)');
+    moonHalo.addColorStop(1, 'rgba(130, 150, 230, 0)');
+    ctx.fillStyle = moonHalo;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 118, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff9d6';
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle cartoon moon craters
+    ctx.fillStyle = 'rgba(196, 190, 158, 0.42)';
+    ctx.beginPath();
+    ctx.arc(moonX - 11, moonY - 7, 7, 0, Math.PI * 2);
+    ctx.arc(moonX + 12, moonY + 6, 9, 0, Math.PI * 2);
+    ctx.arc(moonX + 4, moonY - 16, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Glowing Looney Tunes sun disc + soft concentric halo
+    const sunX = 250;
+    const sunY = 142;
+    const sunHalo = ctx.createRadialGradient(sunX, sunY, 14, sunX, sunY, 96);
+    sunHalo.addColorStop(0, 'rgba(255, 250, 214, 0.96)');
+    sunHalo.addColorStop(0.32, 'rgba(255, 240, 166, 0.45)');
+    sunHalo.addColorStop(1, 'rgba(255, 240, 166, 0)');
+    ctx.fillStyle = sunHalo;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 96, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff9d6';
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 26, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Sculpted painterly Chuck Jones cumulus clouds above the horizon
   const drawCloud = (cx: number, cy: number, scale: number, tint: string) => {
@@ -943,7 +990,8 @@ export function createSkyDomeTexture(biome: BiomeId): THREE.CanvasTexture {
     ctx.restore();
   };
 
-  const cloudTint = 'rgba(255, 252, 242, 0.84)';
+  const cloudTint =
+    biome === 'alley' ? 'rgba(138, 148, 206, 0.52)' : 'rgba(255, 252, 242, 0.84)';
   drawCloud(420, 178, 1.15, cloudTint);
   drawCloud(760, 164, 1.35, cloudTint);
   drawCloud(96, 198, 0.95, cloudTint);
@@ -967,6 +1015,28 @@ export function createSkyDomeTexture(biome: BiomeId): THREE.CanvasTexture {
       ctx.lineTo(mx + mw, 268);
       ctx.closePath();
       ctx.fill();
+    }
+  } else if (biome === 'alley') {
+    // Distant cartoon city skyline silhouettes with tiny warm golden windows
+    const buildings: [number, number, number][] = [
+      [12, 54, 72], [68, 42, 98], [116, 62, 60], [184, 48, 86],
+      [246, 56, 52], [312, 46, 92], [368, 66, 70], [442, 50, 108],
+      [502, 58, 64], [568, 46, 84], [622, 64, 58], [696, 52, 102],
+      [756, 60, 66], [824, 48, 88], [880, 56, 56], [944, 68, 78],
+    ];
+    for (const [bx, bw, bh] of buildings) {
+      ctx.fillStyle = '#252852';
+      ctx.fillRect(bx, 286 - bh, bw, bh + 4);
+      ctx.fillStyle = '#363b72';
+      ctx.fillRect(bx, 286 - bh, bw, 4);
+      for (let wy = 286 - bh + 12; wy < 276; wy += 16) {
+        for (let wx = bx + 8; wx < bx + bw - 10; wx += 14) {
+          if ((wx * 7 + wy * 13) % 5 === 0) {
+            ctx.fillStyle = '#ffd166';
+            ctx.fillRect(wx, wy, 7, 9);
+          }
+        }
+      }
     }
   }
 
@@ -1478,8 +1548,8 @@ export function createTrampolinePadTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-const rooftopRunnerTexCache = new Map<'park' | 'canyon', THREE.CanvasTexture>();
-export function createRooftopRunnerTexture(biome: 'park' | 'canyon'): THREE.CanvasTexture {
+const rooftopRunnerTexCache = new Map<BiomeId, THREE.CanvasTexture>();
+export function createRooftopRunnerTexture(biome: BiomeId): THREE.CanvasTexture {
   const existing = rooftopRunnerTexCache.get(biome);
   if (existing) return existing;
 
@@ -1515,6 +1585,36 @@ export function createRooftopRunnerTexture(biome: 'park' | 'canyon'): THREE.Canv
     ctx.fillRect(240, 148, 32, 88);
     ctx.fillRect(240, 276, 32, 88);
     ctx.fillRect(240, 404, 32, 88);
+  } else if (biome === 'alley') {
+    // Bright steel-blue van/dumpster roof with slate ribs & glowing amber center runner stripe
+    ctx.fillStyle = '#b4c6e0';
+    ctx.fillRect(0, 0, 512, 512);
+
+    for (let y = 0; y < 512; y += 64) {
+      ctx.fillStyle = y % 128 === 0 ? '#c3d3ea' : '#a4b7d4';
+      ctx.fillRect(0, y, 512, 64);
+      ctx.fillStyle = 'rgba(24, 28, 48, 0.28)';
+      ctx.fillRect(0, y + 60, 512, 4);
+    }
+
+    // Crisp slate-blue outer trim
+    ctx.fillStyle = '#4f6294';
+    ctx.fillRect(0, 0, 38, 512);
+    ctx.fillRect(474, 0, 38, 512);
+    ctx.fillStyle = '#181a28';
+    ctx.fillRect(38, 0, 8, 512);
+    ctx.fillRect(466, 0, 8, 512);
+
+    // Bold amber/gold center guide stripe for twilight readability
+    ctx.fillStyle = '#181a28';
+    ctx.fillRect(200, 0, 112, 512);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(210, 0, 92, 512);
+    ctx.fillStyle = '#fff3b0';
+    ctx.fillRect(240, 18, 32, 90);
+    ctx.fillRect(240, 146, 32, 90);
+    ctx.fillRect(240, 274, 32, 90);
+    ctx.fillRect(240, 402, 32, 90);
   } else {
     // Weathered western boxcar timber planks with iron bolts & bold warm-amber catwalk stripe
     ctx.fillStyle = '#8b532e';
@@ -1563,6 +1663,181 @@ export function createRooftopRunnerTexture(biome: 'park' | 'canyon'): THREE.Canv
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   rooftopRunnerTexCache.set(biome, tex);
+  return tex;
+}
+
+let alleyCobbleTex: THREE.CanvasTexture | null = null;
+export function createAlleyCobbleTexture(): THREE.CanvasTexture {
+  if (alleyCobbleTex) return alleyCobbleTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  // Moonlit blue-grey cobblestone base bright enough to silhouette black-coat Totoro (#1f1f24)
+  ctx.fillStyle = '#5c6b8b';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const stoneTones = ['#7080a0', '#7c8cae', '#8696b6', '#687898'];
+  const rows = 12;
+  const rowH = 512 / rows;
+  const cols = 8;
+  const colW = 512 / cols;
+  for (let r = 0; r < rows; r++) {
+    const offsetX = r % 2 === 0 ? 0 : colW * 0.5;
+    for (let c = -1; c <= cols; c++) {
+      const x = c * colW + offsetX + 3;
+      const y = r * rowH + 3;
+      const w = colW - 6;
+      const h = rowH - 6;
+      const tone = stoneTones[Math.abs(r * 5 + c * 3) % stoneTones.length];
+      ctx.fillStyle = tone;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 8);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(226, 238, 255, 0.22)';
+      ctx.fillRect(x + 4, y + 2, w - 8, 5);
+    }
+  }
+
+  // Subtle warm streetlamp light pools along lane edges
+  for (const poolY of [128, 384]) {
+    const leftPool = ctx.createRadialGradient(40, poolY, 10, 40, poolY, 110);
+    leftPool.addColorStop(0, 'rgba(255, 226, 150, 0.22)');
+    leftPool.addColorStop(1, 'rgba(255, 226, 150, 0)');
+    ctx.fillStyle = leftPool;
+    ctx.fillRect(0, poolY - 110, 150, 220);
+
+    const rightPool = ctx.createRadialGradient(472, poolY, 10, 472, poolY, 110);
+    rightPool.addColorStop(0, 'rgba(255, 226, 150, 0.22)');
+    rightPool.addColorStop(1, 'rgba(255, 226, 150, 0)');
+    ctx.fillStyle = rightPool;
+    ctx.fillRect(362, poolY - 110, 150, 220);
+  }
+
+  // Bright moonlight-white painted curb lines + 2 crisp dashed lane dividers
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(8, 0, 10, 512);
+  ctx.fillRect(494, 0, 10, 512);
+
+  ctx.fillStyle = '#f1f5f9';
+  for (const lx of [170, 342]) {
+    for (let y = 18; y < 512; y += 84) {
+      ctx.fillStyle = '#1f2438';
+      ctx.fillRect(lx - 8, y - 3, 16, 52);
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(lx - 5, y, 10, 46);
+    }
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  alleyCobbleTex = tex;
+  return tex;
+}
+
+let alleyBrickTex: THREE.CanvasTexture | null = null;
+export function createAlleyBrickTexture(): THREE.CanvasTexture {
+  if (alleyBrickTex) return alleyBrickTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  ctx.fillStyle = '#403446';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const brickTones = ['#8b4c47', '#9b5750', '#7e4342', '#a26056'];
+  const rows = 12;
+  const rowH = 512 / rows;
+  const cols = 6;
+  const colW = 512 / cols;
+  for (let r = 0; r < rows; r++) {
+    const ox = r % 2 === 0 ? 0 : colW * 0.5;
+    for (let c = -1; c <= cols; c++) {
+      const x = c * colW + ox + 4;
+      const y = r * rowH + 4;
+      ctx.fillStyle = brickTones[Math.abs(r * 3 + c * 7) % brickTones.length];
+      ctx.fillRect(x, y, colW - 8, rowH - 8);
+      ctx.fillStyle = 'rgba(255, 224, 200, 0.14)';
+      ctx.fillRect(x, y, colW - 8, 5);
+    }
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  alleyBrickTex = tex;
+  return tex;
+}
+
+let alleyRooftopTex: THREE.CanvasTexture | null = null;
+export function createAlleyRooftopTexture(): THREE.CanvasTexture {
+  if (alleyRooftopTex) return alleyRooftopTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  // Cool silver-slate rooftop gravel bright enough for high-contrast twilight visibility
+  ctx.fillStyle = '#8b9cb8';
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let y = 0; y < 512; y += 64) {
+    ctx.fillStyle = y % 128 === 0 ? '#97a7c2' : '#8091ad';
+    ctx.fillRect(0, y, 512, 64);
+    ctx.fillStyle = 'rgba(24, 28, 48, 0.18)';
+    ctx.fillRect(0, y + 61, 512, 3);
+  }
+
+  // Subtle cartoon gravel speckles
+  for (let i = 0; i < 160; i++) {
+    const sx = (i * 73) % 504;
+    const sy = (i * 137) % 504;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(241, 245, 249, 0.35)' : 'rgba(51, 65, 85, 0.25)';
+    ctx.fillRect(sx, sy, 5, 4);
+  }
+
+  // Crisp lane dividers & warm amber rooftop parapet trim
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(10, 0, 12, 512);
+  ctx.fillRect(490, 0, 12, 512);
+  for (const lx of [170, 342]) {
+    for (let y = 20; y < 512; y += 84) {
+      ctx.fillStyle = '#fde68a';
+      ctx.fillRect(lx - 4, y, 8, 42);
+    }
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  alleyRooftopTex = tex;
+  return tex;
+}
+
+let pianoKeyboardTex: THREE.CanvasTexture | null = null;
+export function createPianoKeyboardTexture(): THREE.CanvasTexture {
+  if (pianoKeyboardTex) return pianoKeyboardTex;
+  const [canvas, ctx] = makeCanvas(512, 128);
+
+  ctx.fillStyle = '#18181f';
+  ctx.fillRect(0, 0, 512, 128);
+
+  const whiteCount = 14;
+  const wW = (512 - 16) / whiteCount;
+  for (let i = 0; i < whiteCount; i++) {
+    const x = 8 + i * wW;
+    ctx.fillStyle = '#fffdf7';
+    ctx.fillRect(x + 2, 10, wW - 4, 108);
+    ctx.fillStyle = '#e5e7eb';
+    ctx.fillRect(x + 2, 100, wW - 4, 18);
+  }
+
+  const blackPattern = [0, 1, 3, 4, 5];
+  for (let i = 0; i < whiteCount - 1; i++) {
+    if (!blackPattern.includes(i % 7)) continue;
+    const bx = 8 + (i + 1) * wW - wW * 0.3;
+    ctx.fillStyle = '#14141a';
+    ctx.fillRect(bx, 10, wW * 0.6, 66);
+    ctx.fillStyle = '#31313e';
+    ctx.fillRect(bx + 3, 14, wW * 0.6 - 6, 48);
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  pianoKeyboardTex = tex;
   return tex;
 }
 

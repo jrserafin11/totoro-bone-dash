@@ -79,6 +79,7 @@ import {
   GLIDE_EXPIRY_GRACE_SEC,
   GLIDE_SKY_HOP_SCORE_BONUS,
   isCollectibleVerticallyReachable,
+  isSkyDropObstacleKind,
   JUMP_BUFFER_WINDOW,
   JUMP_VELOCITY,
   LANE_SWITCH_SPEED,
@@ -93,6 +94,7 @@ import {
   PACE_PRESETS,
   pickAcmeMockAdTagline,
   pickSafeReviveLane,
+  PLAYABLE_BIOMES,
   READY_BONE_S,
   resolveBubbleGuardHit,
   resolveContinueReviveBranch,
@@ -1324,7 +1326,7 @@ export class GameEngine {
       obstacle.cleared = true;
       obstacle.activated = false;
       obstacle.mesh.visible = false;
-      if (obstacle.kind === 'anvil') {
+      if (isSkyDropObstacleKind(obstacle.kind)) {
         obstacle.anvilState = 'landed';
       }
 
@@ -1440,8 +1442,32 @@ export class GameEngine {
       this.scene.fog.color.setHex(meta.fogHex);
     }
     this.scene.background = new THREE.Color(meta.fogHex);
-    this.hemiLight.groundColor.setHex(biome === 'park' ? 0x3da35d : 0xc27b38);
-    this.rimLight.color.setHex(biome === 'canyon' ? 0xffbe7b : 0x9ee8ff);
+
+    if (biome === 'alley') {
+      this.hemiLight.color.setHex(0xb8d4ff);
+      this.hemiLight.groundColor.setHex(0x9a7848);
+      this.hemiLight.intensity = 0.92;
+      this.sunLight.color.setHex(0xdbeafe);
+      this.sunLight.intensity = 1.18;
+      this.rimLight.color.setHex(0xffd166);
+      this.rimLight.intensity = 0.85;
+    } else if (biome === 'park') {
+      this.hemiLight.color.setHex(0xd8f3ff);
+      this.hemiLight.groundColor.setHex(0x3da35d);
+      this.hemiLight.intensity = 0.64;
+      this.sunLight.color.setHex(0xfff6dc);
+      this.sunLight.intensity = 1.38;
+      this.rimLight.color.setHex(0x9ee8ff);
+      this.rimLight.intensity = 0.62;
+    } else {
+      this.hemiLight.color.setHex(0xd8f3ff);
+      this.hemiLight.groundColor.setHex(0xc27b38);
+      this.hemiLight.intensity = 0.64;
+      this.sunLight.color.setHex(0xfff6dc);
+      this.sunLight.intensity = 1.38;
+      this.rimLight.color.setHex(0xffbe7b);
+      this.rimLight.intensity = 0.62;
+    }
 
     if (!instant) {
       this.zoneBannerTimer = 2.8;
@@ -2325,6 +2351,8 @@ export class GameEngine {
       this.recordMissionProgress('run_distance', wholeMeters);
       if (this.currentBiome === 'canyon') {
         this.recordMissionProgress('canyon_distance', wholeMeters);
+      } else if (this.currentBiome === 'alley') {
+        this.recordMissionProgress('alley_distance', wholeMeters);
       }
     }
 
@@ -2740,6 +2768,18 @@ export class GameEngine {
           ev.worldPos.clone().add(new THREE.Vector3(0, 1.5, 0)),
           1.05
         );
+      } else if (ev.type === 'piano_warn') {
+        if (ev.playAudio) this.sound.playAnvilWhistle();
+      } else if (ev.type === 'piano_slam') {
+        if (ev.playAudio) this.sound.playPianoCrash();
+        this.particles.spawnPianoImpact(ev.worldPos);
+        this.cameraShake = Math.max(this.cameraShake, 0.28);
+        this.hud.spawnPopup(
+          'CRASH! 🎹',
+          '#ffd43b',
+          ev.worldPos.clone().add(new THREE.Vector3(0, 1.65, 0)),
+          1.08
+        );
       } else if (ev.type === 'rc_warn') {
         if (ev.playAudio) this.sound.playRcCarIncoming();
         this.hud.spawnPopup(
@@ -2749,6 +2789,16 @@ export class GameEngine {
           1.02
         );
       } else if (ev.type === 'rc_dust') {
+        this.particles.spawnDustPuff(ev.worldPos, 2);
+      } else if (ev.type === 'trashcan_warn') {
+        if (ev.playAudio) this.sound.playTrashcanRattle();
+        this.hud.spawnPopup(
+          'TRASH CAN!',
+          '#fde68a',
+          ev.worldPos.clone().add(new THREE.Vector3(0, 1.45, 0)),
+          1.02
+        );
+      } else if (ev.type === 'trashcan_dust') {
         this.particles.spawnDustPuff(ev.worldPos, 2);
       } else if (ev.type === 'sprinkler_warn') {
         if (ev.playAudio) this.sound.playSprinklerWarn();
@@ -3593,6 +3643,8 @@ export class GameEngine {
           obs.cleared = true;
           if (obs.kind === 'anvil' && obs.activated) {
             this.recordMissionProgress('dodge_anvils', 1);
+          } else if (obs.kind === 'piano' && obs.activated) {
+            this.recordMissionProgress('dodge_pianos', 1);
           }
           const runBones = BURROW_TUNNEL_BONUS_BONES;
           const bankBones = runBones * bankMult;
@@ -3659,6 +3711,25 @@ export class GameEngine {
               1.05
             );
           }
+        } else if (obs.kind === 'trashcan') {
+          const d0 = prevTotoroS - prevObsS;
+          const d1 = this.totoroS - obs.s;
+          if (
+            d1 >= -0.5 &&
+            d0 <= 1.8 &&
+            Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.85 &&
+            Math.max(yAtHit, this.posY) >= obs.maxY
+          ) {
+            obs.cleared = true;
+            this.recordMissionProgress('jump_trashcans', 1);
+            this.score += 25 * this.getScoreMultiplier();
+            this.hud.spawnPopup(
+              'CAN HOP!',
+              '#fde68a',
+              this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.8, 0)),
+              1.05
+            );
+          }
         } else if (
           obs.kind === 'sprinkler' &&
           obs.sprinklerState === 'spraying' &&
@@ -3708,6 +3779,8 @@ export class GameEngine {
           obs.cleared = true;
           if (obs.kind === 'anvil') {
             this.recordMissionProgress('dodge_anvils', 1);
+          } else if (obs.kind === 'piano') {
+            this.recordMissionProgress('dodge_pianos', 1);
           }
           this.score += GLIDE_SKY_HOP_SCORE_BONUS * this.getScoreMultiplier();
           if (this.score > this.bestScore) {
@@ -3721,12 +3794,15 @@ export class GameEngine {
             1.08
           );
         } else if (
-          obs.kind === 'anvil' &&
+          isSkyDropObstacleKind(obs.kind) &&
           obs.activated &&
           this.totoroS > obs.s + obs.halfDepth + 0.45
         ) {
           obs.cleared = true;
-          this.recordMissionProgress('dodge_anvils', 1);
+          this.recordMissionProgress(
+            obs.kind === 'piano' ? 'dodge_pianos' : 'dodge_anvils',
+            1
+          );
         }
       }
 
@@ -3736,8 +3812,18 @@ export class GameEngine {
       if (this.burrowPopupGraceTimer > 0) continue;
       if (this.detourExitGraceTimer > 0) continue;
       if (this.continueGraceTimer > 0) continue;
-      if (this.glideLandingGraceTimer > 0 && (obs.kind !== 'anvil' || obs.minY <= 0.05)) continue;
-      if (this.skyPlatformDropGraceTimer > 0 && (obs.kind !== 'anvil' || obs.minY <= 0.05)) continue;
+      if (
+        this.glideLandingGraceTimer > 0 &&
+        (!isSkyDropObstacleKind(obs.kind) || obs.minY <= 0.05)
+      ) {
+        continue;
+      }
+      if (
+        this.skyPlatformDropGraceTimer > 0 &&
+        (!isSkyDropObstacleKind(obs.kind) || obs.minY <= 0.05)
+      ) {
+        continue;
+      }
 
       if (this.zoomiesTimer > 0) {
         obs.hit = true;
@@ -3777,7 +3863,7 @@ export class GameEngine {
           obs.cleared = true;
           obs.activated = false;
           obs.mesh.visible = false;
-          if (obs.kind === 'anvil') {
+          if (isSkyDropObstacleKind(obs.kind)) {
             obs.anvilState = 'landed';
           }
 
@@ -3829,7 +3915,11 @@ export class GameEngine {
         const isSwitchingLanes = Math.abs(latAtHit - this.targetLane * LANE_WIDTH) > 0.25;
         const isEdgeGraze = Math.abs(latAtHit - obs.centerX) > obs.halfWidth - 0.14;
 
-        if (obs.kind !== 'tennisball' && obs.kind !== 'anvil' && (isSwitchingLanes || isEdgeGraze)) {
+        if (
+          obs.kind !== 'tennisball' &&
+          !isSkyDropObstacleKind(obs.kind) &&
+          (isSwitchingLanes || isEdgeGraze)
+        ) {
           obs.hit = true;
           const pushDir = latAtHit >= obs.centerX ? 1 : -1;
           this.targetLane = clamp(
@@ -3840,7 +3930,8 @@ export class GameEngine {
           this.triggerStumble(obs.s, obs.centerX, 'other');
           if (this.state === 'CAPTURED') return true;
         } else {
-          this.captureReason = obs.kind === 'anvil' ? 'anvil' : 'crash';
+          this.captureReason =
+            obs.kind === 'anvil' ? 'anvil' : obs.kind === 'piano' ? 'piano' : 'crash';
           this.enterCapturedState();
           return true;
         }
@@ -3851,7 +3942,9 @@ export class GameEngine {
             ? 'hydrant'
             : obs.kind === 'rccar'
               ? 'rccar'
-              : 'other';
+              : obs.kind === 'trashcan'
+                ? 'trashcan'
+                : 'other';
         this.triggerStumble(obs.s, obs.centerX, stumbleType);
         if (this.state === 'CAPTURED') return true;
       }
@@ -3865,16 +3958,19 @@ export class GameEngine {
   private triggerStumble(
     obsS: number,
     obsX: number,
-    stumbleType: 'hydrant' | 'rccar' | 'other'
+    stumbleType: 'hydrant' | 'rccar' | 'trashcan' | 'other'
   ): void {
     const obsWorld = this.segmentPointToWorld(this.activeSegment, obsS, obsX, 0.5);
     const isHydrant = stumbleType === 'hydrant';
     const isRcCar = stumbleType === 'rccar';
+    const isTrashcan = stumbleType === 'trashcan';
     if (isHydrant) {
       this.particles.spawnWaterSpray(obsWorld);
       this.sound.playHydrantSplash();
     } else if (isRcCar) {
       this.sound.playRcBump();
+    } else if (isTrashcan) {
+      this.sound.playTrashcanRattle();
     } else {
       this.sound.playStumble();
     }
@@ -3892,8 +3988,8 @@ export class GameEngine {
     this.totoro.triggerSquash(1.25, 0.72, 1.25);
     this.particles.spawnCrashStars(this.totoroWorldPos);
     this.hud.spawnPopup(
-      isHydrant ? 'SPLASH!' : isRcCar ? 'BEEP!' : 'WHOOPS!',
-      isHydrant ? '#38bdf8' : isRcCar ? '#ffd43b' : '#ff4757',
+      isHydrant ? 'SPLASH!' : isRcCar ? 'BEEP!' : isTrashcan ? 'CLANK!' : 'WHOOPS!',
+      isHydrant ? '#38bdf8' : isRcCar ? '#ffd43b' : isTrashcan ? '#fde68a' : '#ff4757',
       this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.65, 0))
     );
   }
@@ -4578,6 +4674,27 @@ export class GameEngine {
         this.bank.salmon >= canyonDef.costSalmon
     );
 
+    const nextLockedId = PLAYABLE_BIOMES.find(
+      (id) => !this.stageProfile.unlocked.includes(id)
+    );
+    const nextLockedDef = nextLockedId
+      ? STAGES.find((s) => s.id === nextLockedId && s.available)
+      : undefined;
+    const nextLockedStage =
+      nextLockedId && nextLockedDef
+        ? {
+            id: nextLockedId,
+            name: nextLockedDef.name,
+            shortName: nextLockedDef.shortName,
+            icon: nextLockedDef.icon,
+            costBones: nextLockedDef.costBones,
+            canAfford:
+              this.bank.bones >= nextLockedDef.costBones &&
+              this.bank.chickens >= nextLockedDef.costChickens &&
+              this.bank.salmon >= nextLockedDef.costSalmon,
+          }
+        : null;
+
     const canAffordAnyUnlock = ACCESSORIES.some(
       (a) => !this.bank.unlocked.includes(a.id) && this.canAffordAccessory(a)
     );
@@ -4591,6 +4708,7 @@ export class GameEngine {
         selected: this.stageProfile.selected,
       },
       canAffordCanyonUnlock,
+      nextLockedStage,
       stageMilestoneLabel,
       stageProgress,
       nextMilestoneDist,

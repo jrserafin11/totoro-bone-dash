@@ -58,6 +58,9 @@ Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult 
 - **Off-Road Sunken S-Curve Secret Detours & MinigameHost**: Non-glowing, unlabelled off-road Park Garden Hedge Tunnel & Canyon ACME Gold Mine Cave (`3.8s` scenic S-curve dash dipping to `-2.2m`, split cooldown `450–650m` first / `450–600m` skipped / `850–1050m` played, `48m` exit runway) wired into pluggable `MinigameHost`.
 - **Minigame #1: Long-Dog Snake (`src/minigames/LongDogSnake.ts`)**: `30s` / `12` target bones on an `11×11` DPR-scaled Canvas (`0.245 → 0.175s` step intervals, 2-step turn queue, strictly 2 front shoulder paws + 2 back rump paws with a smooth paw-free stretched middle torso).
 - **Looney Tunes Continue, Game Over, Pause, Countdowns & Rat Tail**: `"SAVE TOTORO?!"` Continue flow (`2.5s` ACME mock commercial + escalating `[25, 50, 100, 200]` bone continue), `"THAT'S ALL, FOLKS!"` Game Over card, Looney Tunes `#pause-modal` (`"TIME OUT!"` preserving all `#pause-stats-card` IDs), unified frozen `3-2-1 GO!` resume countdowns (broadside wet-dog shake, 3/4 ear-scratch, `0.45s` fade-from-black on minigame exit), and pronounced tapered dachshund rat tail (main + burrow mound) with strict `0` yaw resets.
+- **Minigame #2: Bone Bazooka Blast! (`src/minigames/BoneBazookaBlast.ts`)**: `50s` / `4,500` target score / `-4s` TNT bomb time penalty / expressive animated leaning foreground Totoro / non-repeating random rotation with Long-Dog Snake.
+- **Procedural Multi-Mood Soundtrack (`src/audio/MusicManager.ts`)**: `114 BPM` menu lobby, `158`/`164 BPM` intense chase, `caught → continue` comedic loop + delayed 4-note muted-trombone sting, `144 BPM` ACME ad jingle, warm mid-register mix, and independent Music & SFX volume sliders in `#pause-modal`.
+- **PWA `sw.js` Navigation Cache-Bypass & Pause Build Stamp**: Keep `public/sw.js` navigation cache-bypass (`no-cache`) and `#pause-modal` build stamp intact when present.
 
 ---
 

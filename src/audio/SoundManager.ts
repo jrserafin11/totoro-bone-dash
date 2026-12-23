@@ -778,6 +778,53 @@ export class SoundManager {
     }
   }
 
+  public playTrashcanRattle(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const freqs = [980, 1420, 1180, 1690];
+    freqs.forEach((f, i) => {
+      const t = now + i * 0.042;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.78, t + 0.085);
+      gain.gain.setValueAtTime(0.11, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+      osc.connect(gain).connect(this.getSfxDestination(ctx));
+      osc.start(t);
+      osc.stop(t + 0.11);
+    });
+    this.playNoise(0.14, 2400, 0.09);
+  }
+
+  public playPianoCrash(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Classic discordant Looney Tunes piano-key slam + resonant string twang
+    const chord = [130.8, 155.6, 185.0, 246.9, 311.1, 415.3, 554.4];
+    chord.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq * (idx > 3 ? 1.04 : 1.0), now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.88, now + 0.55);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1900, now);
+      filter.frequency.exponentialRampToValueAtTime(420, now + 0.55);
+      gain.gain.setValueAtTime(0.065, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+      osc.connect(filter).connect(gain).connect(this.getSfxDestination(ctx));
+      osc.start(now);
+      osc.stop(now + 0.62);
+    });
+    this.playTone(115, 42, 0.24, 'sine', 0.28);
+    this.playNoise(0.22, 1100, 0.18);
+  }
+
   private getReadyContext(): AudioContext | null {
     if (this.muted || this.sfxMuted) return null;
     const ctx = this.ensureContext();
