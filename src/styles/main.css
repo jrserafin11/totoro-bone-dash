@@ -3356,6 +3356,11 @@ body {
   background: #ffb703;
 }
 
+.snake-shell.is-alley .snake-title-pill {
+  background: #5c6bc0;
+  color: #fff9db;
+}
+
 .snake-stats-row {
   width: 100%;
   display: flex;
@@ -3436,6 +3441,10 @@ body {
 
 .snake-board-wrap.is-canyon {
   background: #4e2c16;
+}
+
+.snake-board-wrap.is-alley {
+  background: #33293a;
 }
 
 .snake-canvas {
@@ -3638,6 +3647,12 @@ body {
   text-shadow: none;
 }
 
+.bazooka-shell.is-alley .bazooka-title-pill {
+  background: #3f4f94;
+  color: #fff3bf;
+  text-shadow: 0 1.5px 0 var(--ink);
+}
+
 .bazooka-stats-row {
   width: 100%;
   display: flex;
@@ -3789,6 +3804,10 @@ body {
 
 .bazooka-board-wrap.is-canyon {
   background: #3b1e12;
+}
+
+.bazooka-board-wrap.is-alley {
+  background: #141938;
 }
 
 .bazooka-canvas {

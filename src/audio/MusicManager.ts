@@ -2,7 +2,7 @@ import { clampAudioVolume, DEFAULT_MUSIC_VOLUME, STORAGE_KEYS } from '../game/co
 import type { GameState, StageId } from '../game/types';
 import type { SoundManager } from './SoundManager';
 
-export type MusicTheme = 'menu' | 'park' | 'canyon' | 'minigame' | 'caught' | 'ad_mock';
+export type MusicTheme = 'menu' | 'park' | 'canyon' | 'alley' | 'minigame' | 'caught' | 'ad_mock';
 
 export interface MusicStateInput {
   state: GameState;
@@ -38,6 +38,7 @@ export const MUSIC_COUNTDOWN_GAIN = 0.055;
 export const MUSIC_MENU_BPM = 114;
 export const MUSIC_PARK_BPM = 158;
 export const MUSIC_CANYON_BPM = 164;
+export const MUSIC_ALLEY_BPM = 160;
 export const MUSIC_MINIGAME_BPM = 132;
 export const MUSIC_CAUGHT_BPM = 122;
 export const MUSIC_AD_MOCK_BPM = 144;
@@ -59,6 +60,7 @@ export const THEME_LEAD_TRANSPOSE: Record<MusicTheme, number> = {
   menu: -12,
   park: -12,
   canyon: -12,
+  alley: -12,
   minigame: -12,
   caught: -12,
   ad_mock: -12,
@@ -92,6 +94,8 @@ function baseBpmForTheme(theme: MusicTheme): number {
       return MUSIC_MENU_BPM;
     case 'canyon':
       return MUSIC_CANYON_BPM;
+    case 'alley':
+      return MUSIC_ALLEY_BPM;
     case 'minigame':
       return MUSIC_MINIGAME_BPM;
     case 'caught':
@@ -115,7 +119,12 @@ export function resolveMusicParams(input: MusicStateInput): MusicParams {
   } else if (input.state === 'AD_MOCK') {
     theme = 'ad_mock';
   } else {
-    theme = input.stage === 'canyon' ? 'canyon' : 'park';
+    theme =
+      input.stage === 'canyon'
+        ? 'canyon'
+        : input.stage === 'alley'
+          ? 'alley'
+          : 'park';
   }
 
   const baseBpm = baseBpmForTheme(theme);
@@ -239,7 +248,7 @@ export function resolveMusicParams(input: MusicStateInput): MusicParams {
 interface ThemeScore {
   steps: number;
   bass: ReadonlyArray<number>; // 0 = rest, else MIDI note
-  bassStyle: 'pizz' | 'tuba' | 'slap' | 'gallop' | 'bassoon';
+  bassStyle: 'pizz' | 'tuba' | 'slap' | 'gallop' | 'bassoon' | 'upright';
   lead: ReadonlyArray<number>; // 0 = rest, else MIDI note
   leadDurSteps: ReadonlyArray<number>;
   brass: ReadonlyArray<ReadonlyArray<number> | null>; // chord stab MIDI notes
@@ -247,7 +256,8 @@ interface ThemeScore {
   snare: ReadonlyArray<number>; // 0..1 velocity
   hat: ReadonlyArray<number>; // 0 = off, 1 = 8th tick, 2 = 16th double-time momentum
   wood: ReadonlyArray<number>; // 0 = none, 1 = low, 2 = high
-  leadStyle: 'menu' | 'park' | 'canyon' | 'minigame' | 'caught' | 'ad_mock';
+  leadStyle: 'menu' | 'park' | 'canyon' | 'alley' | 'minigame' | 'caught' | 'ad_mock';
+  swingOffset?: number; // fraction of eighthDur delayed on odd off-beat steps
 }
 
 // 1) MAIN MENU / READY LOBBY ('menu', 114 BPM, warm cheerful C/F/G major groove)
@@ -537,6 +547,117 @@ const CANYON_THEME: ThemeScore = {
   ],
 };
 
+// 3B) MOONLIT ALLEY MIDNIGHT NOIR JAZZ CHASE ('alley', 160 BPM, D minor swing!)
+const ALLEY_THEME: ThemeScore = {
+  steps: 64,
+  leadStyle: 'alley',
+  bassStyle: 'upright',
+  swingOffset: 0.16,
+  // Walking chromatic upright bassline (Dm -> Gm -> E7 -> A7 -> Bb7 -> A7 -> Dm turnaround)
+  bass: [
+    // Bar 1 (Dm7 walking up)
+    38, 0, 41, 0, 43, 0, 44, 0,
+    // Bar 2 (Dm7 -> chromatic climb into Gm7)
+    45, 0, 43, 0, 41, 0, 42, 0,
+    // Bar 3 (Gm7 sneaky walk)
+    43, 0, 46, 0, 48, 0, 49, 0,
+    // Bar 4 (E7 -> A7 noir tension)
+    40, 0, 44, 0, 45, 0, 43, 0,
+    // Bar 5 (Dm7 -> C7 chrom descent)
+    38, 0, 45, 0, 48, 0, 47, 0,
+    // Bar 6 (Bb7 -> E7)
+    46, 0, 41, 0, 40, 0, 44, 0,
+    // Bar 7 (Gm7 -> A7 dash!)
+    43, 0, 46, 0, 45, 0, 49, 0,
+    // Bar 8 (Dm7 snappy button turnaround)
+    38, 0, 41, 44, 45, 0, 37, 0,
+  ],
+  // Cheeky syncopated noir clarinet lead riffs (transposed -12 into warm phone register)
+  lead: [
+    // Bar 1 (Dm sly motif)
+    74, 0, 77, 79, 80, 79, 77, 0,
+    // Bar 2 (Dm pickup leap)
+    74, 0, 69, 72, 74, 0, 77, 79,
+    // Bar 3 (Gm noir crawl)
+    79, 0, 82, 0, 81, 79, 74, 0,
+    // Bar 4 (E7 -> A7 sting)
+    76, 79, 80, 79, 76, 0, 73, 0,
+    // Bar 5 (Dm -> Bb sneaky slide)
+    74, 77, 81, 0, 82, 81, 79, 77,
+    // Bar 6 (Bb7 -> E7 twist)
+    82, 0, 77, 74, 76, 0, 80, 79,
+    // Bar 7 (Gm -> A7 climax!)
+    79, 82, 81, 79, 81, 0, 76, 73,
+    // Bar 8 (Dm wink button)
+    74, 0, 69, 73, 74, 0, 0, 0,
+  ],
+  leadDurSteps: [
+    0.85, 0, 0.65, 0.65, 0.7, 0.65, 0.9, 0,
+    0.85, 0, 0.65, 0.65, 0.85, 0, 0.65, 0.7,
+    0.85, 0, 0.9, 0, 0.65, 0.65, 0.95, 0,
+    0.65, 0.65, 0.75, 0.65, 0.95, 0, 0.95, 0,
+    0.65, 0.65, 0.85, 0, 0.65, 0.65, 0.65, 0.65,
+    0.9, 0, 0.65, 0.65, 0.85, 0, 0.65, 0.65,
+    0.65, 0.65, 0.65, 0.65, 0.85, 0, 0.7, 0.75,
+    1.1, 0, 0.65, 0.65, 1.0, 0, 0, 0,
+  ],
+  // Playful muted-brass big-band stabs on upbeat jazz hits
+  brass: [
+    [62, 65, 69, 72], null, null, null, null, null, [62, 65, 68], null,
+    null, null, [62, 65, 69], null, null, null, [58, 62, 65], null,
+    [55, 58, 62, 65], null, null, null, null, null, [55, 58, 62], null,
+    [56, 62, 64], null, null, null, [57, 61, 64, 67], null, null, null,
+    [62, 65, 69, 72], null, null, null, [60, 64, 67, 70], null, null, null,
+    [58, 62, 65, 68], null, null, null, [56, 62, 64], null, [56, 62, 64], null,
+    [55, 58, 62, 65], null, null, null, [57, 61, 64, 67], null, [57, 61, 64, 67], null,
+    [62, 65, 69], null, null, null, [62, 65, 69, 72], null, null, null,
+  ],
+  // Light bouncy jazz kick feathering on 1 & 3 with occasional syncopation
+  kick: [
+    0.85, 0, 0, 0, 0.72, 0, 0, 0.48,
+    0.85, 0, 0, 0, 0.72, 0, 0.52, 0,
+    0.85, 0, 0, 0, 0.75, 0, 0, 0.48,
+    0.85, 0, 0, 0.5, 0.78, 0, 0, 0,
+    0.85, 0, 0, 0, 0.75, 0, 0, 0.52,
+    0.85, 0, 0, 0, 0.78, 0, 0.5, 0,
+    0.88, 0, 0, 0, 0.8, 0, 0.55, 0,
+    0.92, 0, 0.55, 0, 0.95, 0, 0, 0,
+  ],
+  // Crisp brushed jazz snare comping
+  snare: [
+    0, 0, 0.72, 0, 0, 0.35, 0.78, 0,
+    0, 0, 0.72, 0, 0, 0, 0.82, 0.42,
+    0, 0, 0.75, 0, 0, 0.38, 0.78, 0,
+    0, 0, 0.75, 0.4, 0, 0, 0.85, 0.45,
+    0, 0, 0.72, 0, 0, 0.35, 0.8, 0,
+    0, 0, 0.75, 0, 0, 0.38, 0.82, 0.4,
+    0, 0, 0.78, 0, 0.45, 0, 0.88, 0.48,
+    0, 0, 0.75, 0.42, 0.85, 0, 0, 0,
+  ],
+  // Classic spang-a-lang swing ride/hi-hat pulse
+  hat: [
+    1, 0, 1, 1, 1, 0, 1, 1,
+    1, 0, 1, 1, 1, 0, 1, 0,
+    1, 0, 1, 1, 1, 0, 1, 1,
+    1, 0, 1, 1, 1, 0, 1, 0,
+    1, 0, 1, 1, 1, 0, 1, 1,
+    1, 0, 1, 1, 1, 0, 1, 0,
+    1, 0, 1, 1, 1, 0, 1, 2,
+    1, 0, 1, 0, 2, 0, 0, 0,
+  ],
+  // Rimshot woodblock accents
+  wood: [
+    0, 0, 2, 0, 0, 0, 2, 1,
+    0, 0, 2, 0, 0, 1, 2, 0,
+    0, 0, 2, 0, 0, 0, 2, 1,
+    0, 0, 2, 1, 0, 0, 2, 0,
+    0, 0, 2, 0, 0, 0, 2, 1,
+    0, 0, 2, 0, 0, 1, 2, 0,
+    0, 0, 2, 0, 1, 0, 2, 2,
+    2, 0, 1, 0, 2, 0, 0, 0,
+  ],
+};
+
 // 4) SECRET MINIGAME CARNIVAL RAGTIME ('minigame', 132 BPM, Long-Dog Snake & Bone Bazooka Blast!)
 const MINIGAME_THEME: ThemeScore = {
   steps: 64,
@@ -729,6 +850,8 @@ function getThemeScore(theme: MusicTheme): ThemeScore {
       return MENU_THEME;
     case 'canyon':
       return CANYON_THEME;
+    case 'alley':
+      return ALLEY_THEME;
     case 'minigame':
       return MINIGAME_THEME;
     case 'caught':
@@ -1193,9 +1316,14 @@ export class MusicManager {
     eighthDur: number,
     params: MusicParams
   ): void {
+    const swungT =
+      score.swingOffset && step % 2 === 1
+        ? t + eighthDur * score.swingOffset
+        : t;
+
     const bassMidi = score.bass[step];
     if (bassMidi > 0) {
-      this.scheduleBass(ctx, dest, bassMidi, t, eighthDur * 1.12, 0.23 * params.bassBoost, score.bassStyle);
+      this.scheduleBass(ctx, dest, bassMidi, swungT, eighthDur * 1.12, 0.23 * params.bassBoost, score.bassStyle);
     }
 
     const leadMidi = score.lead[step];
@@ -1203,43 +1331,48 @@ export class MusicManager {
       const durSteps = Math.max(0.55, score.leadDurSteps[step] || 0.85);
       const shifted = getEffectiveLeadMidi(leadMidi, params.theme, params.melodySemitoneShift);
       const vol = params.melodySemitoneShift > 0 ? 0.155 : 0.175;
-      this.scheduleLeadNote(ctx, dest, shifted, t, eighthDur * durSteps, vol, score.leadStyle);
+      this.scheduleLeadNote(ctx, dest, shifted, swungT, eighthDur * durSteps, vol, score.leadStyle);
     }
 
     const stab = score.brass[step];
     if (stab && stab.length > 0) {
       const boost = params.dangerUrgent ? 1.28 : 1.0;
       const stabDur = Math.max(0.08, eighthDur * (params.theme === 'ad_mock' ? 1.15 : 0.85));
-      this.scheduleBrassStab(ctx, dest, stab, t, stabDur, 0.095 * boost);
+      this.scheduleBrassStab(ctx, dest, stab, swungT, stabDur, 0.095 * boost);
     } else if (params.dangerUrgent && step % 8 === 6) {
       // Extra urgent off-beat brass stab hit when Dogcatcher closes in!
-      const urgentChord = params.theme === 'canyon' ? [57, 61, 64] : [59, 62, 67];
-      this.scheduleBrassStab(ctx, dest, urgentChord, t, Math.max(0.07, eighthDur * 0.65), 0.085);
+      const urgentChord =
+        params.theme === 'canyon'
+          ? [57, 61, 64]
+          : params.theme === 'alley'
+            ? [58, 62, 65, 68]
+            : [59, 62, 67];
+      this.scheduleBrassStab(ctx, dest, urgentChord, swungT, Math.max(0.07, eighthDur * 0.65), 0.085);
     }
 
     if (params.percBoost > 0.05) {
       const kick = score.kick[step];
       if (kick > 0) {
-        this.scheduleKick(ctx, dest, t, 0.30 * kick * Math.min(1.25, params.percBoost));
+        this.scheduleKick(ctx, dest, swungT, 0.30 * kick * Math.min(1.25, params.percBoost));
       }
 
       const snare = score.snare[step];
       if (snare > 0 && this.noiseBuffer) {
         const snareBoost = params.dangerUrgent ? 1.22 : 1.0;
-        this.scheduleBrushSnare(ctx, dest, t, 0.11 * snare * params.percBoost * snareBoost);
+        this.scheduleBrushSnare(ctx, dest, swungT, 0.11 * snare * params.percBoost * snareBoost);
       }
 
       const hat = score.hat[step];
       if (hat > 0 && this.hatBuffer) {
-        this.scheduleHiHat(ctx, dest, t, 0.065 * params.percBoost);
+        this.scheduleHiHat(ctx, dest, swungT, 0.065 * params.percBoost);
         if (hat === 2) {
-          this.scheduleHiHat(ctx, dest, t + eighthDur * 0.5, 0.048 * params.percBoost);
+          this.scheduleHiHat(ctx, dest, swungT + eighthDur * 0.5, 0.048 * params.percBoost);
         }
       }
 
       const wood = score.wood[step];
       if (wood > 0) {
-        this.scheduleWoodblock(ctx, dest, wood === 2, t, 0.072 * params.percBoost);
+        this.scheduleWoodblock(ctx, dest, wood === 2, swungT, 0.072 * params.percBoost);
       }
     }
   }
@@ -1303,12 +1436,16 @@ export class MusicManager {
     const freq = midiToFreq(midi);
     const osc = ctx.createOscillator();
     const env = ctx.createGain();
-    osc.type = style === 'pizz' ? 'sine' : 'triangle';
+    osc.type = style === 'pizz' || style === 'upright' ? 'sine' : 'triangle';
 
     if (style === 'bassoon') {
       // Comedic trombone/bassoon swoop
       osc.frequency.setValueAtTime(freq * 1.07, t);
       osc.frequency.exponentialRampToValueAtTime(freq, t + 0.055);
+    } else if (style === 'upright') {
+      // Woody plucked double-bass finger attack
+      osc.frequency.setValueAtTime(freq * 1.06, t);
+      osc.frequency.exponentialRampToValueAtTime(freq, t + 0.028);
     } else if (style === 'slap' || style === 'gallop') {
       // Snappy slap-tuba punch
       osc.frequency.setValueAtTime(freq * 1.12, t);
@@ -1318,7 +1455,10 @@ export class MusicManager {
       osc.frequency.exponentialRampToValueAtTime(freq, t + 0.042);
     }
 
-    const safeDur = Math.max(0.075, style === 'pizz' ? dur * 0.85 : dur);
+    const safeDur = Math.max(
+      0.075,
+      style === 'pizz' ? dur * 0.85 : style === 'upright' ? dur * 1.38 : dur
+    );
     env.gain.setValueAtTime(0.0001, t);
     env.gain.linearRampToValueAtTime(volume, t + 0.008);
     env.gain.exponentialRampToValueAtTime(0.0001, t + safeDur);
@@ -1413,6 +1553,12 @@ export class MusicManager {
       body.frequency.exponentialRampToValueAtTime(freq, t + 0.03);
       shimmer.frequency.setValueAtTime(freq * 2, t);
       shimmerGain.gain.value = 0.14;
+    } else if (style === 'alley') {
+      // Cheeky midnight noir clarinet (hollow warm woodwind via soft 3x odd harmonic)
+      body.frequency.setValueAtTime(freq * 0.988, t);
+      body.frequency.exponentialRampToValueAtTime(freq, t + 0.026);
+      shimmer.frequency.setValueAtTime(freq * 3, t);
+      shimmerGain.gain.value = 0.075;
     } else if (style === 'caught') {
       // Sneaky tip-toe pizzicato pluck
       body.frequency.setValueAtTime(freq, t);

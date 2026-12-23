@@ -216,13 +216,19 @@ function createFallbackStashMinigame(): MinigameModule {
     label: 'Secret Stash',
     mount(ctx, complete): MinigameHandle {
       const isPark = ctx.stageId === 'park';
+      const isAlley = ctx.stageId === 'alley';
+      const badgeLabel = isPark
+        ? '🌿 GARDEN TUNNEL'
+        : isAlley
+          ? '🌙 BRICK CELLAR'
+          : '⛏️ ACME GOLD MINE';
       const bonusBones = 8;
       const bonusScore = 150 * Math.max(1, ctx.scoreMultiplier);
 
       const card = document.createElement('div');
       card.className = 'minigame-fallback-card';
       card.innerHTML = `
-        <div class="mg-fallback-badge">${isPark ? '🌿 GARDEN TUNNEL' : '⛏️ ACME GOLD MINE'}</div>
+        <div class="mg-fallback-badge">${badgeLabel}</div>
         <div class="mg-fallback-title">SECRET STASH FOUND!</div>
         <div class="mg-fallback-rewards">
           <span>🦴 +${bonusBones} Bones</span>

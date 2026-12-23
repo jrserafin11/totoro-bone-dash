@@ -387,17 +387,24 @@ export function createLongDogSnakeMinigame(): MinigameModule {
   return {
     id: 'long_dog_snake',
     label: 'Long-Dog Snake',
-    supportedStages: ['park', 'canyon'],
+    supportedStages: ['park', 'canyon', 'alley'],
     mount(ctx, complete): MinigameHandle {
       const isPark = ctx.stageId === 'park';
+      const isAlley = ctx.stageId === 'alley';
+      const themeClass = isPark ? 'is-park' : isAlley ? 'is-alley' : 'is-canyon';
+      const titleLabel = isPark
+        ? '🌿 GARDEN HEDGE TUNNEL'
+        : isAlley
+          ? '🌙 ALLEY CELLAR'
+          : '⛏️ ACME GOLD MINE';
       const state = createLongDogSnakeState();
       const mult = Math.max(1, ctx.scoreMultiplier);
 
       const shell = document.createElement('div');
-      shell.className = `snake-shell ${isPark ? 'is-park' : 'is-canyon'}`;
+      shell.className = `snake-shell ${themeClass}`;
       shell.innerHTML = `
         <div class="snake-hud">
-          <div class="snake-title-pill">${isPark ? '🌿 GARDEN HEDGE TUNNEL' : '⛏️ ACME GOLD MINE'}</div>
+          <div class="snake-title-pill">${titleLabel}</div>
           <div class="snake-stats-row">
             <div class="snake-bone-pill" id="snake-bone-pill">🦴 0/${SNAKE_TARGET_BONES}</div>
             <div class="snake-timer-wrap">
@@ -408,7 +415,7 @@ export function createLongDogSnakeMinigame(): MinigameModule {
             </div>
           </div>
         </div>
-        <div class="snake-board-wrap ${isPark ? 'is-park' : 'is-canyon'}" id="snake-board-wrap">
+        <div class="snake-board-wrap ${themeClass}" id="snake-board-wrap">
           <canvas class="snake-canvas" id="snake-canvas"></canvas>
           <div class="snake-lead-badge" id="snake-lead-badge">GO!</div>
           <div class="snake-result-banner hidden" id="snake-result-banner"></div>
@@ -594,6 +601,76 @@ export function createLongDogSnakeMinigame(): MinigameModule {
                 ctx2d.fill();
               }
             }
+          }
+        } else if (isAlley) {
+          // Moonlit Alley Secret Brick Cellar border
+          ctx2d.fillStyle = '#33293a';
+          ctx2d.fillRect(0, 0, boardPx, boardPx);
+
+          // Dark brick course pattern along border
+          ctx2d.strokeStyle = '#1e1826';
+          ctx2d.lineWidth = 1.8;
+          ctx2d.strokeRect(border * 0.25, border * 0.25, boardPx - border * 0.5, boardPx - border * 0.5);
+          const brickStep = Math.max(18, Math.round(border * 1.15));
+          ctx2d.fillStyle = 'rgba(138, 92, 108, 0.34)';
+          for (let bx = 2; bx < boardPx - 4; bx += brickStep) {
+            ctx2d.fillRect(bx, 2, brickStep - 3, border * 0.42);
+            ctx2d.fillRect(bx, boardPx - border * 0.42 - 2, brickStep - 3, border * 0.42);
+          }
+          for (let by = border * 0.5; by < boardPx - border * 0.5; by += brickStep * 0.85) {
+            ctx2d.fillRect(2, by, border * 0.42, brickStep * 0.72);
+            ctx2d.fillRect(boardPx - border * 0.42 - 2, by, border * 0.42, brickStep * 0.72);
+          }
+
+          // Cool moonlit slate/brick checkerboard floor
+          for (let y = 0; y < state.gridSize; y++) {
+            for (let x = 0; x < state.gridSize; x++) {
+              ctx2d.fillStyle = (x + y) % 2 === 0 ? '#667799' : '#556686';
+              ctx2d.fillRect(border + x * tile, border + y * tile, tile + 0.5, tile + 0.5);
+              ctx2d.strokeStyle = 'rgba(24, 24, 38, 0.28)';
+              ctx2d.lineWidth = 1;
+              ctx2d.strokeRect(border + x * tile, border + y * tile, tile, tile);
+              // Subtle pale moonlight sheen on alternating slabs
+              if ((x * 5 + y * 9) % 11 === 0) {
+                ctx2d.fillStyle = 'rgba(203, 213, 245, 0.16)';
+                ctx2d.fillRect(border + x * tile + 2, border + y * tile + 2, tile - 4, Math.max(2, tile * 0.16));
+              }
+            }
+          }
+
+          // Warm amber alley-lantern glow pools & corner lanterns
+          const corners = [
+            [border, border],
+            [boardPx - border, border],
+            [border, boardPx - border],
+            [boardPx - border, boardPx - border],
+          ];
+          for (const [cx, cy] of corners) {
+            const grad = ctx2d.createRadialGradient(cx, cy, 2, cx, cy, tile * 2.8);
+            grad.addColorStop(0, 'rgba(255, 198, 92, 0.30)');
+            grad.addColorStop(0.55, 'rgba(255, 169, 77, 0.10)');
+            grad.addColorStop(1, 'rgba(255, 169, 77, 0)');
+            ctx2d.fillStyle = grad;
+            ctx2d.fillRect(border, border, inner, inner);
+          }
+          for (const [cx, cy] of [
+            [border * 0.52, border * 0.52],
+            [boardPx - border * 0.52, border * 0.52],
+            [border * 0.52, boardPx - border * 0.52],
+            [boardPx - border * 0.52, boardPx - border * 0.52],
+          ]) {
+            ctx2d.fillStyle = '#ffbe55';
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = 2;
+            ctx2d.beginPath();
+            ctx2d.arc(cx, cy, Math.max(4.5, border * 0.25), 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+
+            ctx2d.fillStyle = '#fff3b0';
+            ctx2d.beginPath();
+            ctx2d.arc(cx - 1, cy - 1, Math.max(2, border * 0.11), 0, Math.PI * 2);
+            ctx2d.fill();
           }
         } else {
           // Red Rock Canyon ACME Gold Mine wood-beam border

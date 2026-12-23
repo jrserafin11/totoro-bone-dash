@@ -953,6 +953,151 @@ function drawGalleryBackground(
       ctx.fill();
       ctx.stroke();
     }
+  } else if (stageId === 'alley') {
+    // Midnight Rooftop & Alley Carnival Shooting Gallery
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.42);
+    sky.addColorStop(0, '#141938');
+    sky.addColorStop(0.55, '#232c59');
+    sky.addColorStop(1, '#343f70');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h * 0.44);
+
+    // Subtle twinkling stars
+    const stars = [
+      [0.09, 0.08],
+      [0.21, 0.14],
+      [0.34, 0.06],
+      [0.48, 0.12],
+      [0.62, 0.07],
+      [0.74, 0.15],
+      [0.91, 0.09],
+      [0.15, 0.22],
+      [0.54, 0.20],
+    ] as const;
+    for (let i = 0; i < stars.length; i++) {
+      const tw = 0.55 + 0.45 * Math.sin(animTime * 2.6 + i * 1.4);
+      ctx.fillStyle = `rgba(255, 248, 214, ${tw.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(w * stars[i][0], h * stars[i][1], Math.max(1.4, w * 0.0055), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Large cartoon full moon with soft halo peeking over the brick skyline
+    const moonX = w * 0.80;
+    const moonY = h * 0.15;
+    const moonR = Math.min(w, h) * 0.092;
+    const moonHalo = ctx.createRadialGradient(moonX, moonY, moonR * 0.5, moonX, moonY, moonR * 2.4);
+    moonHalo.addColorStop(0, 'rgba(255, 243, 196, 0.36)');
+    moonHalo.addColorStop(1, 'rgba(130, 160, 255, 0)');
+    ctx.fillStyle = moonHalo;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, moonR * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff3bf';
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = Math.max(2, w * 0.006);
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Soft moon craters
+    ctx.fillStyle = 'rgba(218, 197, 134, 0.48)';
+    ctx.beginPath();
+    ctx.arc(moonX - moonR * 0.28, moonY - moonR * 0.18, moonR * 0.19, 0, Math.PI * 2);
+    ctx.arc(moonX + moonR * 0.24, moonY + moonR * 0.24, moonR * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Brick apartment silhouettes framing the skyline with warm lit windows
+    const buildings = [
+      [0.0, 0.14, 0.19, '#1f233b'],
+      [0.12, 0.20, 0.17, '#272a45'],
+      [0.27, 0.15, 0.20, '#1e2138'],
+      [0.45, 0.19, 0.16, '#292942'],
+      [0.60, 0.23, 0.16, '#21243c'],
+      [0.74, 0.21, 0.14, '#252640'],
+      [0.86, 0.14, 0.18, '#1d2036'],
+    ] as const;
+    for (let bi = 0; bi < buildings.length; bi++) {
+      const [bx, by, bw, col] = buildings[bi];
+      const rx = w * bx;
+      const ry = h * by;
+      const rw = w * bw;
+      ctx.fillStyle = col;
+      ctx.fillRect(rx, ry, rw, h * 0.42 - ry);
+      // Warm apartment windows
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 2; c++) {
+          if ((bi + r + c) % 3 === 0) continue;
+          ctx.fillStyle = '#ffd166';
+          ctx.fillRect(
+            rx + rw * (0.22 + c * 0.36),
+            ry + h * (0.025 + r * 0.042),
+            Math.max(4, rw * 0.18),
+            Math.max(5, h * 0.022)
+          );
+        }
+      }
+    }
+
+    // Dark twilight alley brick wall backdrop
+    const wallGrad = ctx.createLinearGradient(0, h * 0.29, 0, h);
+    wallGrad.addColorStop(0, '#463f57');
+    wallGrad.addColorStop(0.5, '#343045');
+    wallGrad.addColorStop(1, '#212030');
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(0, h * 0.29, w, h * 0.71);
+
+    // Subtle mortar brick lines
+    ctx.strokeStyle = 'rgba(18, 16, 28, 0.32)';
+    ctx.lineWidth = 1.2;
+    const brickH = Math.max(16, h * 0.042);
+    const brickW = Math.max(32, w * 0.13);
+    for (let row = 0; row * brickH < h * 0.72; row++) {
+      const by = h * 0.29 + row * brickH;
+      ctx.beginPath();
+      ctx.moveTo(0, by);
+      ctx.lineTo(w, by);
+      ctx.stroke();
+      const offset = (row % 2) * (brickW * 0.5);
+      for (let bx = offset; bx < w; bx += brickW) {
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx, by + brickH);
+        ctx.stroke();
+      }
+    }
+
+    // Draped warm glowing string-light bulbs across the alley rooftop
+    const bulbCount = 8;
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = Math.max(2, w * 0.0055);
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.055);
+    ctx.quadraticCurveTo(w * 0.5, h * 0.135, w, h * 0.055);
+    ctx.stroke();
+    for (let i = 0; i < bulbCount; i++) {
+      const t = (i + 0.5) / bulbCount;
+      const bx = t * w;
+      const by = h * (0.055 + 0.16 * t * (1 - t));
+      const pulse = 0.85 + 0.15 * Math.sin(animTime * 4.5 + i * 0.9);
+      const bulbGlow = ctx.createRadialGradient(bx, by + 4, 1, bx, by + 4, w * 0.072 * pulse);
+      bulbGlow.addColorStop(0, 'rgba(255, 218, 102, 0.52)');
+      bulbGlow.addColorStop(1, 'rgba(255, 169, 77, 0)');
+      ctx.fillStyle = bulbGlow;
+      ctx.beginPath();
+      ctx.arc(bx, by + 4, w * 0.072 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = i % 2 === 0 ? '#ffd43b' : '#fff3bf';
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = Math.max(1.6, w * 0.004);
+      ctx.beginPath();
+      ctx.arc(bx, by + 5, Math.max(4, w * 0.017), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   } else {
     // Red Rock Canyon ACME Gold Mine Shooting Gallery
     const bg = ctx.createLinearGradient(0, 0, 0, h);
@@ -1033,7 +1178,7 @@ function drawRail(
   ctx.fillStyle = 'rgba(15, 10, 20, 0.35)';
   ctx.fillRect(0, railY + railH * 0.65, w, railH * 0.65);
 
-  // Rail wooden plank face
+  // Rail face (Park wood / Alley brick-parapet & slate fence / Canyon timber)
   ctx.fillStyle =
     stageId === 'park'
       ? rowIndex === 0
@@ -1041,15 +1186,22 @@ function drawRail(
         : rowIndex === 1
           ? '#c48a4f'
           : '#d99e5b'
-      : rowIndex === 0
-        ? '#6c4223'
-        : rowIndex === 1
-          ? '#82502a'
-          : '#995f33';
+      : stageId === 'alley'
+        ? rowIndex === 0
+          ? '#525b7a'
+          : rowIndex === 1
+            ? '#646f91'
+            : '#7a5c6c'
+        : rowIndex === 0
+          ? '#6c4223'
+          : rowIndex === 1
+            ? '#82502a'
+            : '#995f33';
   ctx.fillRect(-4, railY, w + 8, railH);
 
-  // Top highlight strip
-  ctx.fillStyle = 'rgba(255, 244, 210, 0.25)';
+  // Top highlight / stone coping strip
+  ctx.fillStyle =
+    stageId === 'alley' ? 'rgba(203, 213, 225, 0.55)' : 'rgba(255, 244, 210, 0.25)';
   ctx.fillRect(0, railY + 2, w, Math.max(3, railH * 0.22));
 
   // Track slot groove
@@ -1080,6 +1232,22 @@ function drawRail(
       ctx.stroke();
       ctx.fillStyle = '#ffd43b';
       ctx.fillRect(cx + cw * 0.2, cy + ch * 0.28, cw * 0.6, ch * 0.14);
+    }
+  } else if (stageId === 'alley' && rowIndex === 2) {
+    // Alley brick-parapet corner piers with pale stone caps
+    for (const bx of [0.06, 0.94]) {
+      const pw = w * 0.12;
+      const ph = h * 0.072;
+      const px = w * bx - pw * 0.5;
+      const py = railY + railH - ph * 0.55;
+      ctx.fillStyle = '#6c4f5f';
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(px - 2, py - 2, pw + 4, Math.max(5, ph * 0.22));
+      ctx.strokeRect(px - 2, py - 2, pw + 4, Math.max(5, ph * 0.22));
     }
   }
 }
@@ -1852,13 +2020,20 @@ export function createBoneBazookaBlastMinigame(): MinigameModule {
     mount(ctx, complete): MinigameHandle {
       const state = createBazookaState();
       const isPark = ctx.stageId === 'park';
+      const isAlley = ctx.stageId === 'alley';
+      const themeClass = isPark ? 'is-park' : isAlley ? 'is-alley' : 'is-canyon';
+      const titleLabel = isPark
+        ? '🎯 PARK GALLERY!'
+        : isAlley
+          ? '🌙 MOONLIT GALLERY'
+          : '🎯 ACME MINE GALLERY!';
 
       const shell = document.createElement('div');
-      shell.className = `bazooka-shell ${isPark ? 'is-park' : 'is-canyon'}`;
+      shell.className = `bazooka-shell ${themeClass}`;
       shell.innerHTML = `
         <div class="bazooka-hud">
           <div class="bazooka-title-pill">
-            ${isPark ? '🎯 PARK GALLERY!' : '🎯 ACME MINE GALLERY!'}
+            ${titleLabel}
           </div>
           <div class="bazooka-stats-row">
             <div class="bazooka-score-pill" id="bazooka-score-pill">⭐ 0/${BAZOOKA_TARGET_SCORE}</div>
@@ -1872,7 +2047,7 @@ export function createBoneBazookaBlastMinigame(): MinigameModule {
             </div>
           </div>
         </div>
-        <div class="bazooka-board-wrap ${isPark ? 'is-park' : 'is-canyon'}" id="bazooka-board-wrap">
+        <div class="bazooka-board-wrap ${themeClass}" id="bazooka-board-wrap">
           <canvas class="bazooka-canvas" id="bazooka-canvas"></canvas>
           <div class="bazooka-lead-badge" id="bazooka-lead-badge">AIM &amp; TAP!</div>
           <div class="bazooka-result-banner hidden" id="bazooka-result-banner"></div>

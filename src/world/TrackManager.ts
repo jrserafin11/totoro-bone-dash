@@ -1619,7 +1619,6 @@ export class TrackManager {
     const hasIncomingLayer3ForDetour =
       layer3Carryover.remainingSkywayMeters > 0 || layer3Carryover.dropOffClearUntilS > 0;
     if (
-      biome !== 'alley' &&
       !isFirst &&
       !isQuickTurn &&
       length >= DETOUR_MIN_SEG_LEN &&
@@ -1659,7 +1658,7 @@ export class TrackManager {
         detourCutout
       );
     } else if (biome === 'alley') {
-      this.buildAlleyScenery(group, length, junctionKind, isFirst, isQuickTurn);
+      this.buildAlleyScenery(group, length, junctionKind, isFirst, isQuickTurn, detourCutout);
     } else {
       this.buildCanyonScenery(
         group,
@@ -2879,7 +2878,8 @@ export class TrackManager {
     length: number,
     junctionKind: JunctionKind,
     isFirst: boolean,
-    isQuickTurn: boolean
+    isQuickTurn: boolean,
+    detourCutout: DetourSceneryCutout | null = null
   ): void {
     const isStraight = junctionKind === 'straight';
     const unitBoxGeo = getSharedGeometry('alley:unit_box', () => new THREE.BoxGeometry(1, 1, 1));
@@ -2887,6 +2887,7 @@ export class TrackManager {
     const curbMat = getToonMaterial(0xdbe4ee);
     const brickMat = getToonMaterial(0xffffff, { map: createAlleyBrickTexture() });
     const stoneTrimMat = getToonMaterial(0xb4bccf);
+    const apronMat = getToonMaterial(0x3a4268);
     const altWallMats = [
       getToonMaterial(0x6c5b7b),
       getToonMaterial(0x526384),
@@ -2924,18 +2925,37 @@ export class TrackManager {
     const totalLen = isFirst ? length + 14 : length;
     const centerZ = isFirst ? -(length - 14) / 2 : -length / 2;
 
-    // Raised slate sidewalks + bright pale curbs framing the 3 cobblestone lanes
-    for (const side of [-1, 1] as const) {
+    const addWalkRun = (side: -1 | 1, runCenterZ: number, runLen: number) => {
+      if (runLen < 0.2) return;
       const walk = new THREE.Mesh(unitBoxGeo, sidewalkMat);
-      walk.position.set(side * (TRACK_WIDTH / 2 + walkW / 2), -0.02, centerZ);
-      walk.scale.set(walkW, 0.28, totalLen);
+      walk.position.set(side * (TRACK_WIDTH / 2 + walkW / 2), -0.02, runCenterZ);
+      walk.scale.set(walkW, 0.28, runLen);
       walk.receiveShadow = true;
       group.add(walk);
 
       const curb = new THREE.Mesh(unitBoxGeo, curbMat);
-      curb.position.set(side * (TRACK_WIDTH / 2 + 0.14), 0.10, centerZ);
-      curb.scale.set(0.28, 0.20, totalLen);
+      curb.position.set(side * (TRACK_WIDTH / 2 + 0.14), 0.10, runCenterZ);
+      curb.scale.set(0.28, 0.20, runLen);
       group.add(curb);
+    };
+
+    // Raised slate sidewalks + bright pale curbs framing the 3 cobblestone lanes
+    for (const side of [-1, 1] as const) {
+      if (detourCutout && detourCutout.side === side) {
+        const gStart = Math.max(0, detourCutout.gullyStartS);
+        const gEnd = Math.min(length, detourCutout.gullyEndS);
+        const walkStart = isFirst ? -14 : 0;
+        const beforeLen = gStart - walkStart;
+        if (beforeLen > 0.2) {
+          addWalkRun(side, -(walkStart + beforeLen / 2), beforeLen);
+        }
+        const afterLen = length - gEnd;
+        if (afterLen > 0.2) {
+          addWalkRun(side, -(gEnd + afterLen / 2), afterLen);
+        }
+      } else {
+        addWalkRun(side, centerZ, totalLen);
+      }
     }
 
     if (isFirst) {
@@ -2950,11 +2970,54 @@ export class TrackManager {
 
     // Outer twilight apron ground so turning views never expose void
     const apronW = isQuickTurn ? 16 : 26;
-    for (const side of [-1, 1] as const) {
-      const apron = new THREE.Mesh(unitBoxGeo, getToonMaterial(0x3a4268));
-      apron.position.set(side * (TRACK_WIDTH / 2 + walkW + apronW / 2), -0.16, centerZ);
-      apron.scale.set(apronW, 0.22, totalLen + (isStraight ? 0 : 12));
+    const apronInnerX = TRACK_WIDTH / 2 + walkW;
+    const apronOuterX = apronInnerX + apronW;
+    const apronLen = totalLen + (isStraight ? 0 : 12);
+    const makeApronPatch = (w: number, l: number, x: number, z: number) => {
+      if (w < 0.2 || l < 0.2) return;
+      const apron = new THREE.Mesh(unitBoxGeo, apronMat);
+      apron.position.set(x, -0.16, z);
+      apron.scale.set(w, 0.22, l);
       group.add(apron);
+    };
+
+    for (const side of [-1, 1] as const) {
+      if (detourCutout && detourCutout.side === side) {
+        const gStart = Math.max(0, detourCutout.gullyStartS);
+        const gEnd = Math.min(length, detourCutout.gullyEndS);
+        const startS = isFirst ? -14 : 0;
+        const endS = isStraight ? length : length + 12;
+        const beforeLen = gStart - startS;
+        if (beforeLen > 0.2) {
+          makeApronPatch(
+            apronW,
+            beforeLen,
+            side * (apronInnerX + apronW / 2),
+            -(startS + beforeLen / 2)
+          );
+        }
+        const afterLen = endS - gEnd;
+        if (afterLen > 0.2) {
+          makeApronPatch(
+            apronW,
+            afterLen,
+            side * (apronInnerX + apronW / 2),
+            -(gEnd + afterLen / 2)
+          );
+        }
+        const outerStripW = apronOuterX - DETOUR_GULLY_OUTER_X;
+        const gullyLen = gEnd - gStart;
+        if (outerStripW > 0.2 && gullyLen > 0.2) {
+          makeApronPatch(
+            outerStripW,
+            gullyLen,
+            side * (DETOUR_GULLY_OUTER_X + outerStripW / 2),
+            -(gStart + gullyLen / 2)
+          );
+        }
+      } else {
+        makeApronPatch(apronW, apronLen, side * (apronInnerX + apronW / 2), centerZ);
+      }
     }
 
     // Side brownstone apartment buildings with glowing golden windows, cornices & fire escapes
@@ -2966,6 +3029,14 @@ export class TrackManager {
       if (bLen < 4) break;
 
       for (const side of [-1, 1] as const) {
+        if (
+          detourCutout &&
+          detourCutout.side === side &&
+          cursor + step >= detourCutout.gullyStartS - 8 &&
+          cursor <= detourCutout.gullyEndS + 8
+        ) {
+          continue;
+        }
         const bHeight = 8.4 + ((bIdx * 3 + (side > 0 ? 2 : 0)) % 5) * 1.4;
         const bWidth = 4.6;
         const bX = side * (TRACK_WIDTH / 2 + walkW + 1.65 + (bIdx % 2) * 0.45);

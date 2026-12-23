@@ -1979,6 +1979,48 @@ export function createDetourTrailTexture(biome: BiomeId): THREE.CanvasTexture {
       ctx.fill();
       ctx.stroke();
     }
+  } else if (biome === 'alley') {
+    // Cool slate-blue cobblestone cellar stairway/path with pale moonlight edges (zero neon, zero text)
+    ctx.fillStyle = '#5b6987';
+    ctx.fillRect(0, 0, 256, 512);
+
+    ctx.fillStyle = '#7484a6';
+    ctx.fillRect(20, 0, 216, 512);
+
+    // Crisp dark ink outer curb edges
+    ctx.fillStyle = '#181822';
+    ctx.fillRect(16, 0, 6, 512);
+    ctx.fillRect(234, 0, 6, 512);
+
+    // Staggered slate cobblestone steps & slabs descending into the cellar
+    const stepTones = ['#8899bc', '#7c8cae', '#6c7c9e'];
+    const rows = 8;
+    const rowH = 512 / rows;
+    for (let r = 0; r < rows; r++) {
+      const y = r * rowH + 4;
+      const cols = r % 2 === 0 ? 3 : 4;
+      const pad = 26;
+      const innerW = 256 - pad * 2;
+      const colW = innerW / cols;
+      for (let c = 0; c < cols; c++) {
+        const sx = pad + c * colW + 3;
+        const sw = colW - 6;
+        const sh = rowH - 10;
+        const tone = stepTones[(r * 3 + c * 2) % stepTones.length];
+        ctx.fillStyle = tone;
+        ctx.beginPath();
+        ctx.roundRect(sx, y, sw, sh, 6);
+        ctx.fill();
+
+        // Faint pale moonlight top-edge highlight
+        ctx.fillStyle = 'rgba(226, 236, 255, 0.28)';
+        ctx.fillRect(sx + 4, y + 2, sw - 8, 5);
+
+        ctx.strokeStyle = '#181822';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+    }
   } else {
     // Dusty desert canyon mine trail with weathered wooden ties & twin iron rails
     ctx.fillStyle = '#b45d36';

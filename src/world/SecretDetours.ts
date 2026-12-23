@@ -12,6 +12,7 @@ import {
 import type { BiomeId, DetourTrailBone, SecretDetourInstance } from '../game/types';
 import {
   addCartoonOutline,
+  createAlleyBrickTexture,
   createDesertSandTexture,
   createDetourTrailTexture,
   createGrassTexture,
@@ -189,9 +190,10 @@ function buildTrailRibbonGeometry(side: -1 | 1): THREE.BufferGeometry {
 
 /**
  * Natural, cartoon-inked, non-glowing off-road Secret Detour entrance system.
- * Places the Garden Hedge Tunnel (Sunny Park) or ACME Gold Mine Cave (Red Rock Canyon)
- * strictly OFF the main 3 lanes in a sculpted sunken hollow/ravine connected by a scenic
- * extended S-curving, steeper-dip (-2.2m), bone-lined trail branching cleanly off an open curb gap.
+ * Places the Garden Hedge Tunnel (Sunny Park), ACME Gold Mine Cave (Red Rock Canyon),
+ * or arched Brick Cellar Doorway (Moonlit Alley) strictly OFF the main 3 lanes in a
+ * sculpted sunken hollow/ravine connected by a scenic extended S-curving, steeper-dip
+ * (-2.2m), bone-lined trail branching cleanly off an open curb gap.
  * Strictly uses shared cached geometries, materials, and textures (0 glow, 0 "BONUS", 0 leaks).
  */
 export function createSecretDetourEntrance(
@@ -201,16 +203,25 @@ export function createSecretDetourEntrance(
   forkS: number
 ): SecretDetourInstance {
   const isPark = biome === 'park';
+  const isAlley = biome === 'alley';
   const group = new THREE.Group();
-  group.name = isPark ? 'secret_detour_hedge_trail' : 'secret_detour_mine_trail';
+  group.name = isPark
+    ? 'secret_detour_hedge_trail'
+    : isAlley
+      ? 'secret_detour_cellar_trail'
+      : 'secret_detour_mine_trail';
   group.position.set(0, 0, -forkS);
 
   // 1. Sculpted sunken hollow / ravine basin (zero clipping with flat roadside ground)
   const basinGeo = getSharedGeometry(`detour:gully_basin_${side}`, () =>
     buildGullyBasinGeometry(side)
   );
-  const basinMat = getToonMaterial(0xffffff, {
-    map: isPark ? createGrassTexture() : createDesertSandTexture(),
+  const basinMat = getToonMaterial(isAlley ? 0xd8dce8 : 0xffffff, {
+    map: isPark
+      ? createGrassTexture()
+      : isAlley
+        ? createAlleyBrickTexture()
+        : createDesertSandTexture(),
   });
   const basinMesh = new THREE.Mesh(basinGeo, basinMat);
   basinMesh.name = 'secret_detour_basin';
@@ -233,12 +244,18 @@ export function createSecretDetourEntrance(
   // 4. Off-road tunnel mouth nestled cleanly at bottom of the sunken hollow/ravine (t = 1.0)
   const endSample = evaluateDetourSpline(side, 0, 1.0, DETOUR_TRAIL_LENGTH, DETOUR_DIP_DEPTH);
   const mouthGroup = new THREE.Group();
-  mouthGroup.name = isPark ? 'secret_detour_hedge_tunnel' : 'secret_detour_mine_cave';
+  mouthGroup.name = isPark
+    ? 'secret_detour_hedge_tunnel'
+    : isAlley
+      ? 'secret_detour_brick_cellar'
+      : 'secret_detour_mine_cave';
   mouthGroup.position.set(endSample.x, endSample.y, endSample.z);
   mouthGroup.rotation.y = endSample.yaw;
 
   if (isPark) {
     buildGardenHedgeTunnel(mouthGroup, side);
+  } else if (isAlley) {
+    buildAlleyBrickCellar(mouthGroup, side);
   } else {
     buildAcmeMineCave(mouthGroup, side);
   }
@@ -283,6 +300,7 @@ function buildForkFramingAndBankAccents(
   side: -1 | 1
 ): void {
   const isPark = biome === 'park';
+  const isAlley = biome === 'alley';
   const postGeo = getSharedGeometry(
     'detour:fork_post',
     () => new THREE.CylinderGeometry(0.14, 0.16, 0.92, 8)
@@ -291,10 +309,10 @@ function buildForkFramingAndBankAccents(
     'detour:fork_cap',
     () => new THREE.SphereGeometry(0.18, 8, 6)
   );
-  const postMat = getToonMaterial(isPark ? 0x8d5524 : 0x6e3f1d);
-  const capMat = getToonMaterial(isPark ? 0xd9a05b : 0xb36f3e);
+  const postMat = getToonMaterial(isPark ? 0x8d5524 : isAlley ? 0x283044 : 0x6e3f1d);
+  const capMat = getToonMaterial(isPark ? 0xd9a05b : isAlley ? 0xcbd5e1 : 0xb36f3e);
 
-  // Subtle low wooden corner posts marking the open curb/guardrail gap
+  // Subtle low corner posts/bollards marking the open curb/guardrail gap
   for (const gz of [2.5, -4.4]) {
     const post = new THREE.Mesh(postGeo, postMat);
     post.position.set(side * 3.85, 0.46, gz);
@@ -348,6 +366,55 @@ function buildForkFramingAndBankAccents(
         }
       }
     }
+  } else if (isAlley) {
+    const wallBlockGeo = getSharedGeometry(
+      'detour:cellar_wall_block',
+      () => new THREE.BoxGeometry(0.46, 0.88, 0.92)
+    );
+    const wallCapGeo = getSharedGeometry(
+      'detour:cellar_wall_cap',
+      () => new THREE.BoxGeometry(0.56, 0.12, 1.0)
+    );
+    const railPostGeo = getSharedGeometry(
+      'detour:cellar_rail_post',
+      () => new THREE.CylinderGeometry(0.06, 0.07, 0.92, 8)
+    );
+    const brickWallMat = getToonMaterial(0xd8dce8, { map: createAlleyBrickTexture() });
+    const stoneCapMat = getToonMaterial(0xcbd5e1);
+    const ironMat = getToonMaterial(0x283044);
+
+    for (let i = 0; i < bankOffsets.length; i++) {
+      const sp = evaluateDetourSpline(side, 0, bankOffsets[i], DETOUR_TRAIL_LENGTH, DETOUR_DIP_DEPTH);
+      const len = Math.max(0.001, Math.hypot(sp.dx, sp.dz));
+      const rx = -sp.dz / len;
+      const rz = sp.dx / len;
+      for (const edge of [-1, 1]) {
+        const bx = sp.x + rx * edge * 2.22;
+        const bz = sp.z + rz * edge * 2.22;
+        if (bx * side < 4.5) continue;
+        if ((i + (edge > 0 ? 1 : 0)) % 2 === 0) {
+          const pier = new THREE.Mesh(wallBlockGeo, brickWallMat);
+          pier.position.set(bx, sp.y + 0.42, bz);
+          pier.rotation.y = sp.yaw;
+          pier.castShadow = true;
+          pier.receiveShadow = true;
+          addCartoonOutline(pier, 1.05);
+          group.add(pier);
+
+          const cap = new THREE.Mesh(wallCapGeo, stoneCapMat);
+          cap.position.set(bx, sp.y + 0.92, bz);
+          cap.rotation.y = sp.yaw;
+          addCartoonOutline(cap, 1.05);
+          group.add(cap);
+        } else {
+          const railPost = new THREE.Mesh(railPostGeo, ironMat);
+          railPost.position.set(bx, sp.y + 0.46, bz);
+          railPost.castShadow = true;
+          addCartoonOutline(railPost, 1.08);
+          group.add(railPost);
+        }
+      }
+    }
   } else {
     const rockGeo = getSharedGeometry('detour:rock_chunk', () => new THREE.DodecahedronGeometry(0.62, 0));
     const sidePostGeo = getSharedGeometry(
@@ -389,7 +456,12 @@ function buildForkFramingAndBankAccents(
 
 export function createSecretDetourExitArch(biome: BiomeId): THREE.Group {
   const group = new THREE.Group();
-  group.name = biome === 'park' ? 'secret_detour_exit_hedge' : 'secret_detour_exit_mine';
+  group.name =
+    biome === 'park'
+      ? 'secret_detour_exit_hedge'
+      : biome === 'alley'
+        ? 'secret_detour_exit_cellar'
+        : 'secret_detour_exit_mine';
 
   if (biome === 'park') {
     const hedgeDark = getToonMaterial(0x2d8a34);
@@ -457,6 +529,66 @@ export function createSecretDetourExitArch(biome: BiomeId): THREE.Group {
       addCartoonOutline(fl, 1.1);
       group.add(fl);
     }
+
+    for (let i = 0; i < 3; i++) {
+      const slab = new THREE.Mesh(slabGeo, cobbleMat);
+      slab.position.set((i - 1) * 0.56, 0.025, 0.28 + (i % 2) * 0.16);
+      slab.receiveShadow = true;
+      group.add(slab);
+    }
+  } else if (biome === 'alley') {
+    const brickMat = getToonMaterial(0xd8dce8, { map: createAlleyBrickTexture() });
+    const stoneCapMat = getToonMaterial(0xcbd5e1);
+    const timberMat = getToonMaterial(0x5c3c24);
+    const ironHingeMat = getToonMaterial(0x3a3f52);
+    const cobbleMat = getToonMaterial(0x7484a6);
+
+    const postGeo = getSharedGeometry('detour:wood_post', () => new THREE.BoxGeometry(0.24, 2.05, 0.24));
+    const lintelGeo = getSharedGeometry('detour:wood_lintel', () => new THREE.BoxGeometry(2.35, 0.24, 0.30));
+    const pierGeo = getSharedGeometry('detour:cellar_exit_pier', () => new THREE.BoxGeometry(0.62, 2.32, 0.62));
+    const pierCapGeo = getSharedGeometry('detour:cellar_exit_cap', () => new THREE.BoxGeometry(0.76, 0.18, 0.76));
+    const hingeGeo = getSharedGeometry('detour:cellar_hinge', () => new THREE.BoxGeometry(0.46, 0.09, 0.06));
+    const slabGeo = getSharedGeometry('detour:cobble_slab', () => new THREE.BoxGeometry(0.52, 0.05, 0.38));
+
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(postGeo, timberMat);
+      post.position.set(side * 1.02, 1.025, 0);
+      post.castShadow = true;
+      addCartoonOutline(post, 1.05);
+      group.add(post);
+
+      const pier = new THREE.Mesh(pierGeo, brickMat);
+      pier.position.set(side * 1.42, 1.16, -0.08);
+      pier.castShadow = true;
+      pier.receiveShadow = true;
+      addCartoonOutline(pier, 1.04);
+      group.add(pier);
+
+      const cap = new THREE.Mesh(pierCapGeo, stoneCapMat);
+      cap.position.set(side * 1.42, 2.38, -0.08);
+      addCartoonOutline(cap, 1.04);
+      group.add(cap);
+
+      const hinge = new THREE.Mesh(hingeGeo, ironHingeMat);
+      hinge.position.set(side * 0.88, 1.48, 0.13);
+      addCartoonOutline(hinge, 1.06);
+      group.add(hinge);
+    }
+
+    const lintel = new THREE.Mesh(lintelGeo, timberMat);
+    lintel.position.set(0, 2.12, 0);
+    lintel.castShadow = true;
+    addCartoonOutline(lintel, 1.04);
+    group.add(lintel);
+
+    const crownCap = new THREE.Mesh(
+      getSharedGeometry('detour:cellar_crown_cap', () => new THREE.BoxGeometry(2.62, 0.20, 0.44)),
+      stoneCapMat
+    );
+    crownCap.position.set(0, 2.34, -0.02);
+    crownCap.castShadow = true;
+    addCartoonOutline(crownCap, 1.04);
+    group.add(crownCap);
 
     for (let i = 0; i < 3; i++) {
       const slab = new THREE.Mesh(slabGeo, cobbleMat);
@@ -763,4 +895,135 @@ function buildAcmeMineCave(group: THREE.Group, lane: -1 | 1): void {
   wheel.castShadow = true;
   addCartoonOutline(wheel, 1.08);
   group.add(wheel);
+}
+
+function buildAlleyBrickCellar(group: THREE.Group, lane: -1 | 1): void {
+  const brickMat = getToonMaterial(0xd8dce8, { map: createAlleyBrickTexture() });
+  const brickDarkMat = getToonMaterial(0x525268);
+  const stoneMat = getToonMaterial(0xcbd5e1);
+  const stoneAltMat = getToonMaterial(0x94a3b8);
+  const timberMat = getToonMaterial(0x5c3c24);
+  const timberLightMat = getToonMaterial(0x7c5030);
+  const ironMat = getToonMaterial(0x3a3f52);
+  const brassHingeMat = getToonMaterial(0xa88246);
+  // Dark inviting basement doorway interior — zero glow, zero emissive
+  const darkHoleMat = getSharedBasicMaterial({ color: 0x0d0f18 });
+
+  const stepGeo = getSharedGeometry('detour:cellar_step', () => new THREE.BoxGeometry(2.05, 0.08, 0.46));
+  const shellGeo = getSharedGeometry(
+    'detour:cellar_back_shell',
+    () => new THREE.BoxGeometry(3.25, 2.95, 2.05)
+  );
+  const corniceGeo = getSharedGeometry(
+    'detour:cellar_cornice',
+    () => new THREE.BoxGeometry(3.55, 0.28, 2.28)
+  );
+  const buttressGeo = getSharedGeometry(
+    'detour:cellar_buttress',
+    () => new THREE.BoxGeometry(0.68, 2.75, 0.72)
+  );
+  const buttressCapGeo = getSharedGeometry(
+    'detour:cellar_buttress_cap',
+    () => new THREE.BoxGeometry(0.80, 0.18, 0.86)
+  );
+  const holeGeo = getSharedGeometry(
+    'detour:tunnel_hole',
+    () => new THREE.BoxGeometry(1.75, 1.92, 0.14)
+  );
+  const archTopGeo = getSharedGeometry(
+    'detour:tunnel_arch_top',
+    () => new THREE.CylinderGeometry(0.875, 0.875, 0.14, 14, 1, false, 0, Math.PI)
+  );
+  const postGeo = getSharedGeometry('detour:wood_post', () => new THREE.BoxGeometry(0.24, 2.05, 0.24));
+  const lintelGeo = getSharedGeometry('detour:wood_lintel', () => new THREE.BoxGeometry(2.35, 0.24, 0.30));
+  const doorGeo = getSharedGeometry('detour:cellar_door', () => new THREE.BoxGeometry(0.84, 1.92, 0.10));
+  const hingeGeo = getSharedGeometry('detour:cellar_hinge', () => new THREE.BoxGeometry(0.46, 0.09, 0.06));
+  const keystoneGeo = getSharedGeometry('detour:cellar_keystone', () => new THREE.BoxGeometry(0.44, 0.38, 0.34));
+
+  // Entry stone threshold steps descending gently into the cellar doorway
+  for (let i = 0; i < 4; i++) {
+    const z = 1.6 - i * 0.48;
+    const step = new THREE.Mesh(stepGeo, i % 2 === 0 ? stoneMat : stoneAltMat);
+    step.position.set(0, 0.03 + (3 - i) * 0.015, z);
+    step.receiveShadow = true;
+    addCartoonOutline(step, 1.03);
+    group.add(step);
+  }
+
+  // Deep brick cellar facade shell
+  const shell = new THREE.Mesh(shellGeo, brickMat);
+  shell.position.set(0, 1.475, -1.16);
+  shell.castShadow = true;
+  shell.receiveShadow = true;
+  addCartoonOutline(shell, 1.03);
+  group.add(shell);
+
+  // Pale stone upper cornice capping the brick cellar entrance
+  const cornice = new THREE.Mesh(corniceGeo, stoneMat);
+  cornice.position.set(0, 3.04, -1.14);
+  cornice.castShadow = true;
+  addCartoonOutline(cornice, 1.03);
+  group.add(cornice);
+
+  // Dark arched interior doorway (zero emissive/glow)
+  const hole = new THREE.Mesh(holeGeo, darkHoleMat);
+  hole.position.set(0, 0.96, -0.10);
+  group.add(hole);
+  const archCap = new THREE.Mesh(archTopGeo, darkHoleMat);
+  archCap.rotation.z = Math.PI / 2;
+  archCap.rotation.y = Math.PI / 2;
+  archCap.position.set(0, 1.56, -0.10);
+  group.add(archCap);
+
+  // Side brick buttresses with pale stone caps framing the cellar recess
+  for (const side of [-1, 1] as const) {
+    const buttress = new THREE.Mesh(buttressGeo, brickDarkMat);
+    buttress.position.set(side * 1.48, 1.375, -0.02);
+    buttress.castShadow = true;
+    buttress.receiveShadow = true;
+    addCartoonOutline(buttress, 1.04);
+    group.add(buttress);
+
+    const bCap = new THREE.Mesh(buttressCapGeo, stoneMat);
+    bCap.position.set(side * 1.48, 2.82, -0.02);
+    addCartoonOutline(bCap, 1.04);
+    group.add(bCap);
+
+    // Aged timber archway posts
+    const post = new THREE.Mesh(postGeo, timberMat);
+    post.position.set(side * 1.02, 1.025, 0.08);
+    post.castShadow = true;
+    addCartoonOutline(post, 1.05);
+    group.add(post);
+
+    // Swung-ajar timber cellar door panels on each side
+    const door = new THREE.Mesh(doorGeo, timberLightMat);
+    door.position.set(side * 1.02, 0.96, 0.56);
+    door.rotation.y = side * (0.98 + (side === lane ? 0.14 : -0.06));
+    door.castShadow = true;
+    addCartoonOutline(door, 1.05);
+    group.add(door);
+
+    // Iron & warm antique-brass strap hinges (non-emissive toon)
+    for (const hy of [0.48, 1.48]) {
+      const hinge = new THREE.Mesh(hingeGeo, hy > 1.0 ? brassHingeMat : ironMat);
+      hinge.position.set(side * 1.0, hy, 0.44);
+      hinge.rotation.y = side * (0.98 + (side === lane ? 0.14 : -0.06));
+      addCartoonOutline(hinge, 1.06);
+      group.add(hinge);
+    }
+  }
+
+  // Heavy aged timber arch lintel + pale stone keystone
+  const lintel = new THREE.Mesh(lintelGeo, timberMat);
+  lintel.position.set(0, 2.12, 0.08);
+  lintel.castShadow = true;
+  addCartoonOutline(lintel, 1.04);
+  group.add(lintel);
+
+  const keystone = new THREE.Mesh(keystoneGeo, stoneMat);
+  keystone.position.set(0, 2.40, 0.10);
+  keystone.castShadow = true;
+  addCartoonOutline(keystone, 1.06);
+  group.add(keystone);
 }
