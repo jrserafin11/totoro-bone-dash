@@ -2801,4 +2801,699 @@ export function createMineCartObstacle(
   };
 }
 
+// =====================================================================
+// STAGE 3: MOONLIT ALLEY — MIDNIGHT CITY CARTOON OBSTACLES
+// =====================================================================
+
+export function createTrashbagsObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const tealBagMat = getToonMaterial(0x1f3a52);
+  const navyBagMat = getToonMaterial(0x283655);
+  const tieMat = getToonMaterial(0xfbbf24);
+  const canMat = getToonMaterial(0xcbd5e1);
+  const labelMat = getToonMaterial(0xef4444);
+
+  const bagGeo = getSharedGeometry('obs:tbag_body', () => new THREE.DodecahedronGeometry(0.42, 1));
+  const knotGeo = getSharedGeometry('obs:tbag_knot', () => new THREE.ConeGeometry(0.14, 0.24, 6));
+  const ringGeo = getSharedGeometry('obs:tbag_tie', () => new THREE.TorusGeometry(0.11, 0.028, 6, 10));
+  const canGeo = getSharedGeometry('obs:tbag_can', () => new THREE.CylinderGeometry(0.10, 0.10, 0.24, 10));
+
+  for (const [bx, by, bz, sx, sy, sz, mat] of [
+    [-0.28, 0.36, 0.08, 1.05, 0.90, 0.98, tealBagMat],
+    [0.30, 0.34, -0.05, 0.98, 0.86, 0.94, navyBagMat],
+    [0.02, 0.50, -0.18, 0.88, 0.82, 0.86, tealBagMat],
+  ] as [number, number, number, number, number, number, THREE.MeshToonMaterial][]) {
+    const bag = new THREE.Mesh(bagGeo, mat);
+    bag.position.set(bx, by, bz);
+    bag.scale.set(sx, sy, sz);
+    bag.castShadow = true;
+    bag.receiveShadow = true;
+    addCartoonOutline(bag, 1.06);
+    group.add(bag);
+
+    const knot = new THREE.Mesh(knotGeo, mat);
+    knot.position.set(bx, by + sy * 0.42 + 0.06, bz);
+    knot.rotation.z = bx * -0.45;
+    addCartoonOutline(knot, 1.08);
+    group.add(knot);
+
+    const tie = new THREE.Mesh(ringGeo, tieMat);
+    tie.rotation.x = Math.PI / 2;
+    tie.position.set(bx, by + sy * 0.35, bz);
+    group.add(tie);
+  }
+
+  // Spilled tin can detail near front edge for Looney Tunes alley charm
+  const can = new THREE.Mesh(canGeo, canMat);
+  can.rotation.z = Math.PI / 2;
+  can.rotation.y = 0.45;
+  can.position.set(0.32, 0.10, 0.48);
+  addCartoonOutline(can, 1.09);
+  const label = new THREE.Mesh(
+    getSharedGeometry('obs:tbag_label', () => new THREE.CylinderGeometry(0.104, 0.104, 0.11, 10)),
+    labelMat
+  );
+  can.add(label);
+  group.add(can);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'trashbags',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.72,
+    halfDepth: 0.56,
+    minY: 0,
+    maxY: 0.94,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: false,
+    hit: false,
+  };
+}
+
+export function createMilkCratesObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const colors = [
+    getToonMaterial(0x2563eb),
+    getToonMaterial(0xf97316),
+    getToonMaterial(0x10b981),
+  ];
+  const trimMat = getToonMaterial(0x1e293b);
+  const bottleMat = getToonMaterial(0xf8fafc);
+
+  const crateGeo = getSharedGeometry('obs:mcrate_box', () => new THREE.BoxGeometry(0.62, 0.44, 0.62));
+  const rimGeo = getSharedGeometry('obs:mcrate_rim', () => new THREE.BoxGeometry(0.66, 0.08, 0.66));
+  const bottleGeo = getSharedGeometry('obs:mcrate_bot', () => new THREE.CylinderGeometry(0.08, 0.08, 0.24, 8));
+
+  const offsets = spanLanes === 2 ? [-1.15, -0.38, 0.40, 1.15] : [-0.34, 0.34];
+  offsets.forEach((ox, idx) => {
+    const mat = colors[idx % colors.length];
+    const base = new THREE.Mesh(crateGeo, mat);
+    base.position.set(ox, 0.22, 0);
+    base.castShadow = true;
+    base.receiveShadow = true;
+    addCartoonOutline(base, 1.06);
+    const rim = new THREE.Mesh(rimGeo, trimMat);
+    rim.position.set(0, 0.19, 0);
+    base.add(rim);
+    group.add(base);
+
+    if (idx % 2 === 0) {
+      const top = new THREE.Mesh(crateGeo, colors[(idx + 1) % colors.length]);
+      top.position.set(ox, 0.66, 0);
+      top.rotation.y = (idx - 0.5) * 0.16;
+      top.castShadow = true;
+      addCartoonOutline(top, 1.06);
+      const tRim = new THREE.Mesh(rimGeo, trimMat);
+      tRim.position.set(0, 0.19, 0);
+      top.add(tRim);
+      group.add(top);
+    } else {
+      for (const bx of [-0.12, 0.12]) {
+        const bottle = new THREE.Mesh(bottleGeo, bottleMat);
+        bottle.position.set(ox + bx, 0.54, 0);
+        addCartoonOutline(bottle, 1.08);
+        group.add(bottle);
+      }
+    }
+  });
+
+  return {
+    id: nextObstacleId++,
+    kind: 'milkcrates',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: spanLanes === 2 ? 1.56 : 0.72,
+    halfDepth: 0.46,
+    minY: 0,
+    maxY: 0.92,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: false,
+    hit: false,
+  };
+}
+
+export function createSawhorseObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const totalWidth = spanLanes === 2 ? 3.55 : 1.52;
+  const yellowMat = getToonMaterial(0xfacc15);
+  const blackMat = getToonMaterial(0x1f2937);
+  const woodMat = getToonMaterial(0xd97706);
+  const beaconMat = getSharedBasicMaterial({ color: 0xff922b });
+
+  const legGeo = getSharedGeometry('obs:saw_leg', () => new THREE.BoxGeometry(0.11, 0.98, 0.11));
+  const stripeGeo = getSharedGeometry('obs:saw_stripe', () => new THREE.BoxGeometry(0.28, 0.28, 0.15));
+  const beaconGeo = getSharedGeometry('obs:saw_beacon', () => new THREE.SphereGeometry(0.12, 8, 8));
+  const boardGeo = getSharedGeometry(
+    `obs:saw_board_${spanLanes}`,
+    () => new THREE.BoxGeometry(totalWidth, 0.26, 0.12)
+  );
+
+  const board = new THREE.Mesh(boardGeo, yellowMat);
+  board.position.set(0, 0.72, 0);
+  board.castShadow = true;
+  addCartoonOutline(board, 1.045);
+  group.add(board);
+
+  // Diagonal-feel alternating black hazard stripes along top bar
+  const stripeCount = spanLanes === 2 ? 7 : 3;
+  for (let i = 0; i < stripeCount; i++) {
+    const sx = -totalWidth / 2 + 0.28 + (i * (totalWidth - 0.56)) / Math.max(1, stripeCount - 1);
+    const st = new THREE.Mesh(stripeGeo, blackMat);
+    st.position.set(sx, 0.72, 0);
+    st.rotation.z = 0.24;
+    st.scale.set(0.75, 0.92, 1.04);
+    group.add(st);
+  }
+
+  for (const side of [-1, 1]) {
+    const lx = side * (totalWidth / 2 - 0.20);
+    for (const zDir of [-1, 1]) {
+      const leg = new THREE.Mesh(legGeo, woodMat);
+      leg.position.set(lx, 0.45, zDir * 0.22);
+      leg.rotation.x = zDir * -0.26;
+      leg.castShadow = true;
+      addCartoonOutline(leg, 1.06);
+      group.add(leg);
+    }
+    const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+    beacon.position.set(lx, 0.94, 0);
+    addCartoonOutline(beacon, 1.12);
+    group.add(beacon);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'sawhorse',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: spanLanes === 2 ? 1.68 : 0.74,
+    halfDepth: 0.36,
+    minY: 0,
+    maxY: 0.96,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: false,
+    hit: false,
+  };
+}
+
+export function createAlleyPipeObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const totalWidth = spanLanes === 2 ? 3.85 : 1.92;
+  const rustMat = getToonMaterial(0x9a4a2c);
+  const ironMat = getToonMaterial(0x334155);
+  const flangeMat = getToonMaterial(0x64748b);
+  const neonMat = getSharedBasicMaterial({ color: 0xfde047 });
+  const valveMat = getToonMaterial(0xef4444);
+
+  const postGeo = getSharedGeometry('obs:apipe_post', () => new THREE.CylinderGeometry(0.095, 0.12, 2.38, 8));
+  const footGeo = getSharedGeometry('obs:apipe_foot', () => new THREE.BoxGeometry(0.32, 0.14, 0.32));
+  const pipeGeo = getSharedGeometry(
+    `obs:apipe_bar_${spanLanes}`,
+    () => new THREE.CylinderGeometry(0.24, 0.24, totalWidth + 0.18, 12)
+  );
+  const flangeGeo = getSharedGeometry('obs:apipe_flange', () => new THREE.CylinderGeometry(0.31, 0.31, 0.12, 10));
+  const signGeo = getSharedGeometry(
+    `obs:apipe_sign_${spanLanes}`,
+    () => new THREE.BoxGeometry(totalWidth - 0.30, 0.42, 0.10)
+  );
+  const valveGeo = getSharedGeometry('obs:apipe_valve', () => new THREE.TorusGeometry(0.20, 0.045, 6, 12));
+
+  for (const side of [-1, 1]) {
+    const px = side * (totalWidth / 2);
+    const post = new THREE.Mesh(postGeo, ironMat);
+    post.position.set(px, 1.19, 0);
+    post.castShadow = true;
+    addCartoonOutline(post, 1.06);
+    group.add(post);
+
+    const foot = new THREE.Mesh(footGeo, flangeMat);
+    foot.position.set(px, 0.07, 0);
+    addCartoonOutline(foot, 1.06);
+    group.add(foot);
+  }
+
+  // Heavy overhead rusty fire-escape steam pipe (bottom edge cleanly above y = 0.75!)
+  const pipe = new THREE.Mesh(pipeGeo, rustMat);
+  pipe.rotation.z = Math.PI / 2;
+  pipe.position.set(0, 1.48, 0);
+  pipe.castShadow = true;
+  addCartoonOutline(pipe, 1.05);
+  group.add(pipe);
+
+  const flangePositions = spanLanes === 2 ? [-1.2, 0, 1.2] : [-0.45, 0.45];
+  for (const fx of flangePositions) {
+    const flange = new THREE.Mesh(flangeGeo, flangeMat);
+    flange.rotation.z = Math.PI / 2;
+    flange.position.set(fx, 1.48, 0);
+    addCartoonOutline(flange, 1.06);
+    group.add(flange);
+  }
+
+  // Bright overhead neon/amber arch strip so slide clearance reads instantly on mobile twilight screens
+  const sign = new THREE.Mesh(signGeo, ironMat);
+  sign.position.set(0, 2.08, 0.06);
+  addCartoonOutline(sign, 1.045);
+  group.add(sign);
+  const glow = new THREE.Mesh(
+    getSharedGeometry(
+      `obs:apipe_glow_${spanLanes}`,
+      () => new THREE.BoxGeometry(totalWidth - 0.48, 0.14, 0.12)
+    ),
+    neonMat
+  );
+  glow.position.set(0, 2.08, 0.08);
+  group.add(glow);
+
+  // Red cartoon shutoff valve wheel on right side
+  const valve = new THREE.Mesh(valveGeo, valveMat);
+  valve.position.set(totalWidth / 2 - 0.34, 1.50, 0.30);
+  addCartoonOutline(valve, 1.09);
+  group.add(valve);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'alley_pipe',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: spanLanes === 2 ? 1.82 : 0.88,
+    halfDepth: 0.34,
+    minY: 0.75,
+    maxY: 2.42,
+    severity: 'stumble',
+    action: 'slide',
+    speed: 0,
+    activated: false,
+    hit: false,
+  };
+}
+
+export function createDumpsterObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const bodyMat = getToonMaterial(0x1f8a70);
+  const ribMat = getToonMaterial(0x166353);
+  const lidMat = getToonMaterial(0x273043);
+  const bagMat = getToonMaterial(0x1e293b);
+  const stripeMat = getToonMaterial(0xfacc15);
+
+  const body = new THREE.Mesh(
+    getSharedGeometry('obs:dump_body', () => new THREE.BoxGeometry(1.56, 1.54, 1.38)),
+    bodyMat
+  );
+  body.position.set(0, 0.90, 0);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  addCartoonOutline(body, 1.045);
+  group.add(body);
+
+  // Side reinforcement ribs & safety stripe
+  const stripe = new THREE.Mesh(
+    getSharedGeometry('obs:dump_stripe', () => new THREE.BoxGeometry(1.60, 0.14, 1.42)),
+    stripeMat
+  );
+  stripe.position.set(0, 0.62, 0);
+  group.add(stripe);
+
+  const rim = new THREE.Mesh(
+    getSharedGeometry('obs:dump_rim', () => new THREE.BoxGeometry(1.66, 0.14, 1.48)),
+    ribMat
+  );
+  rim.position.set(0, 1.66, 0);
+  addCartoonOutline(rim, 1.045);
+  group.add(rim);
+
+  // Propped-open dark steel lid showing overflowing alley trash bags!
+  const lid = new THREE.Mesh(
+    getSharedGeometry('obs:dump_lid', () => new THREE.BoxGeometry(1.60, 0.10, 1.36)),
+    lidMat
+  );
+  lid.position.set(0, 2.04, -0.34);
+  lid.rotation.x = 0.56;
+  addCartoonOutline(lid, 1.05);
+  group.add(lid);
+
+  const puffGeo = getSharedGeometry('obs:dump_bag', () => new THREE.DodecahedronGeometry(0.32, 0));
+  for (const [bx, by, bz] of [
+    [-0.36, 1.84, 0.22],
+    [0.28, 1.88, 0.14],
+    [0.02, 1.96, 0.04],
+  ] as [number, number, number][]) {
+    const b = new THREE.Mesh(puffGeo, bagMat);
+    b.position.set(bx, by, bz);
+    addCartoonOutline(b, 1.07);
+    group.add(b);
+  }
+
+  // 4 stubby steel caster wheels
+  const wheelGeo = getSharedGeometry('obs:dump_wheel', () => new THREE.CylinderGeometry(0.14, 0.14, 0.12, 8));
+  for (const [wx, wz] of [
+    [-0.58, 0.48],
+    [0.58, 0.48],
+    [-0.58, -0.48],
+    [0.58, -0.48],
+  ] as [number, number][]) {
+    const w = new THREE.Mesh(wheelGeo, lidMat);
+    w.rotation.z = Math.PI / 2;
+    w.position.set(wx, 0.14, wz);
+    group.add(w);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'dumpster',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.78,
+    halfDepth: 0.72,
+    minY: 0,
+    maxY: 2.38,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: false,
+    hit: false,
+  };
+}
+
+export function createCardboardStackObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const boxMats = [
+    getToonMaterial(0xc8935b),
+    getToonMaterial(0xb87e48),
+    getToonMaterial(0xd7a670),
+  ];
+  const tapeMat = getToonMaterial(0xfef08a);
+  const labelMat = getToonMaterial(0xef4444);
+
+  const unitBox = getSharedGeometry('obs:cbox_unit', () => new THREE.BoxGeometry(1, 1, 1));
+  const tapeGeo = getSharedGeometry('obs:cbox_tape', () => new THREE.BoxGeometry(1.03, 0.12, 0.22));
+  const labelGeo = getSharedGeometry('obs:cbox_label', () => new THREE.BoxGeometry(0.28, 0.22, 1.03));
+
+  const layers: [number, number, number, number, number, number, number][] = [
+    [0, 0.42, 0, 1.38, 0.84, 1.18, 0.0],
+    [0.08, 1.22, -0.04, 1.16, 0.76, 1.02, 0.14],
+    [-0.10, 1.94, 0.05, 0.94, 0.68, 0.88, -0.18],
+  ];
+  layers.forEach(([x, y, z, w, h, d, ry], idx) => {
+    const b = new THREE.Mesh(unitBox, boxMats[idx % boxMats.length]);
+    b.position.set(x, y, z);
+    b.scale.set(w, h, d);
+    b.rotation.y = ry;
+    b.castShadow = true;
+    b.receiveShadow = true;
+    addCartoonOutline(b, 1.05);
+    group.add(b);
+
+    const tape = new THREE.Mesh(tapeGeo, tapeMat);
+    tape.position.set(x, y + h * 0.44, z);
+    tape.scale.set(w, 1, 1);
+    tape.rotation.y = ry;
+    group.add(tape);
+
+    if (idx === 1) {
+      const label = new THREE.Mesh(labelGeo, labelMat);
+      label.position.set(x, y, z);
+      label.scale.set(1, 1, d);
+      label.rotation.y = ry;
+      group.add(label);
+    }
+  });
+
+  return {
+    id: nextObstacleId++,
+    kind: 'cardboard_stack',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.72,
+    halfDepth: 0.66,
+    minY: 0,
+    maxY: 2.36,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: false,
+    hit: false,
+  };
+}
+
+export function createNewsstandObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const baseMat = getToonMaterial(0x1f3a52);
+  const shutterMat = getToonMaterial(0x94a3b8);
+  const awningRedMat = getToonMaterial(0xd62828);
+  const awningCreamMat = getToonMaterial(0xfff3d1);
+  const signGlowMat = getSharedBasicMaterial({ color: 0xfde68a });
+  const trimMat = getToonMaterial(0x283044);
+
+  const kiosk = new THREE.Mesh(
+    getSharedGeometry('obs:news_body', () => new THREE.BoxGeometry(1.56, 1.98, 1.24)),
+    baseMat
+  );
+  kiosk.position.set(0, 0.99, 0);
+  kiosk.castShadow = true;
+  kiosk.receiveShadow = true;
+  addCartoonOutline(kiosk, 1.045);
+  group.add(kiosk);
+
+  // Roll-down steel shutter facing Totoro (+Z)
+  const shutter = new THREE.Mesh(
+    getSharedGeometry('obs:news_shutter', () => new THREE.BoxGeometry(1.26, 1.08, 0.10)),
+    shutterMat
+  );
+  shutter.position.set(0, 1.20, 0.61);
+  addCartoonOutline(shutter, 1.05);
+  group.add(shutter);
+
+  // Striped red/cream awning overhanging the shutter
+  const stripeGeo = getSharedGeometry('obs:news_stripe', () => new THREE.BoxGeometry(0.32, 0.34, 0.56));
+  for (let i = 0; i < 5; i++) {
+    const aw = new THREE.Mesh(stripeGeo, i % 2 === 0 ? awningRedMat : awningCreamMat);
+    aw.position.set(-0.64 + i * 0.32, 1.96, 0.68);
+    aw.rotation.x = 0.34;
+    addCartoonOutline(aw, 1.05);
+    group.add(aw);
+  }
+
+  // Glowing midnight "NEWS" roof lightbox sign
+  const signBox = new THREE.Mesh(
+    getSharedGeometry('obs:news_sign', () => new THREE.BoxGeometry(1.36, 0.38, 0.44)),
+    trimMat
+  );
+  signBox.position.set(0, 2.24, 0.12);
+  addCartoonOutline(signBox, 1.05);
+  group.add(signBox);
+  const signFace = new THREE.Mesh(
+    getSharedGeometry('obs:news_face', () => new THREE.BoxGeometry(1.20, 0.24, 0.48)),
+    signGlowMat
+  );
+  signFace.position.set(0, 2.24, 0.12);
+  group.add(signFace);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'newsstand',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.78,
+    halfDepth: 0.70,
+    minY: 0,
+    maxY: 2.44,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: false,
+    hit: false,
+  };
+}
+
+export function createSteamVentObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const maxHalfWidth = spanLanes === 2 ? 1.72 : 0.90;
+
+  const ironMat = getToonMaterial(0x334155);
+  const grateRimMat = getToonMaterial(0x64748b);
+  const warnOuterMat = getSharedBasicMaterial({
+    color: 0xfde047,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+  });
+  const warnInnerMat = getSharedBasicMaterial({
+    color: 0xf8fafc,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+  });
+
+  // Ground warning ring(s) clearly telegraphing steam eruption zone before geyser triggers
+  const warningRing = new THREE.Group();
+  const laneOffsets = spanLanes === 2 ? [-1.05, 1.05] : [0];
+  const outerRetGeo = getSharedGeometry('obs:steam_ret_o', () => new THREE.RingGeometry(0.68, 0.86, 24));
+  const innerRetGeo = getSharedGeometry('obs:steam_ret_i', () => new THREE.RingGeometry(0.28, 0.42, 20));
+  for (const ox of laneOffsets) {
+    const reticle = new THREE.Group();
+    reticle.position.set(ox, 0.036, 0);
+    const ro = new THREE.Mesh(outerRetGeo, warnOuterMat);
+    ro.rotation.x = -Math.PI / 2;
+    const ri = new THREE.Mesh(innerRetGeo, warnInnerMat);
+    ri.rotation.x = -Math.PI / 2;
+    reticle.add(ro, ri);
+    warningRing.add(reticle);
+  }
+  group.add(warningRing);
+
+  // Dark iron manhole grate rim + bars embedded flush in cobblestones
+  const rimGeo = getSharedGeometry('obs:steam_rim', () => new THREE.CylinderGeometry(0.56, 0.60, 0.14, 14));
+  const barGeo = getSharedGeometry('obs:steam_bar', () => new THREE.BoxGeometry(0.92, 0.05, 0.08));
+  const grateGroup = new THREE.Group();
+  for (const ox of laneOffsets) {
+    const rim = new THREE.Mesh(rimGeo, grateRimMat);
+    rim.position.set(ox, 0.05, 0);
+    addCartoonOutline(rim, 1.06);
+    grateGroup.add(rim);
+    for (const bz of [-0.22, 0, 0.22]) {
+      const bar = new THREE.Mesh(barGeo, ironMat);
+      bar.position.set(ox, 0.12, bz);
+      grateGroup.add(bar);
+    }
+  }
+  group.add(grateGroup);
+
+  // Bright white cartoon pressurized steam geyser plumes (shown during 'spraying')
+  const steamJets: THREE.Object3D[] = [];
+  const plumeMat = getSharedBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.90,
+    depthWrite: false,
+  });
+  const coneGeo = getSharedGeometry('obs:steam_cone', () => new THREE.ConeGeometry(0.46, 0.90, 10));
+  const puffGeo = getSharedGeometry('obs:steam_puff', () => new THREE.DodecahedronGeometry(0.32, 0));
+  for (const ox of laneOffsets) {
+    const jg = new THREE.Group();
+    jg.position.set(ox, 0.12, 0);
+    const plume = new THREE.Mesh(coneGeo, plumeMat);
+    plume.rotation.x = Math.PI;
+    plume.position.y = 0.44;
+    plume.renderOrder = 5;
+    jg.add(plume);
+    for (const [px, py, pz, ps] of [
+      [-0.22, 0.62, 0.08, 0.85],
+      [0.24, 0.56, -0.06, 0.82],
+      [0, 0.72, 0, 1.0],
+    ] as [number, number, number, number][]) {
+      const puff = new THREE.Mesh(puffGeo, plumeMat);
+      puff.position.set(px, py, pz);
+      puff.scale.setScalar(ps);
+      puff.renderOrder = 6;
+      jg.add(puff);
+    }
+    jg.visible = false;
+    group.add(jg);
+    steamJets.push(jg);
+  }
+
+  // Two staggered expanding bright white steam rings (per-ring mats disposed on segment cleanup)
+  const sprinklerRings: THREE.Mesh[] = [];
+  const ringGeo = getSharedGeometry('obs:steam_ring', () => new THREE.TorusGeometry(0.92, 0.095, 8, 24));
+  for (let i = 0; i < 2; i++) {
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: i === 0 ? 0xf8fafc : 0xfef08a,
+      transparent: true,
+      opacity: 0.90,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.30;
+    ring.visible = false;
+    ring.renderOrder = 4;
+    group.add(ring);
+    sprinklerRings.push(ring);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'steamvent',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.46,
+    halfDepth: 0.48,
+    minY: 0,
+    maxY: 0.42,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: false,
+    hit: false,
+    sprinklerState: 'idle',
+    sprinklerTimer: 0,
+    sprinklerHead: grateGroup,
+    sprinklerWarningRing: warningRing,
+    sprinklerRings,
+    sprinklerMaxHalfWidth: maxHalfWidth,
+    sprinklerJets: steamJets,
+    sprinklerSprayAccum: 0,
+  };
+}
+
+
 

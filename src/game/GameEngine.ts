@@ -2841,6 +2841,17 @@ export class GameEngine {
         );
       } else if (ev.type === 'minecart_dust') {
         this.particles.spawnDustPuff(ev.worldPos, 2);
+      } else if (ev.type === 'steamvent_warn') {
+        if (ev.playAudio) this.sound.playSteamHiss();
+        this.hud.spawnPopup(
+          'STEAM!',
+          '#f8fafc',
+          ev.worldPos.clone().add(new THREE.Vector3(0, 1.25, 0)),
+          1.05
+        );
+      } else if (ev.type === 'steamvent_spray') {
+        if (ev.playAudio) this.sound.playSteamHiss();
+        this.particles.spawnWindPuff(ev.worldPos, 6);
       }
     }
 
@@ -3767,11 +3778,28 @@ export class GameEngine {
             1.08
           );
         } else if (
+          obs.kind === 'steamvent' &&
+          obs.sprinklerState === 'spraying' &&
+          this.totoroS >= obs.s - 0.5 &&
+          prevTotoroS <= obs.s + 1.6 &&
+          Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.65 &&
+          Math.max(yAtHit, this.posY) >= obs.maxY
+        ) {
+          obs.cleared = true;
+          this.score += 30 * this.getScoreMultiplier();
+          this.hud.spawnPopup(
+            'STEAM HOP!',
+            '#fef08a',
+            this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.85, 0)),
+            1.08
+          );
+        } else if (
           (obs.kind === 'clothesline' ||
             obs.kind === 'gate' ||
             obs.kind === 'branch' ||
             obs.kind === 'minebeam' ||
-            obs.kind === 'ranchbar') &&
+            obs.kind === 'ranchbar' ||
+            obs.kind === 'alley_pipe') &&
           this.totoroS >= obs.s - 0.3 &&
           prevTotoroS <= obs.s + 1.5 &&
           Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.65 &&
@@ -3965,11 +3993,13 @@ export class GameEngine {
         const stumbleType =
           obs.kind === 'hydrant' || obs.kind === 'sprinkler'
             ? 'hydrant'
-            : obs.kind === 'rccar'
-              ? 'rccar'
-              : obs.kind === 'trashcan'
-                ? 'trashcan'
-                : 'other';
+            : obs.kind === 'steamvent'
+              ? 'steam'
+              : obs.kind === 'rccar'
+                ? 'rccar'
+                : obs.kind === 'trashcan'
+                  ? 'trashcan'
+                  : 'other';
         this.triggerStumble(obs.s, obs.centerX, stumbleType);
         if (this.state === 'CAPTURED') return true;
       }
@@ -3983,15 +4013,19 @@ export class GameEngine {
   private triggerStumble(
     obsS: number,
     obsX: number,
-    stumbleType: 'hydrant' | 'rccar' | 'trashcan' | 'other'
+    stumbleType: 'hydrant' | 'steam' | 'rccar' | 'trashcan' | 'other'
   ): void {
     const obsWorld = this.segmentPointToWorld(this.activeSegment, obsS, obsX, 0.5);
     const isHydrant = stumbleType === 'hydrant';
+    const isSteam = stumbleType === 'steam';
     const isRcCar = stumbleType === 'rccar';
     const isTrashcan = stumbleType === 'trashcan';
     if (isHydrant) {
       this.particles.spawnWaterSpray(obsWorld);
       this.sound.playHydrantSplash();
+    } else if (isSteam) {
+      this.particles.spawnWindPuff(obsWorld, 10);
+      this.sound.playSteamHiss();
     } else if (isRcCar) {
       this.sound.playRcBump();
     } else if (isTrashcan) {

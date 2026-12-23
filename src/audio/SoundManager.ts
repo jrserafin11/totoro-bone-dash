@@ -867,6 +867,48 @@ export class SoundManager {
     this.playNoise(0.18, 1650, 0.09);
   }
 
+  public playSteamHiss(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // High-contrast pressurized manhole steam hiss (filtered white noise + faint metallic grate ping)
+    const duration = 0.42;
+    const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      const env = i < sampleCount * 0.12 ? i / (sampleCount * 0.12) : 1 - (i - sampleCount * 0.12) / (sampleCount * 0.88);
+      data[i] = (Math.random() * 2 - 1) * Math.max(0, env);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(1400, now);
+    filter.frequency.exponentialRampToValueAtTime(3200, now + duration);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    src.connect(filter).connect(gain).connect(this.getSfxDestination(ctx));
+    src.start(now);
+
+    // Subtle grate pressure chime
+    const osc = ctx.createOscillator();
+    const og = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.14);
+    og.gain.setValueAtTime(0.07, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(og).connect(this.getSfxDestination(ctx));
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
   private getReadyContext(): AudioContext | null {
     if (this.muted || this.sfxMuted) return null;
     const ctx = this.ensureContext();

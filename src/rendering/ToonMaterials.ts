@@ -1771,33 +1771,36 @@ export function createAlleyRooftopTexture(): THREE.CanvasTexture {
   if (alleyRooftopTex) return alleyRooftopTex;
   const [canvas, ctx] = makeCanvas(512, 512);
 
-  // Cool silver-slate rooftop gravel bright enough for high-contrast twilight visibility
-  ctx.fillStyle = '#8b9cb8';
+  // Bright cool silver-slate tar-and-gravel rooftop runway for unmistakable twilight visibility
+  ctx.fillStyle = '#a3b3cc';
   ctx.fillRect(0, 0, 512, 512);
 
   for (let y = 0; y < 512; y += 64) {
-    ctx.fillStyle = y % 128 === 0 ? '#97a7c2' : '#8091ad';
+    ctx.fillStyle = y % 128 === 0 ? '#b0bfd6' : '#96a7c2';
     ctx.fillRect(0, y, 512, 64);
-    ctx.fillStyle = 'rgba(24, 28, 48, 0.18)';
+    ctx.fillStyle = 'rgba(24, 28, 48, 0.16)';
     ctx.fillRect(0, y + 61, 512, 3);
   }
 
-  // Subtle cartoon gravel speckles
-  for (let i = 0; i < 160; i++) {
+  // Crisp cartoon tar-and-gravel speckles
+  for (let i = 0; i < 180; i++) {
     const sx = (i * 73) % 504;
     const sy = (i * 137) % 504;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(241, 245, 249, 0.35)' : 'rgba(51, 65, 85, 0.25)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(248, 250, 252, 0.42)' : 'rgba(51, 65, 85, 0.24)';
     ctx.fillRect(sx, sy, 5, 4);
   }
 
-  // Crisp lane dividers & warm amber rooftop parapet trim
+  // Bright high-contrast rooftop runway border stripes & amber dashed lane dividers
   ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(10, 0, 12, 512);
-  ctx.fillRect(490, 0, 12, 512);
+  ctx.fillRect(10, 0, 14, 512);
+  ctx.fillRect(488, 0, 14, 512);
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillRect(26, 0, 6, 512);
+  ctx.fillRect(480, 0, 6, 512);
   for (const lx of [170, 342]) {
-    for (let y = 20; y < 512; y += 84) {
-      ctx.fillStyle = '#fde68a';
-      ctx.fillRect(lx - 4, y, 8, 42);
+    for (let y = 18; y < 512; y += 84) {
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(lx - 5, y, 10, 44);
     }
   }
 

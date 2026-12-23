@@ -566,7 +566,7 @@ export const STAGES: StageDef[] = [
     icon: '🌙',
     color: '#5c7cfa',
     available: true,
-    desc: 'Twilight cobblestones, rolling trash cans, falling pianos & rooftop chase!',
+    desc: 'Steam vents, rolling trash cans, falling pianos & city rooftop chase!',
     costBones: 60,
     costChickens: 0,
     costSalmon: 0,
@@ -1303,7 +1303,12 @@ export function shouldAwardGlideSkyHop(input: {
 }): boolean {
   if (!input.glideActive || input.obsCleared || input.obsHit) return false;
   if (input.obsKind === 'rccar' || input.obsKind === 'trashcan') return false;
-  if (input.obsKind === 'sprinkler' && input.obsSprinklerState === 'spraying') return false;
+  if (
+    (input.obsKind === 'sprinkler' || input.obsKind === 'steamvent') &&
+    input.obsSprinklerState === 'spraying'
+  ) {
+    return false;
+  }
   if (isSkyDropObstacleKind(input.obsKind) && (!input.obsActivated || input.obsMaxY > 2.2)) return false;
 
   const d0 = input.prevTotoroS - input.prevObsS;

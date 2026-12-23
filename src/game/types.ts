@@ -114,7 +114,15 @@ export type ObstacleKind =
   | 'tntbarrels'
   | 'stagecoach'
   | 'rollingboulder'
-  | 'minecart';
+  | 'minecart'
+  | 'trashbags'
+  | 'milkcrates'
+  | 'sawhorse'
+  | 'alley_pipe'
+  | 'dumpster'
+  | 'cardboard_stack'
+  | 'newsstand'
+  | 'steamvent';
 
 export type OncomingObstacleKind =
   | 'rccar'
@@ -210,7 +218,9 @@ export interface TrackHazardEvent {
     | 'rollingboulder_warn'
     | 'rollingboulder_dust'
     | 'minecart_warn'
-    | 'minecart_dust';
+    | 'minecart_dust'
+    | 'steamvent_warn'
+    | 'steamvent_spray';
   worldPos: THREE.Vector3;
   playAudio: boolean;
 }

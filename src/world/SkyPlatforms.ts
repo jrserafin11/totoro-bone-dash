@@ -803,6 +803,10 @@ interface Layer3MaterialSet {
   alleyParapet: THREE.MeshToonMaterial;
   alleyCap: THREE.MeshToonMaterial;
   alleyGlow: THREE.MeshBasicMaterial;
+  alleyFacade: THREE.MeshToonMaterial;
+  alleyWaterTowerWood: THREE.MeshToonMaterial;
+  alleyAcMetal: THREE.MeshToonMaterial;
+  alleySkylightGlass: THREE.MeshBasicMaterial;
   parkPost: THREE.MeshToonMaterial;
   canyonPost: THREE.MeshToonMaterial;
   vine: THREE.MeshToonMaterial;
@@ -865,6 +869,10 @@ function getLayer3Materials(): Layer3MaterialSet {
   const alleyParapet = makeLayer3Toon(0xffffff, createAlleyBrickTexture());
   const alleyCap = makeLayer3Toon(0xcbd5e1);
   const alleyGlow = makeLayer3Basic(0xfde68a);
+  const alleyFacade = makeLayer3Toon(0x4b425c, createAlleyBrickTexture());
+  const alleyWaterTowerWood = makeLayer3Toon(0xa46b3b);
+  const alleyAcMetal = makeLayer3Toon(0x94a3b8);
+  const alleySkylightGlass = makeLayer3Basic(0x7dd3fc);
   const parkPost = makeLayer3Toon(0x6b3e1b);
   const canyonPost = makeLayer3Toon(0x4b2814);
   const vine = makeLayer3Toon(0x3ca342);
@@ -890,6 +898,10 @@ function getLayer3Materials(): Layer3MaterialSet {
       alleyParapet,
       alleyCap,
       alleyGlow,
+      alleyFacade,
+      alleyWaterTowerWood,
+      alleyAcMetal,
+      alleySkylightGlass,
       parkPost,
       canyonPost,
       vine,
@@ -913,6 +925,10 @@ function getLayer3Materials(): Layer3MaterialSet {
     alleyParapet,
     alleyCap,
     alleyGlow,
+    alleyFacade,
+    alleyWaterTowerWood,
+    alleyAcMetal,
+    alleySkylightGlass,
     parkPost,
     canyonPost,
     vine,
@@ -1046,6 +1062,124 @@ export function createLayer3SkywayChunk(
     () => new THREE.ConeGeometry(0.21, 0.16, 8)
   );
 
+  if (isAlley) {
+    const facadeGeo = getSharedGeometry('l3:alley_facade_unit', () => new THREE.BoxGeometry(0.44, 1.68, 1));
+    const facadeWinGeo = getSharedGeometry('l3:alley_facade_win', () => new THREE.BoxGeometry(0.08, 0.56, 0.44));
+    const acBoxGeo = getSharedGeometry('l3:alley_ac_box', () => new THREE.BoxGeometry(0.86, 0.68, 1.18));
+    const acLouverGeo = getSharedGeometry('l3:alley_ac_louver', () => new THREE.BoxGeometry(0.90, 0.28, 0.86));
+    const acFanGeo = getSharedGeometry('l3:alley_ac_fan', () => new THREE.CylinderGeometry(0.28, 0.28, 0.12, 10));
+    const skylightFrameGeo = getSharedGeometry('l3:alley_sky_frame', () => new THREE.BoxGeometry(0.78, 0.22, 1.56));
+    const skylightPaneGeo = getSharedGeometry('l3:alley_sky_pane', () => new THREE.BoxGeometry(0.68, 0.12, 1.44));
+    const chimneyPotGeo = getSharedGeometry('l3:alley_chim_pot', () => new THREE.CylinderGeometry(0.11, 0.13, 0.30, 8));
+    const wtLegGeo = getSharedGeometry('l3:wt_leg', () => new THREE.CylinderGeometry(0.055, 0.075, 1.35, 6));
+    const wtDeckGeo = getSharedGeometry('l3:wt_deck', () => new THREE.BoxGeometry(1.42, 0.16, 1.42));
+    const wtBarrelGeo = getSharedGeometry('l3:wt_barrel', () => new THREE.CylinderGeometry(0.62, 0.62, 1.28, 12));
+    const wtHoopGeo = getSharedGeometry('l3:wt_hoop', () => new THREE.TorusGeometry(0.635, 0.036, 6, 14));
+    const wtRoofGeo = getSharedGeometry('l3:wt_roof', () => new THREE.ConeGeometry(0.76, 0.64, 12));
+
+    for (const side of [-1, 1]) {
+      // Deep upper-story brick facade apron dropping strictly outside |x| >= 4.2 (never blocks Layer 1/2 lanes)
+      const apron = new THREE.Mesh(facadeGeo, mats.alleyFacade);
+      apron.position.set(side * 4.42, LAYER3_SKYWAY_Y - 0.88, 0);
+      apron.scale.z = chunkLen;
+      addLayer3Outline(apron, 1.02, mats.outline);
+      group.add(apron);
+
+      // Tiny glowing rooftop-floor apartment windows along the outer upper-story brick apron
+      const winCount = Math.max(2, Math.floor(chunkLen / 4.2));
+      for (let w = 0; w < winCount; w++) {
+        const wz = -chunkLen / 2 + 2.1 + (w * (chunkLen - 4.2)) / Math.max(1, winCount - 1);
+        const lit = (w + (side > 0 ? 1 : 0)) % 3 !== 0;
+        const win = new THREE.Mesh(facadeWinGeo, lit ? mats.alleyGlow : mats.alleyTrim);
+        win.position.set(side * 4.65, LAYER3_SKYWAY_Y - 0.82, wz);
+        group.add(win);
+        const winIn = new THREE.Mesh(facadeWinGeo, lit ? mats.alleyGlow : mats.alleyTrim);
+        winIn.position.set(side * 4.19, LAYER3_SKYWAY_Y - 0.82, wz);
+        group.add(winIn);
+      }
+
+      // Outer rooftop props positioned strictly outside the 3 running lanes (|x| >= 4.3)
+      const propBayCount = Math.max(2, Math.round(chunkLen / 16));
+      for (let p = 0; p < propBayCount; p++) {
+        const zProp = -chunkLen / 2 + 5.2 + p * (chunkLen / propBayCount);
+        const slot = (p + (side > 0 ? 2 : 0)) % 4;
+        if (slot === 0) {
+          // Iconic wooden city rooftop water tower!
+          const wtGroup = new THREE.Group();
+          wtGroup.position.set(side * 4.88, LAYER3_SKYWAY_Y + 0.05, zProp);
+          for (const [lx, lz] of [
+            [-0.44, -0.44],
+            [0.44, -0.44],
+            [-0.44, 0.44],
+            [0.44, 0.44],
+          ] as [number, number][]) {
+            const leg = new THREE.Mesh(wtLegGeo, mats.alleyTrim);
+            leg.position.set(lx, 0.65, lz);
+            wtGroup.add(leg);
+          }
+          const wtDeck = new THREE.Mesh(wtDeckGeo, mats.alleyTrim);
+          wtDeck.position.set(0, 1.32, 0);
+          addLayer3Outline(wtDeck, 1.04, mats.outline);
+          wtGroup.add(wtDeck);
+          const barrel = new THREE.Mesh(wtBarrelGeo, mats.alleyWaterTowerWood);
+          barrel.position.set(0, 2.04, 0);
+          addLayer3Outline(barrel, 1.04, mats.outline);
+          wtGroup.add(barrel);
+          for (const hy of [1.72, 2.34]) {
+            const hoop = new THREE.Mesh(wtHoopGeo, mats.alleyTrim);
+            hoop.rotation.x = Math.PI / 2;
+            hoop.position.set(0, hy, 0);
+            wtGroup.add(hoop);
+          }
+          const roof = new THREE.Mesh(wtRoofGeo, mats.alleyTrim);
+          roof.position.set(0, 3.00, 0);
+          addLayer3Outline(roof, 1.05, mats.outline);
+          wtGroup.add(roof);
+          group.add(wtGroup);
+        } else if (slot === 1) {
+          // Chunky galvanized steel rooftop AC vent box
+          const ac = new THREE.Group();
+          ac.position.set(side * 4.62, LAYER3_SKYWAY_Y + 0.36, zProp);
+          const box = new THREE.Mesh(acBoxGeo, mats.alleyAcMetal);
+          addLayer3Outline(box, 1.05, mats.outline);
+          const louver = new THREE.Mesh(acLouverGeo, mats.alleyTrim);
+          const fan = new THREE.Mesh(acFanGeo, mats.alleyTrim);
+          fan.position.set(0, 0.38, 0);
+          ac.add(box, louver, fan);
+          group.add(ac);
+        } else if (slot === 2) {
+          // Glowing glass rooftop skylight frame
+          const sky = new THREE.Group();
+          sky.position.set(side * 4.58, LAYER3_SKYWAY_Y + 0.14, zProp);
+          const frame = new THREE.Mesh(skylightFrameGeo, mats.alleyTrim);
+          addLayer3Outline(frame, 1.04, mats.outline);
+          const pane = new THREE.Mesh(skylightPaneGeo, mats.alleySkylightGlass);
+          pane.position.set(0, 0.14, 0);
+          pane.rotation.z = side * -0.14;
+          sky.add(frame, pane);
+          group.add(sky);
+        } else {
+          // Brick chimney with stone cap and twin clay pots
+          const ch = new THREE.Group();
+          ch.position.set(side * 4.48, LAYER3_SKYWAY_Y + 0.42, zProp);
+          const shaft = new THREE.Mesh(chimneyGeo, mats.alleyParapet);
+          addLayer3Outline(shaft, 1.05, mats.outline);
+          const chCap = new THREE.Mesh(chimneyCapGeo, mats.alleyCap);
+          chCap.position.set(0, 0.56, 0);
+          addLayer3Outline(chCap, 1.06, mats.outline);
+          ch.add(shaft, chCap);
+          for (const pz of [-0.14, 0.14]) {
+            const pot = new THREE.Mesh(chimneyPotGeo, mats.alleyWaterTowerWood);
+            pot.position.set(0, 0.74, pz);
+            addLayer3Outline(pot, 1.08, mats.outline);
+            ch.add(pot);
+          }
+          group.add(ch);
+        }
+      }
+    }
+  }
+
   for (const side of [-1, 1]) {
     const beam = new THREE.Mesh(beamGeo, trimMat);
     beam.position.set(side * (TRACK_WIDTH / 2 + 0.10), LAYER3_SKYWAY_Y - 0.18, 0);
@@ -1055,14 +1189,14 @@ export function createLayer3SkywayChunk(
 
     if (isAlley) {
       const parapet = new THREE.Mesh(parapetGeo, mats.alleyParapet);
-      parapet.position.set(side * (TRACK_WIDTH / 2 + 0.04), LAYER3_SKYWAY_Y + 0.24, 0);
+      parapet.position.set(side * (TRACK_WIDTH / 2 + 0.08), LAYER3_SKYWAY_Y + 0.26, 0);
       parapet.scale.z = chunkLen;
       addLayer3Outline(parapet, 1.03, mats.outline);
       group.add(parapet);
 
       const cap = new THREE.Mesh(railGeo, railMat);
-      cap.position.set(side * (TRACK_WIDTH / 2 + 0.04), LAYER3_SKYWAY_Y + 0.52, 0);
-      cap.scale.set(1.9, 0.9, chunkLen);
+      cap.position.set(side * (TRACK_WIDTH / 2 + 0.08), LAYER3_SKYWAY_Y + 0.55, 0);
+      cap.scale.set(2.1, 0.95, chunkLen);
       addLayer3Outline(cap, 1.03, mats.outline);
       group.add(cap);
     } else {
@@ -1163,24 +1297,13 @@ export function createLayer3SkywayChunk(
         addLayer3Outline(cap, 1.07, mats.outline);
         group.add(cap);
       } else if (isAlley) {
-        // Outer rooftop chimneys & glowing skylight accents strictly outside lane edges
+        // Warm parapet sconce accents strictly outside lane edges
         const ox = side * (TRACK_WIDTH / 2 + 0.42);
-        if (i % 2 === 0) {
-          const ch = new THREE.Mesh(chimneyGeo, mats.alleyParapet);
-          ch.position.set(ox, LAYER3_SKYWAY_Y + 0.42, zLocal);
-          addLayer3Outline(ch, 1.05, mats.outline);
-          group.add(ch);
-
-          const chCap = new THREE.Mesh(chimneyCapGeo, mats.alleyCap);
-          chCap.position.set(ox, LAYER3_SKYWAY_Y + 0.96, zLocal);
-          addLayer3Outline(chCap, 1.06, mats.outline);
-          group.add(chCap);
-        } else {
-          const sky = new THREE.Mesh(skylightGeo, mats.alleyGlow);
-          sky.position.set(ox, LAYER3_SKYWAY_Y + 0.56, zLocal);
-          addLayer3Outline(sky, 1.06, mats.outline);
-          group.add(sky);
-        }
+        const sconce = new THREE.Mesh(skylightGeo, mats.alleyGlow);
+        sconce.position.set(ox, LAYER3_SKYWAY_Y + 0.36, zLocal);
+        sconce.scale.set(0.55, 0.85, 0.42);
+        addLayer3Outline(sconce, 1.06, mats.outline);
+        group.add(sconce);
       } else if (i < bayCount) {
         // Outer Canyon X-braces kept strictly outside |x| = 4.5
         const nextZ = -chunkLen / 2 + 1.2 + ((i + 1) * (chunkLen - 2.4)) / bayCount;
