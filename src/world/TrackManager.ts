@@ -2116,7 +2116,7 @@ export class TrackManager {
     const hasIncomingLayer3ForDetour =
       layer3Carryover.remainingSkywayMeters > 0 || layer3Carryover.dropOffClearUntilS > 0;
     if (
-      biome !== 'alps' &&
+      !slopeProfile &&
       !isFirst &&
       !isQuickTurn &&
       length >= DETOUR_MIN_SEG_LEN &&
@@ -2173,7 +2173,8 @@ export class TrackManager {
         isFirst,
         isQuickTurn,
         slopeProfile,
-        isStraightContinuation
+        isStraightContinuation,
+        detourCutout
       );
     } else {
       this.buildCanyonScenery(
@@ -3788,7 +3789,8 @@ export class TrackManager {
     isFirst: boolean,
     isQuickTurn: boolean,
     slopeProfile: SlopeProfile | null,
-    isStraightContinuation = false
+    isStraightContinuation = false,
+    detourCutout: DetourSceneryCutout | null = null
   ): void {
     const isStraight = junctionKind === 'straight';
     const unitBoxGeo = getSharedGeometry('alps:unit_box', () => new THREE.BoxGeometry(1, 1, 1));
@@ -3831,20 +3833,60 @@ export class TrackManager {
       group.add(startRoad);
     }
 
-    // Bright snowy ground aprons flanking the icy glacier-blue ski road
+    // Bright snowy ground aprons flanking the ski road (carved around Secret Glacier Ice Cave gully!)
     const apronW = isQuickTurn ? 16 : 28;
     const apronInnerX = TRACK_WIDTH / 2 + 0.1;
+    const apronOuterX = apronInnerX + apronW;
     const apronLen = totalLen + (isStraight ? 0 : 14);
     const apronCenterZ = isStraight ? centerZ : centerZ - 7;
-    for (const side of [-1, 1] as const) {
+    const makeSnowApronPatch = (w: number, l: number, x: number, z: number) => {
+      if (w < 0.2 || l < 0.2) return;
       const apron = new THREE.Mesh(unitBoxGeo, snowMat);
-      apron.position.set(side * (apronInnerX + apronW / 2), -0.16, apronCenterZ);
-      apron.scale.set(apronW, 0.22, apronLen);
+      apron.position.set(x, -0.16, z);
+      apron.scale.set(w, 0.22, l);
       apron.receiveShadow = true;
       group.add(apron);
+    };
+    for (const side of [-1, 1] as const) {
+      if (detourCutout && detourCutout.side === side && !slopeProfile) {
+        const gStart = Math.max(0, detourCutout.gullyStartS);
+        const gEnd = Math.min(length, detourCutout.gullyEndS);
+        const startS = isFirst ? -14 : 0;
+        const endS = isStraight ? length : length + 14;
+        const beforeLen = gStart - startS;
+        if (beforeLen > 0.2) {
+          makeSnowApronPatch(
+            apronW,
+            beforeLen,
+            side * (apronInnerX + apronW / 2),
+            -(startS + beforeLen / 2)
+          );
+        }
+        const afterLen = endS - gEnd;
+        if (afterLen > 0.2) {
+          makeSnowApronPatch(
+            apronW,
+            afterLen,
+            side * (apronInnerX + apronW / 2),
+            -(gEnd + afterLen / 2)
+          );
+        }
+        const outerStripW = apronOuterX - DETOUR_GULLY_OUTER_X;
+        const gullyLen = gEnd - gStart;
+        if (outerStripW > 0.2 && gullyLen > 0.2) {
+          makeSnowApronPatch(
+            outerStripW,
+            gullyLen,
+            side * (DETOUR_GULLY_OUTER_X + outerStripW / 2),
+            -(gStart + gullyLen / 2)
+          );
+        }
+      } else {
+        makeSnowApronPatch(apronW, apronLen, side * (apronInnerX + apronW / 2), apronCenterZ);
+      }
     }
 
-    // Snowbank side curbs — sloped seamlessly when segment has a C1 SlopeProfile
+    // Snowbank side curbs — sloped seamlessly when segment has a C1 SlopeProfile, split cleanly for detour gap when flat
     if (slopeProfile) {
       const steps = Math.max(20, Math.round(length / 2.2));
       const curbGeoL = this.createSlopedCurbGeometry(0.56, 0.22, length, slopeProfile, steps);
@@ -3874,17 +3916,43 @@ export class TrackManager {
       driftR.receiveShadow = true;
       group.add(driftR);
     } else {
-      for (const side of [-1, 1] as const) {
+      const addSnowCurbRun = (side: -1 | 1, runCenterZ: number, runLen: number) => {
+        if (runLen < 0.2) return;
         const curb = new THREE.Mesh(unitBoxGeo, curbMat);
-        curb.position.set(side * (TRACK_WIDTH / 2 + 0.28), 0.11, centerZ);
-        curb.scale.set(0.56, 0.24, totalLen);
+        curb.position.set(side * (TRACK_WIDTH / 2 + 0.28), 0.11, runCenterZ);
+        curb.scale.set(0.56, 0.24, runLen);
         curb.receiveShadow = true;
         group.add(curb);
+      };
+      for (const side of [-1, 1] as const) {
+        if (detourCutout && detourCutout.side === side) {
+          const gStart = Math.max(0, detourCutout.gullyStartS);
+          const gEnd = Math.min(length, detourCutout.gullyEndS);
+          const walkStart = isFirst ? -14 : 0;
+          const beforeLen = gStart - walkStart;
+          if (beforeLen > 0.2) {
+            addSnowCurbRun(side, -(walkStart + beforeLen / 2), beforeLen);
+          }
+          const afterLen = length - gEnd;
+          if (afterLen > 0.2) {
+            addSnowCurbRun(side, -(gEnd + afterLen / 2), afterLen);
+          }
+        } else {
+          addSnowCurbRun(side, centerZ, totalLen);
+        }
       }
     }
 
     // Low wooden snow-fence rail along corner setback zones (zero camera blocking!)
     const addCornerSetbackFence = (side: -1 | 1, startS: number, endS: number) => {
+      if (
+        detourCutout &&
+        detourCutout.side === side &&
+        endS >= detourCutout.gullyStartS - 2 &&
+        startS <= detourCutout.gullyEndS + 2
+      ) {
+        return;
+      }
       const span = endS - startS;
       if (span < 1.5) return;
       const midS = (startS + endS) * 0.5;
@@ -3932,6 +4000,14 @@ export class TrackManager {
         const isTurningSide = side < 0 ? turnLeftOpen : turnRightOpen;
         const endSetbackLimit = isTurningSide ? length - 11.5 : length - 4.0;
         if (propEndS > endSetbackLimit) {
+          continue;
+        }
+        if (
+          detourCutout &&
+          detourCutout.side === side &&
+          cursor + step >= detourCutout.gullyStartS - 8 &&
+          cursor <= detourCutout.gullyEndS + 8
+        ) {
           continue;
         }
 

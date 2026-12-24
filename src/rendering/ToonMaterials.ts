@@ -2382,6 +2382,59 @@ export function createDetourTrailTexture(biome: BiomeId): THREE.CanvasTexture {
         ctx.stroke();
       }
     }
+  } else if (biome === 'alps') {
+    // High-contrast icy-slate & packed-snow cave trail (cream-ivory bones pop sharply!)
+    ctx.fillStyle = '#dbeafe';
+    ctx.fillRect(0, 0, 256, 512);
+
+    // Rich alpine slate-blue trail bed
+    ctx.fillStyle = '#4f6b8a';
+    ctx.fillRect(20, 0, 216, 512);
+
+    // Crisp dark-ink frosted border edges separating trail from bright roadside snow
+    ctx.fillStyle = '#182235';
+    ctx.fillRect(16, 0, 6, 512);
+    ctx.fillRect(234, 0, 6, 512);
+
+    // Subtle icy glint streaks & frosted stepping slabs
+    const slabTones = ['#5f7d9e', '#4f6b8a', '#445e7b'];
+    const rows = 8;
+    const rowH = 512 / rows;
+    for (let r = 0; r < rows; r++) {
+      const y = r * rowH + 5;
+      const cols = r % 2 === 0 ? 2 : 3;
+      const pad = 28;
+      const innerW = 256 - pad * 2;
+      const colW = innerW / cols;
+      for (let c = 0; c < cols; c++) {
+        const sx = pad + c * colW + 4;
+        const sw = colW - 8;
+        const sh = rowH - 12;
+        ctx.fillStyle = slabTones[(r * 2 + c) % slabTones.length];
+        ctx.beginPath();
+        ctx.roundRect(sx, y, sw, sh, 8);
+        ctx.fill();
+
+        // Crisp frost edge highlight (subtle, non-glowing)
+        ctx.fillStyle = 'rgba(219, 234, 254, 0.34)';
+        ctx.fillRect(sx + 5, y + 3, sw - 10, 5);
+
+        ctx.strokeStyle = '#182235';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+    }
+
+    // Diagonal light packed-snow wisps dusted along edges
+    ctx.fillStyle = 'rgba(238, 246, 253, 0.45)';
+    for (let y = 24; y < 512; y += 96) {
+      ctx.beginPath();
+      ctx.ellipse(32, y, 16, 9, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(224, y + 48, 16, 9, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
   } else {
     // Dusty desert canyon mine trail with weathered wooden ties & twin iron rails
     ctx.fillStyle = '#b45d36';

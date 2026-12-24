@@ -387,16 +387,19 @@ export function createLongDogSnakeMinigame(): MinigameModule {
   return {
     id: 'long_dog_snake',
     label: 'Long-Dog Snake',
-    supportedStages: ['park', 'canyon', 'alley'],
+    supportedStages: ['park', 'canyon', 'alley', 'alps'],
     mount(ctx, complete): MinigameHandle {
       const isPark = ctx.stageId === 'park';
       const isAlley = ctx.stageId === 'alley';
-      const themeClass = isPark ? 'is-park' : isAlley ? 'is-alley' : 'is-canyon';
+      const isAlps = ctx.stageId === 'alps';
+      const themeClass = isPark ? 'is-park' : isAlley ? 'is-alley' : isAlps ? 'is-alps' : 'is-canyon';
       const titleLabel = isPark
         ? '🌿 GARDEN HEDGE TUNNEL'
         : isAlley
           ? '🌙 ALLEY CELLAR'
-          : '⛏️ ACME GOLD MINE';
+          : isAlps
+            ? '❄️ GLACIER ICE CAVE'
+            : '⛏️ ACME GOLD MINE';
       const state = createLongDogSnakeState();
       const mult = Math.max(1, ctx.scoreMultiplier);
 
@@ -668,6 +671,88 @@ export function createLongDogSnakeMinigame(): MinigameModule {
             ctx2d.stroke();
 
             ctx2d.fillStyle = '#fff3b0';
+            ctx2d.beginPath();
+            ctx2d.arc(cx - 1, cy - 1, Math.max(2, border * 0.11), 0, Math.PI * 2);
+            ctx2d.fill();
+          }
+        } else if (isAlps) {
+          // Snowy Alps Cozy Glacier Ice Cavern border
+          ctx2d.fillStyle = '#1e3a5f';
+          ctx2d.fillRect(0, 0, boardPx, boardPx);
+
+          // Faceted cyan ice-crystal bevel frame
+          ctx2d.strokeStyle = '#38bdf8';
+          ctx2d.lineWidth = Math.max(2.5, border * 0.28);
+          ctx2d.strokeRect(border * 0.34, border * 0.34, boardPx - border * 0.68, boardPx - border * 0.68);
+          ctx2d.strokeStyle = '#18181b';
+          ctx2d.lineWidth = 2;
+          ctx2d.strokeRect(border * 0.16, border * 0.16, boardPx - border * 0.32, boardPx - border * 0.32);
+
+          // Subtle crystalline triangular facets along border edges
+          const facetStep = Math.max(24, Math.round(border * 1.4));
+          for (let fx = 8; fx < boardPx - 8; fx += facetStep) {
+            ctx2d.fillStyle = fx % (facetStep * 2) === 8 ? 'rgba(125, 211, 252, 0.55)' : 'rgba(224, 242, 254, 0.42)';
+            ctx2d.beginPath();
+            ctx2d.moveTo(fx, 1);
+            ctx2d.lineTo(fx + facetStep * 0.5, border * 0.62);
+            ctx2d.lineTo(fx + facetStep, 1);
+            ctx2d.closePath();
+            ctx2d.fill();
+
+            ctx2d.beginPath();
+            ctx2d.moveTo(fx, boardPx - 1);
+            ctx2d.lineTo(fx + facetStep * 0.5, boardPx - border * 0.62);
+            ctx2d.lineTo(fx + facetStep, boardPx - 1);
+            ctx2d.closePath();
+            ctx2d.fill();
+          }
+
+          // High-contrast icy glacier-blue & deep-frost checkerboard (ivory bones & black/tan Totoro both pop!)
+          for (let y = 0; y < state.gridSize; y++) {
+            for (let x = 0; x < state.gridSize; x++) {
+              ctx2d.fillStyle = (x + y) % 2 === 0 ? '#3b78a8' : '#2c608c';
+              ctx2d.fillRect(border + x * tile, border + y * tile, tile + 0.5, tile + 0.5);
+              ctx2d.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+              ctx2d.lineWidth = 1;
+              ctx2d.strokeRect(border + x * tile, border + y * tile, tile, tile);
+              // Crisp frosted ice-gleam diagonal highlight on alternating tiles
+              if ((x * 5 + y * 11) % 7 === 0) {
+                ctx2d.fillStyle = 'rgba(224, 242, 254, 0.16)';
+                ctx2d.fillRect(border + x * tile + 2, border + y * tile + 2, tile - 4, Math.max(2, tile * 0.16));
+              }
+            }
+          }
+
+          // Warm chalet-lantern glow pools & corner lanterns
+          const glowCorners = [
+            [border, border],
+            [boardPx - border, border],
+            [border, boardPx - border],
+            [boardPx - border, boardPx - border],
+          ];
+          for (const [cx, cy] of glowCorners) {
+            const grad = ctx2d.createRadialGradient(cx, cy, 2, cx, cy, tile * 2.6);
+            grad.addColorStop(0, 'rgba(255, 209, 102, 0.30)');
+            grad.addColorStop(0.55, 'rgba(255, 159, 28, 0.10)');
+            grad.addColorStop(1, 'rgba(255, 159, 28, 0)');
+            ctx2d.fillStyle = grad;
+            ctx2d.fillRect(border, border, inner, inner);
+          }
+          for (const [cx, cy] of [
+            [border * 0.52, border * 0.52],
+            [boardPx - border * 0.52, border * 0.52],
+            [border * 0.52, boardPx - border * 0.52],
+            [boardPx - border * 0.52, boardPx - border * 0.52],
+          ]) {
+            ctx2d.fillStyle = '#ff9f1c';
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = 2;
+            ctx2d.beginPath();
+            ctx2d.arc(cx, cy, Math.max(4.5, border * 0.25), 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+
+            ctx2d.fillStyle = '#fff3bf';
             ctx2d.beginPath();
             ctx2d.arc(cx - 1, cy - 1, Math.max(2, border * 0.11), 0, Math.PI * 2);
             ctx2d.fill();

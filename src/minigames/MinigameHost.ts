@@ -217,11 +217,14 @@ function createFallbackStashMinigame(): MinigameModule {
     mount(ctx, complete): MinigameHandle {
       const isPark = ctx.stageId === 'park';
       const isAlley = ctx.stageId === 'alley';
+      const isAlps = ctx.stageId === 'alps';
       const badgeLabel = isPark
         ? '🌿 GARDEN TUNNEL'
         : isAlley
           ? '🌙 BRICK CELLAR'
-          : '⛏️ ACME GOLD MINE';
+          : isAlps
+            ? '❄️ GLACIER ICE CAVE'
+            : '⛏️ ACME GOLD MINE';
       const bonusBones = 8;
       const bonusScore = 150 * Math.max(1, ctx.scoreMultiplier);
 

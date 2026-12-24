@@ -204,24 +204,29 @@ export function createSecretDetourEntrance(
 ): SecretDetourInstance {
   const isPark = biome === 'park';
   const isAlley = biome === 'alley';
+  const isAlps = biome === 'alps';
   const group = new THREE.Group();
   group.name = isPark
     ? 'secret_detour_hedge_trail'
     : isAlley
       ? 'secret_detour_cellar_trail'
-      : 'secret_detour_mine_trail';
+      : isAlps
+        ? 'secret_detour_glacier_trail'
+        : 'secret_detour_mine_trail';
   group.position.set(0, 0, -forkS);
 
   // 1. Sculpted sunken hollow / ravine basin (zero clipping with flat roadside ground)
   const basinGeo = getSharedGeometry(`detour:gully_basin_${side}`, () =>
     buildGullyBasinGeometry(side)
   );
-  const basinMat = getToonMaterial(isAlley ? 0xd8dce8 : 0xffffff, {
+  const basinMat = getToonMaterial(isAlley ? 0xd8dce8 : isAlps ? 0xdbeafe : 0xffffff, {
     map: isPark
       ? createGrassTexture()
       : isAlley
         ? createAlleyBrickTexture()
-        : createDesertSandTexture(),
+        : isAlps
+          ? undefined
+          : createDesertSandTexture(),
   });
   const basinMesh = new THREE.Mesh(basinGeo, basinMat);
   basinMesh.name = 'secret_detour_basin';
@@ -248,7 +253,9 @@ export function createSecretDetourEntrance(
     ? 'secret_detour_hedge_tunnel'
     : isAlley
       ? 'secret_detour_brick_cellar'
-      : 'secret_detour_mine_cave';
+      : isAlps
+        ? 'secret_detour_glacier_cave'
+        : 'secret_detour_mine_cave';
   mouthGroup.position.set(endSample.x, endSample.y, endSample.z);
   mouthGroup.rotation.y = endSample.yaw;
 
@@ -256,6 +263,8 @@ export function createSecretDetourEntrance(
     buildGardenHedgeTunnel(mouthGroup, side);
   } else if (isAlley) {
     buildAlleyBrickCellar(mouthGroup, side);
+  } else if (isAlps) {
+    buildAlpsGlacierIceCave(mouthGroup, side);
   } else {
     buildAcmeMineCave(mouthGroup, side);
   }
@@ -301,6 +310,7 @@ function buildForkFramingAndBankAccents(
 ): void {
   const isPark = biome === 'park';
   const isAlley = biome === 'alley';
+  const isAlps = biome === 'alps';
   const postGeo = getSharedGeometry(
     'detour:fork_post',
     () => new THREE.CylinderGeometry(0.14, 0.16, 0.92, 8)
@@ -309,8 +319,12 @@ function buildForkFramingAndBankAccents(
     'detour:fork_cap',
     () => new THREE.SphereGeometry(0.18, 8, 6)
   );
-  const postMat = getToonMaterial(isPark ? 0x8d5524 : isAlley ? 0x283044 : 0x6e3f1d);
-  const capMat = getToonMaterial(isPark ? 0xd9a05b : isAlley ? 0xcbd5e1 : 0xb36f3e);
+  const postMat = getToonMaterial(
+    isPark ? 0x8d5524 : isAlley ? 0x283044 : isAlps ? 0x7c4a21 : 0x6e3f1d
+  );
+  const capMat = getToonMaterial(
+    isPark ? 0xd9a05b : isAlley ? 0xcbd5e1 : isAlps ? 0xe0f2fe : 0xb36f3e
+  );
 
   // Subtle low corner posts/bollards marking the open curb/guardrail gap
   for (const gz of [2.5, -4.4]) {
@@ -415,6 +429,68 @@ function buildForkFramingAndBankAccents(
         }
       }
     }
+  } else if (isAlps) {
+    const bankCrystalGeo = getSharedGeometry(
+      'detour:bank_ice_crystal',
+      () => new THREE.ConeGeometry(0.38, 1.18, 5)
+    );
+    const snowBankGeo = getSharedGeometry(
+      'detour:bank_snow_mound',
+      () => new THREE.DodecahedronGeometry(0.54, 0)
+    );
+    const pineBoughGeo = getSharedGeometry(
+      'detour:glacier_pine_bough',
+      () => new THREE.ConeGeometry(0.46, 0.92, 6)
+    );
+    const crystalCyanMat = getToonMaterial(0x7dd3fc);
+    const crystalDeepMat = getToonMaterial(0x38bdf8);
+    const snowMoundMat = getToonMaterial(0xeef6fd);
+    const pineMat = getToonMaterial(0x1f6e52);
+
+    for (let i = 0; i < bankOffsets.length; i++) {
+      const sp = evaluateDetourSpline(side, 0, bankOffsets[i], DETOUR_TRAIL_LENGTH, DETOUR_DIP_DEPTH);
+      const len = Math.max(0.001, Math.hypot(sp.dx, sp.dz));
+      const rx = -sp.dz / len;
+      const rz = sp.dx / len;
+      for (const edge of [-1, 1]) {
+        const bx = sp.x + rx * edge * 2.28;
+        const bz = sp.z + rz * edge * 2.28;
+        if (bx * side < 4.5) continue;
+        if ((i + (edge > 0 ? 1 : 0)) % 2 === 0) {
+          const crystal = new THREE.Mesh(
+            bankCrystalGeo,
+            i % 4 === 0 ? crystalCyanMat : crystalDeepMat
+          );
+          crystal.position.set(bx, sp.y + 0.50, bz);
+          crystal.rotation.z = edge * -0.22;
+          crystal.castShadow = true;
+          addCartoonOutline(crystal, 1.07);
+          group.add(crystal);
+
+          const mound = new THREE.Mesh(snowBankGeo, snowMoundMat);
+          mound.position.set(bx, sp.y + 0.14, bz);
+          mound.scale.set(1.05, 0.42, 1.0);
+          mound.receiveShadow = true;
+          addCartoonOutline(mound, 1.05);
+          group.add(mound);
+        } else {
+          const mound = new THREE.Mesh(snowBankGeo, snowMoundMat);
+          mound.position.set(bx, sp.y + 0.18, bz);
+          mound.scale.set(0.98, 0.56, 0.96);
+          mound.castShadow = true;
+          mound.receiveShadow = true;
+          addCartoonOutline(mound, 1.05);
+          group.add(mound);
+
+          const bough = new THREE.Mesh(pineBoughGeo, pineMat);
+          bough.position.set(bx, sp.y + 0.62, bz);
+          bough.rotation.z = edge * -0.14;
+          bough.castShadow = true;
+          addCartoonOutline(bough, 1.06);
+          group.add(bough);
+        }
+      }
+    }
   } else {
     const rockGeo = getSharedGeometry('detour:rock_chunk', () => new THREE.DodecahedronGeometry(0.62, 0));
     const sidePostGeo = getSharedGeometry(
@@ -461,7 +537,9 @@ export function createSecretDetourExitArch(biome: BiomeId): THREE.Group {
       ? 'secret_detour_exit_hedge'
       : biome === 'alley'
         ? 'secret_detour_exit_cellar'
-        : 'secret_detour_exit_mine';
+        : biome === 'alps'
+          ? 'secret_detour_exit_glacier'
+          : 'secret_detour_exit_mine';
 
   if (biome === 'park') {
     const hedgeDark = getToonMaterial(0x2d8a34);
@@ -593,6 +671,84 @@ export function createSecretDetourExitArch(biome: BiomeId): THREE.Group {
     for (let i = 0; i < 3; i++) {
       const slab = new THREE.Mesh(slabGeo, cobbleMat);
       slab.position.set((i - 1) * 0.56, 0.025, 0.28 + (i % 2) * 0.16);
+      slab.receiveShadow = true;
+      group.add(slab);
+    }
+  } else if (biome === 'alps') {
+    const timberMat = getToonMaterial(0x7c4a21);
+    const crystalCyanMat = getToonMaterial(0x7dd3fc);
+    const crystalDeepMat = getToonMaterial(0x38bdf8);
+    const snowCapMat = getToonMaterial(0xeef6fd);
+    const pineMat = getToonMaterial(0x1f6e52);
+    const slateSlabMat = getToonMaterial(0x4f6b8a);
+
+    const postGeo = getSharedGeometry('detour:wood_post', () => new THREE.BoxGeometry(0.24, 2.05, 0.24));
+    const lintelGeo = getSharedGeometry('detour:wood_lintel', () => new THREE.BoxGeometry(2.35, 0.24, 0.30));
+    const crystalTallGeo = getSharedGeometry(
+      'detour:glacier_crystal_tall',
+      () => new THREE.ConeGeometry(0.46, 2.15, 5)
+    );
+    const icicleGeo = getSharedGeometry(
+      'detour:glacier_icicle',
+      () => new THREE.ConeGeometry(0.14, 0.52, 5)
+    );
+    const pineBoughGeo = getSharedGeometry(
+      'detour:glacier_pine_bough',
+      () => new THREE.ConeGeometry(0.46, 0.92, 6)
+    );
+    const snowCrestGeo = getSharedGeometry(
+      'detour:glacier_exit_crest',
+      () => new THREE.BoxGeometry(2.68, 0.24, 0.48)
+    );
+    const slabGeo = getSharedGeometry('detour:alps_slab', () => new THREE.BoxGeometry(0.56, 0.055, 0.42));
+
+    for (const side of [-1, 1] as const) {
+      const post = new THREE.Mesh(postGeo, timberMat);
+      post.position.set(side * 1.02, 1.025, 0);
+      post.castShadow = true;
+      addCartoonOutline(post, 1.05);
+      group.add(post);
+
+      const crystal = new THREE.Mesh(
+        crystalTallGeo,
+        side < 0 ? crystalCyanMat : crystalDeepMat
+      );
+      crystal.position.set(side * 1.38, 1.02, -0.06);
+      crystal.rotation.z = side * -0.14;
+      crystal.castShadow = true;
+      addCartoonOutline(crystal, 1.05);
+      group.add(crystal);
+
+      const pine = new THREE.Mesh(pineBoughGeo, pineMat);
+      pine.position.set(side * 1.48, 2.04, 0.14);
+      pine.rotation.z = side * -0.45;
+      addCartoonOutline(pine, 1.06);
+      group.add(pine);
+    }
+
+    const lintel = new THREE.Mesh(lintelGeo, timberMat);
+    lintel.position.set(0, 2.12, 0);
+    lintel.castShadow = true;
+    addCartoonOutline(lintel, 1.04);
+    group.add(lintel);
+
+    const snowCrest = new THREE.Mesh(snowCrestGeo, snowCapMat);
+    snowCrest.position.set(0, 2.34, 0);
+    snowCrest.castShadow = true;
+    addCartoonOutline(snowCrest, 1.04);
+    group.add(snowCrest);
+
+    for (const ix of [-0.62, -0.18, 0.24, 0.64]) {
+      const icicle = new THREE.Mesh(icicleGeo, crystalCyanMat);
+      icicle.position.set(ix, 1.84, 0.10);
+      icicle.rotation.x = Math.PI;
+      addCartoonOutline(icicle, 1.07);
+      group.add(icicle);
+    }
+
+    for (let i = 0; i < 3; i++) {
+      const slab = new THREE.Mesh(slabGeo, slateSlabMat);
+      slab.position.set((i - 1) * 0.56, 0.028, 0.28 + (i % 2) * 0.16);
       slab.receiveShadow = true;
       group.add(slab);
     }
@@ -1026,4 +1182,146 @@ function buildAlleyBrickCellar(group: THREE.Group, lane: -1 | 1): void {
   keystone.castShadow = true;
   addCartoonOutline(keystone, 1.06);
   group.add(keystone);
+}
+
+function buildAlpsGlacierIceCave(group: THREE.Group, lane: -1 | 1): void {
+  const iceDeepMat = getToonMaterial(0x0284c7);
+  const iceMidMat = getToonMaterial(0x38bdf8);
+  const iceCyanMat = getToonMaterial(0x7dd3fc);
+  const snowCapMat = getToonMaterial(0xeef6fd);
+  const pineMat = getToonMaterial(0x1f6e52);
+  const slateSlabMat = getToonMaterial(0x4f6b8a);
+  const slateAltMat = getToonMaterial(0x5f7d9e);
+  // Dark inviting glacial cave interior — strictly zero glow, zero emissive, zero "BONUS" sign
+  const darkHoleMat = getSharedBasicMaterial({ color: 0x0b1626 });
+
+  const slabGeo = getSharedGeometry('detour:alps_slab', () => new THREE.BoxGeometry(0.56, 0.055, 0.42));
+  const shellGeo = getSharedGeometry(
+    'detour:glacier_back_shell',
+    () => new THREE.BoxGeometry(3.35, 2.95, 2.15)
+  );
+  const snowCapGeo = getSharedGeometry(
+    'detour:glacier_snow_cap',
+    () => new THREE.BoxGeometry(3.55, 0.44, 2.30)
+  );
+  const holeGeo = getSharedGeometry(
+    'detour:tunnel_hole',
+    () => new THREE.BoxGeometry(1.75, 1.92, 0.14)
+  );
+  const archTopGeo = getSharedGeometry(
+    'detour:tunnel_arch_top',
+    () => new THREE.CylinderGeometry(0.875, 0.875, 0.14, 14, 1, false, 0, Math.PI)
+  );
+  const crystalTallGeo = getSharedGeometry(
+    'detour:glacier_crystal_tall',
+    () => new THREE.ConeGeometry(0.46, 2.15, 5)
+  );
+  const crystalMidGeo = getSharedGeometry(
+    'detour:glacier_crystal_mid',
+    () => new THREE.ConeGeometry(0.36, 1.48, 5)
+  );
+  const icicleGeo = getSharedGeometry(
+    'detour:glacier_icicle',
+    () => new THREE.ConeGeometry(0.14, 0.52, 5)
+  );
+  const pineBoughGeo = getSharedGeometry(
+    'detour:glacier_pine_bough',
+    () => new THREE.ConeGeometry(0.46, 0.92, 6)
+  );
+  const snowMoundGeo = getSharedGeometry(
+    'detour:bank_snow_mound',
+    () => new THREE.DodecahedronGeometry(0.54, 0)
+  );
+
+  // Entry icy-slate threshold slabs leading into the dark arched glacier mouth
+  for (let i = 0; i < 4; i++) {
+    const z = 1.5 - i * 0.52;
+    const x = i % 2 === 0 ? -0.18 : 0.18;
+    const slab = new THREE.Mesh(slabGeo, i % 2 === 0 ? slateSlabMat : slateAltMat);
+    slab.position.set(x, 0.04, z);
+    slab.receiveShadow = true;
+    group.add(slab);
+  }
+
+  // Deep glacier-ice cave backing body enclosing the hollow
+  const shell = new THREE.Mesh(shellGeo, iceDeepMat);
+  shell.position.set(0, 1.475, -1.16);
+  shell.castShadow = true;
+  shell.receiveShadow = true;
+  addCartoonOutline(shell, 1.035);
+  group.add(shell);
+
+  // Snow ridge cap sitting on top of the ice cave mass
+  const snowCap = new THREE.Mesh(snowCapGeo, snowCapMat);
+  snowCap.position.set(0, 3.04, -1.12);
+  snowCap.castShadow = true;
+  addCartoonOutline(snowCap, 1.03);
+  group.add(snowCap);
+
+  // Dark arched interior cave opening (zero emissive/glow)
+  const hole = new THREE.Mesh(holeGeo, darkHoleMat);
+  hole.position.set(0, 0.96, -0.06);
+  group.add(hole);
+  const archCap = new THREE.Mesh(archTopGeo, darkHoleMat);
+  archCap.rotation.z = Math.PI / 2;
+  archCap.rotation.y = Math.PI / 2;
+  archCap.position.set(0, 1.56, -0.06);
+  group.add(archCap);
+
+  // Faceted cyan & frost-white cartoon ice crystals framing both sides of the cave mouth
+  const crystalSpecs: Array<[number, number, number, number, THREE.BufferGeometry, THREE.Material]> = [
+    [-1.32, 1.02, 0.02, 0.14, crystalTallGeo, iceMidMat],
+    [-1.62, 0.68, 0.28, 0.36, crystalMidGeo, iceCyanMat],
+    [1.32, 1.02, 0.02, -0.14, crystalTallGeo, iceMidMat],
+    [1.62, 0.68, 0.28, -0.36, crystalMidGeo, iceCyanMat],
+    [-0.98, 2.52, -0.18, 0.42, crystalMidGeo, iceCyanMat],
+    [0.98, 2.52, -0.18, -0.42, crystalMidGeo, iceCyanMat],
+    [0.0, 3.46, -0.58, lane * 0.08, crystalTallGeo, iceMidMat],
+  ];
+  for (const [cx, cy, cz, rz, geo, mat] of crystalSpecs) {
+    const cr = new THREE.Mesh(geo, mat);
+    cr.position.set(cx, cy, cz);
+    cr.rotation.z = rz;
+    cr.castShadow = true;
+    addCartoonOutline(cr, 1.055);
+    group.add(cr);
+  }
+
+  // Hanging icicle teeth along the top arch brow
+  for (const [ix, iy, sc] of [
+    [-0.64, 2.12, 0.92],
+    [-0.24, 2.34, 0.78],
+    [0.20, 2.32, 0.85],
+    [0.62, 2.10, 0.95],
+  ] as const) {
+    const icicle = new THREE.Mesh(icicleGeo, iceCyanMat);
+    icicle.position.set(ix, iy, 0.08);
+    icicle.rotation.x = Math.PI;
+    icicle.scale.setScalar(sc);
+    addCartoonOutline(icicle, 1.07);
+    group.add(icicle);
+  }
+
+  // Frosted evergreen pine branches & snow mounds tucked onto the cave shoulders
+  for (const side of [-1, 1] as const) {
+    const mound = new THREE.Mesh(snowMoundGeo, snowCapMat);
+    mound.position.set(side * 1.56, 0.24, 0.34);
+    mound.scale.set(1.15, 0.56, 0.92);
+    mound.receiveShadow = true;
+    addCartoonOutline(mound, 1.05);
+    group.add(mound);
+
+    const pineA = new THREE.Mesh(pineBoughGeo, pineMat);
+    pineA.position.set(side * 1.48, 2.28, 0.22);
+    pineA.rotation.z = side * -0.52;
+    pineA.castShadow = true;
+    addCartoonOutline(pineA, 1.06);
+    group.add(pineA);
+
+    const frostTip = new THREE.Mesh(snowMoundGeo, snowCapMat);
+    frostTip.position.set(side * 1.38, 2.54, 0.26);
+    frostTip.scale.set(0.45, 0.26, 0.42);
+    addCartoonOutline(frostTip, 1.06);
+    group.add(frostTip);
+  }
 }

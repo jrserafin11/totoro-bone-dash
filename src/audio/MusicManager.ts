@@ -2,7 +2,15 @@ import { clampAudioVolume, DEFAULT_MUSIC_VOLUME, STORAGE_KEYS } from '../game/co
 import type { GameState, StageId } from '../game/types';
 import type { SoundManager } from './SoundManager';
 
-export type MusicTheme = 'menu' | 'park' | 'canyon' | 'alley' | 'minigame' | 'caught' | 'ad_mock';
+export type MusicTheme =
+  | 'menu'
+  | 'park'
+  | 'canyon'
+  | 'alley'
+  | 'alps'
+  | 'minigame'
+  | 'caught'
+  | 'ad_mock';
 
 export interface MusicStateInput {
   state: GameState;
@@ -39,6 +47,7 @@ export const MUSIC_MENU_BPM = 114;
 export const MUSIC_PARK_BPM = 158;
 export const MUSIC_CANYON_BPM = 164;
 export const MUSIC_ALLEY_BPM = 160;
+export const MUSIC_ALPS_BPM = 162;
 export const MUSIC_MINIGAME_BPM = 132;
 export const MUSIC_CAUGHT_BPM = 122;
 export const MUSIC_AD_MOCK_BPM = 144;
@@ -61,6 +70,7 @@ export const THEME_LEAD_TRANSPOSE: Record<MusicTheme, number> = {
   park: -12,
   canyon: -12,
   alley: -12,
+  alps: -12,
   minigame: -12,
   caught: -12,
   ad_mock: -12,
@@ -96,6 +106,8 @@ function baseBpmForTheme(theme: MusicTheme): number {
       return MUSIC_CANYON_BPM;
     case 'alley':
       return MUSIC_ALLEY_BPM;
+    case 'alps':
+      return MUSIC_ALPS_BPM;
     case 'minigame':
       return MUSIC_MINIGAME_BPM;
     case 'caught':
@@ -124,7 +136,9 @@ export function resolveMusicParams(input: MusicStateInput): MusicParams {
         ? 'canyon'
         : input.stage === 'alley'
           ? 'alley'
-          : 'park';
+          : input.stage === 'alps'
+            ? 'alps'
+            : 'park';
   }
 
   const baseBpm = baseBpmForTheme(theme);
@@ -256,7 +270,8 @@ interface ThemeScore {
   snare: ReadonlyArray<number>; // 0..1 velocity
   hat: ReadonlyArray<number>; // 0 = off, 1 = 8th tick, 2 = 16th double-time momentum
   wood: ReadonlyArray<number>; // 0 = none, 1 = low, 2 = high
-  leadStyle: 'menu' | 'park' | 'canyon' | 'alley' | 'minigame' | 'caught' | 'ad_mock';
+  sleigh?: ReadonlyArray<number>; // 0..1 rhythmic sleigh-bell shimmer (Alpine Polka!)
+  leadStyle: 'menu' | 'park' | 'canyon' | 'alley' | 'alps' | 'minigame' | 'caught' | 'ad_mock';
   swingOffset?: number; // fraction of eighthDur delayed on odd off-beat steps
 }
 
@@ -658,6 +673,127 @@ const ALLEY_THEME: ThemeScore = {
   ],
 };
 
+// 3C) SNOWY ALPS POLKA / SLEIGH-BELL SLALOM CHASE ('alps', 162 BPM, cheerful G major / C / D7!)
+const ALPS_THEME: ThemeScore = {
+  steps: 64,
+  leadStyle: 'alps',
+  bassStyle: 'tuba',
+  // Classic bouncy tuba oom-pah bassline (root / fifth leaps: G2/D3, C3/G2, D3/A2)
+  bass: [
+    // Bar 1 (G major)
+    43, 0, 50, 0, 43, 0, 50, 0,
+    // Bar 2 (G major -> E7 walk)
+    43, 0, 47, 0, 43, 0, 40, 44,
+    // Bar 3 (C major)
+    48, 0, 43, 0, 48, 0, 43, 0,
+    // Bar 4 (D7 polka lift)
+    50, 0, 45, 0, 50, 0, 42, 45,
+    // Bar 5 (G major)
+    43, 0, 50, 0, 43, 0, 50, 0,
+    // Bar 6 (C major -> A7)
+    48, 0, 43, 0, 45, 0, 49, 0,
+    // Bar 7 (D7 -> G bounce)
+    50, 0, 45, 0, 43, 0, 47, 0,
+    // Bar 8 (D7 -> G turnaround!)
+    50, 0, 45, 0, 43, 47, 50, 0,
+  ],
+  // Playful accordion / brass-reed alpine yodel-bounce lead riffs (transposed -12 warm mid-register)
+  lead: [
+    // Bar 1 (G polka bounce)
+    79, 74, 79, 83, 79, 0, 74, 79,
+    // Bar 2 (yodel leap!)
+    83, 79, 76, 74, 79, 0, 74, 71,
+    // Bar 3 (C cheerful hop)
+    72, 76, 79, 84, 79, 0, 76, 72,
+    // Bar 4 (D7 slalom zip)
+    74, 78, 81, 86, 81, 78, 74, 0,
+    // Bar 5 (G joyful cascade)
+    79, 83, 86, 83, 79, 0, 74, 79,
+    // Bar 6 (C -> A7 ski turn)
+    84, 79, 76, 72, 73, 76, 81, 79,
+    // Bar 7 (D7 -> G rush!)
+    78, 81, 86, 81, 79, 74, 71, 74,
+    // Bar 8 (punchy polka button!)
+    78, 0, 81, 0, 79, 74, 79, 0,
+  ],
+  leadDurSteps: [
+    0.7, 0.7, 0.7, 0.9, 0.95, 0, 0.7, 0.7,
+    0.75, 0.7, 0.7, 0.7, 0.95, 0, 0.7, 0.75,
+    0.7, 0.7, 0.7, 0.9, 0.9, 0, 0.7, 0.7,
+    0.7, 0.7, 0.75, 0.95, 0.75, 0.7, 0.9, 0,
+    0.7, 0.75, 0.9, 0.75, 0.95, 0, 0.7, 0.7,
+    0.75, 0.7, 0.7, 0.75, 0.7, 0.7, 0.75, 0.75,
+    0.7, 0.75, 0.85, 0.75, 0.75, 0.7, 0.7, 0.75,
+    0.9, 0, 0.85, 0, 0.8, 0.7, 1.15, 0,
+  ],
+  // Off-beat "oom-PAH" accordion/brass polka chords
+  brass: [
+    null, null, [55, 59, 62], null, null, null, [55, 59, 62], null,
+    null, null, [55, 59, 62], null, null, null, [56, 59, 64], null,
+    null, null, [55, 60, 64], null, null, null, [55, 60, 64], null,
+    null, null, [57, 60, 62, 66], null, null, null, [57, 62, 66], null,
+    null, null, [55, 59, 62], null, null, null, [55, 59, 62], null,
+    null, null, [55, 60, 64], null, null, null, [57, 61, 64], null,
+    null, null, [57, 60, 62, 66], null, null, null, [55, 59, 62], null,
+    null, null, [57, 62, 66], null, [55, 59, 62, 67], null, null, null,
+  ],
+  // Snappy polka kick on 1 & 3
+  kick: [
+    0.95, 0, 0, 0, 0.90, 0, 0, 0.40,
+    0.95, 0, 0, 0, 0.90, 0, 0, 0,
+    0.95, 0, 0, 0, 0.90, 0, 0, 0.40,
+    0.95, 0, 0, 0, 0.92, 0, 0.55, 0,
+    0.95, 0, 0, 0, 0.90, 0, 0, 0.40,
+    0.95, 0, 0, 0, 0.92, 0, 0, 0,
+    0.95, 0, 0, 0, 0.92, 0, 0.50, 0,
+    0.98, 0, 0.55, 0, 1.0, 0, 0.65, 0,
+  ],
+  // Crisp off-beat polka snare/clap
+  snare: [
+    0, 0, 0.72, 0, 0, 0, 0.76, 0,
+    0, 0, 0.72, 0, 0, 0, 0.80, 0.35,
+    0, 0, 0.72, 0, 0, 0, 0.76, 0,
+    0, 0, 0.75, 0, 0, 0, 0.82, 0.42,
+    0, 0, 0.72, 0, 0, 0, 0.76, 0,
+    0, 0, 0.75, 0, 0, 0, 0.80, 0.35,
+    0, 0, 0.75, 0, 0.42, 0, 0.85, 0.42,
+    0, 0, 0.80, 0, 0.90, 0, 0.70, 0,
+  ],
+  // Light crisp winter hi-hat pulse beneath sleigh bells
+  hat: [
+    1, 0, 1, 0, 1, 0, 1, 1,
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 1,
+    1, 0, 1, 0, 1, 0, 1, 2,
+    1, 0, 1, 0, 1, 0, 1, 1,
+    1, 0, 1, 0, 1, 0, 1, 0,
+    1, 0, 1, 0, 1, 0, 1, 2,
+    1, 0, 1, 0, 2, 0, 0, 0,
+  ],
+  // Crisp wooden polka-clack accent
+  wood: [
+    0, 0, 2, 0, 0, 1, 2, 0,
+    0, 0, 2, 0, 1, 0, 2, 1,
+    0, 0, 2, 0, 0, 1, 2, 0,
+    0, 0, 2, 1, 0, 0, 2, 2,
+    0, 0, 2, 0, 0, 1, 2, 0,
+    0, 0, 2, 0, 1, 0, 2, 0,
+    0, 0, 2, 0, 1, 0, 2, 2,
+    2, 0, 1, 0, 2, 0, 1, 0,
+  ],
+  // Cheerful rhythmic sleigh-bell shimmer driving the slalom momentum!
+  sleigh: [
+    0.85, 0.42, 0.72, 0.42, 0.85, 0.42, 0.72, 0.55,
+    0.85, 0.42, 0.72, 0.42, 0.85, 0.42, 0.78, 0.62,
+    0.85, 0.42, 0.72, 0.42, 0.85, 0.42, 0.72, 0.55,
+    0.85, 0.42, 0.75, 0.48, 0.90, 0.48, 0.82, 0.68,
+    0.85, 0.42, 0.72, 0.42, 0.85, 0.42, 0.72, 0.55,
+    0.85, 0.42, 0.72, 0.42, 0.88, 0.45, 0.78, 0.55,
+    0.85, 0.45, 0.78, 0.48, 0.92, 0.52, 0.85, 0.72,
+    0.95, 0.55, 0.90, 0.55, 1.0, 0.45, 0.75, 0,
+  ],
+};
+
 // 4) SECRET MINIGAME CARNIVAL RAGTIME ('minigame', 132 BPM, Long-Dog Snake & Bone Bazooka Blast!)
 const MINIGAME_THEME: ThemeScore = {
   steps: 64,
@@ -852,6 +988,8 @@ function getThemeScore(theme: MusicTheme): ThemeScore {
       return CANYON_THEME;
     case 'alley':
       return ALLEY_THEME;
+    case 'alps':
+      return ALPS_THEME;
     case 'minigame':
       return MINIGAME_THEME;
     case 'caught':
@@ -1346,7 +1484,9 @@ export class MusicManager {
           ? [57, 61, 64]
           : params.theme === 'alley'
             ? [58, 62, 65, 68]
-            : [59, 62, 67];
+            : params.theme === 'alps'
+              ? [62, 66, 69, 72]
+              : [59, 62, 67];
       this.scheduleBrassStab(ctx, dest, urgentChord, swungT, Math.max(0.07, eighthDur * 0.65), 0.085);
     }
 
@@ -1373,6 +1513,11 @@ export class MusicManager {
       const wood = score.wood[step];
       if (wood > 0) {
         this.scheduleWoodblock(ctx, dest, wood === 2, swungT, 0.072 * params.percBoost);
+      }
+
+      const sleigh = score.sleigh?.[step] ?? 0;
+      if (sleigh > 0 && this.hatBuffer) {
+        this.scheduleSleighBell(ctx, dest, swungT, 0.052 * sleigh * Math.min(1.25, params.percBoost));
       }
     }
   }
@@ -1544,7 +1689,8 @@ export class MusicManager {
     const shimmerGain = ctx.createGain();
     const env = ctx.createGain();
 
-    body.type = style === 'park' || style === 'ad_mock' ? 'triangle' : 'sine';
+    body.type =
+      style === 'park' || style === 'alps' || style === 'ad_mock' ? 'triangle' : 'sine';
     shimmer.type = 'triangle';
 
     if (style === 'canyon') {
@@ -1559,6 +1705,12 @@ export class MusicManager {
       body.frequency.exponentialRampToValueAtTime(freq, t + 0.026);
       shimmer.frequency.setValueAtTime(freq * 3, t);
       shimmerGain.gain.value = 0.075;
+    } else if (style === 'alps') {
+      // Playful alpine accordion / brass-reed yodel-bounce!
+      body.frequency.setValueAtTime(freq * 0.97, t);
+      body.frequency.exponentialRampToValueAtTime(freq, t + 0.022);
+      shimmer.frequency.setValueAtTime(freq * 1.5, t);
+      shimmerGain.gain.value = 0.11;
     } else if (style === 'caught') {
       // Sneaky tip-toe pizzicato pluck
       body.frequency.setValueAtTime(freq, t);
@@ -1667,6 +1819,66 @@ export class MusicManager {
     };
     src.start(t);
     src.stop(t + 0.085);
+  }
+
+  private scheduleSleighBell(
+    ctx: AudioContext,
+    dest: AudioNode,
+    t: number,
+    volume: number
+  ): void {
+    if (!this.hatBuffer) return;
+
+    // Band-passed metallic shake shimmer
+    const src = ctx.createBufferSource();
+    src.buffer = this.hatBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 4800;
+    bp.Q.value = 2.8;
+
+    const noiseEnv = ctx.createGain();
+    noiseEnv.gain.setValueAtTime(0.0001, t);
+    noiseEnv.gain.linearRampToValueAtTime(volume, t + 0.004);
+    noiseEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+
+    src.connect(bp);
+    bp.connect(noiseEnv);
+    noiseEnv.connect(dest);
+    src.onended = () => {
+      src.disconnect();
+      bp.disconnect();
+      noiseEnv.disconnect();
+    };
+    src.start(t);
+    src.stop(t + 0.062);
+
+    // Twin soft high sleigh-bell chime partials (E7 / G7 softened)
+    const chimeA = ctx.createOscillator();
+    const chimeB = ctx.createOscillator();
+    const chimeEnv = ctx.createGain();
+    chimeA.type = 'sine';
+    chimeB.type = 'sine';
+    chimeA.frequency.setValueAtTime(2637, t);
+    chimeB.frequency.setValueAtTime(3136, t);
+
+    chimeEnv.gain.setValueAtTime(0.0001, t);
+    chimeEnv.gain.linearRampToValueAtTime(volume * 0.28, t + 0.003);
+    chimeEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+
+    chimeA.connect(chimeEnv);
+    chimeB.connect(chimeEnv);
+    chimeEnv.connect(dest);
+    chimeA.onended = () => {
+      chimeA.disconnect();
+      chimeB.disconnect();
+      chimeEnv.disconnect();
+    };
+    chimeA.start(t);
+    chimeB.start(t);
+    chimeA.stop(t + 0.062);
+    chimeB.stop(t + 0.062);
   }
 
   private readFlag(key: string): boolean {

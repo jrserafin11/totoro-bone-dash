@@ -1098,6 +1098,115 @@ function drawGalleryBackground(
       ctx.fill();
       ctx.stroke();
     }
+  } else if (stageId === 'alps') {
+    // Snowy Alpine Ski-Lodge Carnival Shooting Gallery
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.72);
+    skyGrad.addColorStop(0, '#4aa9e6');
+    skyGrad.addColorStop(0.52, '#8fd3f4');
+    skyGrad.addColorStop(1, '#dff4ff');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Bright winter sun glow
+    const sunX = w * 0.80;
+    const sunY = h * 0.14;
+    const sunGlow = ctx.createRadialGradient(sunX, sunY, w * 0.02, sunX, sunY, w * 0.22);
+    sunGlow.addColorStop(0, 'rgba(255, 251, 214, 0.95)');
+    sunGlow.addColorStop(0.45, 'rgba(255, 244, 180, 0.35)');
+    sunGlow.addColorStop(1, 'rgba(255, 244, 180, 0)');
+    ctx.fillStyle = sunGlow;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, w * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Layered distant snow-capped jagged alpine mountain peaks
+    const drawPeak = (cx: number, peakY: number, halfW: number, bodyCol: string, snowCol: string): void => {
+      const baseY = h * 0.78;
+      ctx.fillStyle = bodyCol;
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = Math.max(2, w * 0.005);
+      ctx.beginPath();
+      ctx.moveTo(cx - halfW, baseY);
+      ctx.lineTo(cx, peakY);
+      ctx.lineTo(cx + halfW, baseY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Snow cap jagged apron
+      const capH = (baseY - peakY) * 0.38;
+      const capW = halfW * 0.38;
+      ctx.fillStyle = snowCol;
+      ctx.beginPath();
+      ctx.moveTo(cx, peakY);
+      ctx.lineTo(cx + capW, peakY + capH);
+      ctx.lineTo(cx + capW * 0.42, peakY + capH * 0.78);
+      ctx.lineTo(cx, peakY + capH * 1.12);
+      ctx.lineTo(cx - capW * 0.42, peakY + capH * 0.80);
+      ctx.lineTo(cx - capW, peakY + capH);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    };
+    drawPeak(w * 0.16, h * 0.24, w * 0.28, '#64748b', '#f0f9ff');
+    drawPeak(w * 0.84, h * 0.22, w * 0.30, '#475569', '#eef6fd');
+    drawPeak(w * 0.50, h * 0.16, w * 0.34, '#5a6f8a', '#ffffff');
+
+    // Snowy foreground hill deck behind Totoro
+    const snowGround = ctx.createLinearGradient(0, h * 0.64, 0, h);
+    snowGround.addColorStop(0, '#eef6fd');
+    snowGround.addColorStop(1, '#cde4f7');
+    ctx.fillStyle = snowGround;
+    ctx.fillRect(0, h * 0.64, w, h * 0.36);
+
+    // Cozy wooden ski-lodge side posts & header beam
+    ctx.fillStyle = '#7c4a21';
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = Math.max(2, w * 0.006);
+    ctx.fillRect(0, 0, w * 0.055, h);
+    ctx.strokeRect(-2, -2, w * 0.055 + 2, h + 4);
+    ctx.fillRect(w * 0.945, 0, w * 0.055, h);
+    ctx.strokeRect(w * 0.945, -2, w * 0.055 + 2, h + 4);
+
+    ctx.fillStyle = '#8d5524';
+    ctx.fillRect(0, 0, w, h * 0.052);
+    ctx.strokeRect(-2, -2, w + 4, h * 0.052 + 2);
+
+    // Festive draping red-and-white triangular alpine pennants
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = Math.max(2, w * 0.005);
+    ctx.beginPath();
+    ctx.moveTo(w * 0.04, h * 0.055);
+    ctx.quadraticCurveTo(w * 0.5, h * 0.135, w * 0.96, h * 0.055);
+    ctx.stroke();
+    const flagCount = 9;
+    for (let i = 0; i < flagCount; i++) {
+      const t = (i + 0.5) / flagCount;
+      const fx = w * (0.04 + 0.92 * t);
+      const fy = h * (0.055 + 0.16 * t * (1 - t));
+      const fw = w * 0.042;
+      const fh = h * 0.052;
+      ctx.fillStyle = i % 2 === 0 ? '#e63946' : '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(fx - fw, fy - 1);
+      ctx.lineTo(fx + fw, fy - 1);
+      ctx.lineTo(fx, fy + fh);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Gentle deterministic falling alpine snow flurries
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    for (let i = 0; i < 26; i++) {
+      const drift = Math.sin(animTime * (0.9 + (i % 4) * 0.25) + i * 1.7) * w * 0.02;
+      const sx = ((i * 73 + 29) % 100) * 0.01 * w + drift;
+      const sy = (((i * 41 + animTime * (22 + (i % 5) * 6)) % 100) * 0.01) * h * 0.72;
+      const sr = Math.max(1.8, (2.2 + (i % 3) * 1.1) * (w / 380));
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
   } else {
     // Red Rock Canyon ACME Gold Mine Shooting Gallery
     const bg = ctx.createLinearGradient(0, 0, 0, h);
@@ -1178,7 +1287,7 @@ function drawRail(
   ctx.fillStyle = 'rgba(15, 10, 20, 0.35)';
   ctx.fillRect(0, railY + railH * 0.65, w, railH * 0.65);
 
-  // Rail face (Park wood / Alley brick-parapet & slate fence / Canyon timber)
+  // Rail face (Park wood / Alley brick-parapet & slate fence / Alps snow-dusted lodge timber / Canyon timber)
   ctx.fillStyle =
     stageId === 'park'
       ? rowIndex === 0
@@ -1192,17 +1301,27 @@ function drawRail(
           : rowIndex === 1
             ? '#646f91'
             : '#7a5c6c'
-        : rowIndex === 0
-          ? '#6c4223'
-          : rowIndex === 1
-            ? '#82502a'
-            : '#995f33';
+        : stageId === 'alps'
+          ? rowIndex === 0
+            ? '#8d5524'
+            : rowIndex === 1
+              ? '#9f622c'
+              : '#b27035'
+          : rowIndex === 0
+            ? '#6c4223'
+            : rowIndex === 1
+              ? '#82502a'
+              : '#995f33';
   ctx.fillRect(-4, railY, w + 8, railH);
 
-  // Top highlight / stone coping strip
+  // Top highlight / stone coping / crisp snow-drift strip
   ctx.fillStyle =
-    stageId === 'alley' ? 'rgba(203, 213, 225, 0.55)' : 'rgba(255, 244, 210, 0.25)';
-  ctx.fillRect(0, railY + 2, w, Math.max(3, railH * 0.22));
+    stageId === 'alley'
+      ? 'rgba(203, 213, 225, 0.55)'
+      : stageId === 'alps'
+        ? 'rgba(240, 249, 255, 0.85)'
+        : 'rgba(255, 244, 210, 0.25)';
+  ctx.fillRect(0, railY + 2, w, Math.max(3, railH * (stageId === 'alps' ? 0.30 : 0.22)));
 
   // Track slot groove
   ctx.fillStyle = 'rgba(24, 24, 27, 0.32)';
@@ -1248,6 +1367,24 @@ function drawRail(
       ctx.fillStyle = '#cbd5e1';
       ctx.fillRect(px - 2, py - 2, pw + 4, Math.max(5, ph * 0.22));
       ctx.strokeRect(px - 2, py - 2, pw + 4, Math.max(5, ph * 0.22));
+    }
+  } else if (stageId === 'alps' && rowIndex === 2) {
+    // Snow-capped wooden ski-lodge corner snowbank posts
+    for (const bx of [0.06, 0.94]) {
+      const pw = w * 0.125;
+      const ph = h * 0.072;
+      const px = w * bx - pw * 0.5;
+      const py = railY + railH - ph * 0.55;
+      ctx.fillStyle = '#7c4a21';
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#eef6fd';
+      ctx.beginPath();
+      ctx.roundRect(px - 3, py - 4, pw + 6, Math.max(7, ph * 0.30), 6);
+      ctx.fill();
+      ctx.stroke();
     }
   }
 }
@@ -2021,12 +2158,15 @@ export function createBoneBazookaBlastMinigame(): MinigameModule {
       const state = createBazookaState();
       const isPark = ctx.stageId === 'park';
       const isAlley = ctx.stageId === 'alley';
-      const themeClass = isPark ? 'is-park' : isAlley ? 'is-alley' : 'is-canyon';
+      const isAlps = ctx.stageId === 'alps';
+      const themeClass = isPark ? 'is-park' : isAlley ? 'is-alley' : isAlps ? 'is-alps' : 'is-canyon';
       const titleLabel = isPark
         ? '🎯 PARK GALLERY!'
         : isAlley
           ? '🌙 MOONLIT GALLERY'
-          : '🎯 ACME MINE GALLERY!';
+          : isAlps
+            ? '❄️ ALPINE GALLERY'
+            : '🎯 ACME MINE GALLERY!';
 
       const shell = document.createElement('div');
       shell.className = `bazooka-shell ${themeClass}`;

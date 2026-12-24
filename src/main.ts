@@ -24,7 +24,12 @@ if (import.meta.env.DEV) {
           : stagePart === 'bazooka'
             ? 'bone_bazooka_blast'
             : undefined;
-    if (stagePart === 'park' || stagePart === 'canyon' || stagePart === 'alley') {
+    if (
+      stagePart === 'park' ||
+      stagePart === 'canyon' ||
+      stagePart === 'alley' ||
+      stagePart === 'alps'
+    ) {
       window.setTimeout(() => engine.triggerDevMinigame(stagePart, resolvedMgId), 120);
     } else if (stagePart === 'bazooka') {
       window.setTimeout(() => engine.triggerDevMinigame('park', 'bone_bazooka_blast'), 120);
