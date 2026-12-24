@@ -1107,7 +1107,9 @@ export class HUD {
           ? '🏜️ RED ROCK CANYON'
           : snapshot.stageProfile.selected === 'alley'
             ? '🌙 MOONLIT ALLEY'
-            : '🏡 SUNNY PARK';
+            : snapshot.stageProfile.selected === 'alps'
+              ? '🏔️ SNOWY ALPS'
+              : '🏡 SUNNY PARK';
       this.readyBonesVal.textContent = String(snapshot.bank.bones);
 
       const remainingGoals = snapshot.missions.filter((m) => !m.completed).length;
@@ -1125,7 +1127,9 @@ export class HUD {
           ? '🏜️'
           : snapshot.stageProfile.selected === 'alley'
             ? '🌙'
-            : '🏡';
+            : snapshot.stageProfile.selected === 'alps'
+              ? '🏔️'
+              : '🏡';
       const showNextStageUnlock = Boolean(snapshot.nextLockedStage?.canAfford);
       this.stagesRailBadge.classList.toggle('hidden', !showNextStageUnlock);
 
@@ -1824,7 +1828,7 @@ export class HUD {
         : isStamped
           ? `<div class="stamp-seal">STAMPED!</div>`
           : !isStageUnlocked
-            ? `<div class="stamp-status">🔒 Unlock ${slot.id === 'canyon' ? 'Canyon Stage' : slot.id === 'alley' ? 'Alley Stage' : 'Stage'}</div>`
+            ? `<div class="stamp-status">🔒 Unlock ${slot.id === 'canyon' ? 'Canyon Stage' : slot.id === 'alley' ? 'Alley Stage' : slot.id === 'alps' ? 'Alps Stage' : 'Stage'}</div>`
             : `<div class="stamp-status">${slot.subtitle}</div>`;
 
       cell.innerHTML = `
@@ -2147,6 +2151,8 @@ export class HUD {
         return 'SQUASHED BY ACME ANVIL!';
       case 'piano':
         return 'SQUASHED BY GRAND PIANO!';
+      case 'icicle':
+        return 'FROZEN BY GIANT ICICLE!';
       case 'missed-turn':
         return 'SPLAT! PAINTED TUNNEL WALL!';
       case 'crash':

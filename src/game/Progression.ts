@@ -141,6 +141,33 @@ export const MISSION_TEMPLATES: MissionTemplate[] = [
     rewardSalmon: 1,
     stageOnly: 'alley',
   },
+  {
+    kind: 'jump_penguins',
+    icon: '🐧',
+    title: 'Hop 3 sliding penguins',
+    target: 3,
+    rewardBones: 22,
+    rewardSalmon: 1,
+    stageOnly: 'alps',
+  },
+  {
+    kind: 'dodge_icicles',
+    icon: '🧊',
+    title: 'Dodge 3 giant icicles',
+    target: 3,
+    rewardBones: 24,
+    rewardSalmon: 1,
+    stageOnly: 'alps',
+  },
+  {
+    kind: 'alps_distance',
+    icon: '🏔️',
+    title: 'Dash 200m in Alps',
+    target: 200,
+    rewardBones: 28,
+    rewardSalmon: 1,
+    stageOnly: 'alps',
+  },
 ];
 
 let nextMissionInstanceId = 1;

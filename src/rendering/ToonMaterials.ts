@@ -901,6 +901,11 @@ export function createSkyDomeTexture(biome: BiomeId): THREE.CanvasTexture {
     skyGrad.addColorStop(0, '#1d2a57');
     skyGrad.addColorStop(0.54, '#2e326a');
     skyGrad.addColorStop(1, '#4e4688');
+  } else if (biome === 'alps') {
+    // Crisp sunlit alpine winter sky (#8ed4ff -> #d9f2ff)
+    skyGrad.addColorStop(0, '#58b4f0');
+    skyGrad.addColorStop(0.52, '#8ed4ff');
+    skyGrad.addColorStop(1, '#d9f2ff');
   } else {
     // Classic turquoise-cerulean -> aqua -> warm apricot desert horizon (image_2 & image_3)
     skyGrad.addColorStop(0, '#1986b3');
@@ -913,7 +918,13 @@ export function createSkyDomeTexture(biome: BiomeId): THREE.CanvasTexture {
 
   // Lower hemisphere tint below horizon
   ctx.fillStyle =
-    biome === 'park' ? '#6bc95a' : biome === 'alley' ? '#2c3158' : '#eeb85f';
+    biome === 'park'
+      ? '#6bc95a'
+      : biome === 'alley'
+        ? '#2c3158'
+        : biome === 'alps'
+          ? '#9ecae8'
+          : '#eeb85f';
   ctx.fillRect(0, 286, 1024, 226);
 
   if (biome === 'alley') {
@@ -991,7 +1002,11 @@ export function createSkyDomeTexture(biome: BiomeId): THREE.CanvasTexture {
   };
 
   const cloudTint =
-    biome === 'alley' ? 'rgba(138, 148, 206, 0.52)' : 'rgba(255, 252, 242, 0.84)';
+    biome === 'alley'
+      ? 'rgba(138, 148, 206, 0.52)'
+      : biome === 'alps'
+        ? 'rgba(255, 255, 255, 0.92)'
+        : 'rgba(255, 252, 242, 0.84)';
   drawCloud(420, 178, 1.15, cloudTint);
   drawCloud(760, 164, 1.35, cloudTint);
   drawCloud(96, 198, 0.95, cloudTint);
@@ -1013,6 +1028,54 @@ export function createSkyDomeTexture(biome: BiomeId): THREE.CanvasTexture {
       ctx.lineTo(mx - mw * 0.55, 268 - mh);
       ctx.lineTo(mx + mw * 0.55, 268 - mh);
       ctx.lineTo(mx + mw, 268);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (biome === 'alps') {
+    // Crisp cartoon ring of snow-capped jagged alpine mountain peaks around the horizon
+    const peaks: [number, number, number][] = [
+      [48, 92, 96],
+      [152, 74, 72],
+      [246, 110, 118],
+      [360, 84, 82],
+      [462, 118, 128],
+      [584, 88, 90],
+      [682, 114, 122],
+      [796, 82, 86],
+      [898, 108, 112],
+      [992, 88, 92],
+    ];
+    for (const [px, pw, ph] of peaks) {
+      const baseY = 288;
+      const topY = baseY - ph;
+      // Left lit rock slope + right cool-blue shaded slope
+      ctx.fillStyle = '#6d8db8';
+      ctx.beginPath();
+      ctx.moveTo(px - pw, baseY);
+      ctx.lineTo(px, topY);
+      ctx.lineTo(px, baseY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#516f99';
+      ctx.beginPath();
+      ctx.moveTo(px, topY);
+      ctx.lineTo(px + pw, baseY);
+      ctx.lineTo(px, baseY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Jagged snow cap
+      const capY = topY + ph * 0.42;
+      const capW = pw * 0.42;
+      ctx.fillStyle = '#f8fcff';
+      ctx.beginPath();
+      ctx.moveTo(px, topY);
+      ctx.lineTo(px - capW, capY);
+      ctx.lineTo(px - capW * 0.35, capY - 8);
+      ctx.lineTo(px, capY + 6);
+      ctx.lineTo(px + capW * 0.38, capY - 10);
+      ctx.lineTo(px + capW, capY);
       ctx.closePath();
       ctx.fill();
     }
@@ -1615,6 +1678,41 @@ export function createRooftopRunnerTexture(biome: BiomeId): THREE.CanvasTexture 
     ctx.fillRect(240, 146, 32, 90);
     ctx.fillRect(240, 274, 32, 90);
     ctx.fillRect(240, 402, 32, 90);
+  } else if (biome === 'alps') {
+    // Frosty slate-blue & warm alpine timber roof with bold crimson/gold center runner stripe
+    ctx.fillStyle = '#5f7ea6';
+    ctx.fillRect(0, 0, 512, 512);
+
+    const plankH = 64;
+    const tones = ['#7090b8', '#5c7ca4', '#8d6e53', '#6687af'];
+    for (let row = 0; row < 8; row++) {
+      const y = row * plankH;
+      ctx.fillStyle = tones[row % tones.length];
+      ctx.fillRect(0, y, 512, plankH);
+      ctx.fillStyle = 'rgba(235, 248, 255, 0.28)';
+      ctx.fillRect(0, y, 512, 6);
+      ctx.fillStyle = '#182235';
+      ctx.fillRect(0, y + plankH - 5, 512, 5);
+    }
+
+    // Frosty snow-trimmed outer border
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(0, 0, 38, 512);
+    ctx.fillRect(474, 0, 38, 512);
+    ctx.fillStyle = '#182235';
+    ctx.fillRect(38, 0, 8, 512);
+    ctx.fillRect(466, 0, 8, 512);
+
+    // Bold crimson/gold center ski-lodge runner stripe
+    ctx.fillStyle = '#182235';
+    ctx.fillRect(200, 0, 112, 512);
+    ctx.fillStyle = '#e63946';
+    ctx.fillRect(210, 0, 92, 512);
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(240, 18, 32, 90);
+    ctx.fillRect(240, 146, 32, 90);
+    ctx.fillRect(240, 274, 32, 90);
+    ctx.fillRect(240, 402, 32, 90);
   } else {
     // Weathered western boxcar timber planks with iron bolts & bold warm-amber catwalk stripe
     ctx.fillStyle = '#8b532e';
@@ -2127,6 +2225,116 @@ export function createTntBarrelTexture(): THREE.CanvasTexture {
   tntBarrelTexCache.wrapS = THREE.RepeatWrapping;
   tntBarrelTexCache.wrapT = THREE.ClampToEdgeWrapping;
   return tntBarrelTexCache;
+}
+
+let alpsSkiRoadTex: THREE.CanvasTexture | null = null;
+export function createAlpsSkiRoadTexture(): THREE.CanvasTexture {
+  if (alpsSkiRoadTex) return alpsSkiRoadTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  // High-contrast glacier-blue corduroy ski road so black-coat Totoro & white bones pop crisply
+  ctx.fillStyle = '#5b8ec4';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle horizontal corduroy snow-groomer bands
+  for (let y = 0; y < 512; y += 32) {
+    ctx.fillStyle = y % 64 === 0 ? '#6fa2d8' : '#5b8ec4';
+    ctx.fillRect(0, y, 512, 32);
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.22)';
+    ctx.fillRect(0, y, 512, 4);
+  }
+
+  // Crisp subtle vertical ski-track grooves inside each lane
+  for (const lx of [85, 256, 427]) {
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.20)';
+    ctx.fillRect(lx - 26, 0, 5, 512);
+    ctx.fillRect(lx + 21, 0, 5, 512);
+  }
+
+  // Sparkling frosty flecks
+  for (let i = 0; i < 110; i++) {
+    const sx = ((i * 89 + 19) % 468) + 22;
+    const sy = ((i * 151 + 11) % 500) + 6;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 255, 255, 0.50)' : 'rgba(186, 230, 253, 0.35)';
+    ctx.fillRect(sx, sy, 5, 4);
+  }
+
+  // Bright snowy white outer curb edges with dark-ink border
+  ctx.fillStyle = '#f0f9ff';
+  ctx.fillRect(0, 0, 22, 512);
+  ctx.fillRect(490, 0, 22, 512);
+  ctx.fillStyle = '#182235';
+  ctx.fillRect(22, 0, 7, 512);
+  ctx.fillRect(483, 0, 7, 512);
+
+  // Warm golden-timber dashed lane dividers at x=170 and x=342 aligned with LANE_OFFSETS = [-2.1, 0, 2.1]
+  for (const lx of [170, 342]) {
+    for (let y = 14; y < 512; y += 84) {
+      ctx.fillStyle = '#182235';
+      ctx.fillRect(lx - 10, y - 3, 20, 54);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(lx - 7, y, 14, 48);
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(lx - 3, y + 3, 6, 42);
+    }
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  alpsSkiRoadTex = tex;
+  return tex;
+}
+
+let alpsSkywayTex: THREE.CanvasTexture | null = null;
+export function createAlpsSkywayTexture(): THREE.CanvasTexture {
+  if (alpsSkywayTex) return alpsSkywayTex;
+  const [canvas, ctx] = makeCanvas(512, 512);
+
+  // Alternating icy-slate & warm golden alpine timber ski-lift skyway deck
+  ctx.fillStyle = '#4b6b94';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const plankH = 64;
+  for (let row = 0; row < 8; row++) {
+    const y = row * plankH;
+    const isWarm = row % 2 === 0;
+    ctx.fillStyle = isWarm ? '#a47148' : '#4b6b94';
+    ctx.fillRect(0, y, 512, plankH);
+    ctx.fillStyle = isWarm ? 'rgba(255, 237, 213, 0.25)' : 'rgba(224, 242, 254, 0.26)';
+    ctx.fillRect(0, y, 512, 6);
+    ctx.fillStyle = '#182235';
+    ctx.fillRect(0, y + plankH - 6, 512, 6);
+
+    // Subtle snow dusting along timber plank corners
+    if (isWarm) {
+      ctx.fillStyle = 'rgba(240, 249, 255, 0.52)';
+      ctx.fillRect(28, y + 6, 62, 10);
+      ctx.fillRect(422, y + 6, 62, 10);
+    }
+  }
+
+  // Snowy timber side rails with dark-ink outline
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fillRect(0, 0, 28, 512);
+  ctx.fillRect(484, 0, 28, 512);
+  ctx.fillStyle = '#182235';
+  ctx.fillRect(28, 0, 8, 512);
+  ctx.fillRect(476, 0, 8, 512);
+
+  // Bright yellow-cream lane guides matching 3-lane width
+  for (const lx of [170, 342]) {
+    ctx.fillStyle = '#182235';
+    ctx.fillRect(lx - 11, 0, 22, 512);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(lx - 7, 0, 14, 512);
+  }
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  alpsSkywayTex = tex;
+  return tex;
 }
 
 

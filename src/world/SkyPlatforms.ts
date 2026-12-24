@@ -23,6 +23,7 @@ import {
   addCartoonOutline,
   createAlleyBrickTexture,
   createAlleyRooftopTexture,
+  createAlpsSkywayTexture,
   createBoardwalkTexture,
   createCanyonTrestleTexture,
   createRampChevronTexture,
@@ -354,6 +355,9 @@ function pickDefaultLayer2Theme(biome: BiomeId, id: number): Layer2PlatformTheme
   if (biome === 'alley') {
     return id % 2 === 0 ? 'alley_van' : 'alley_dumpster';
   }
+  if (biome === 'alps') {
+    return id % 2 === 0 ? 'alps_snowcat' : 'alps_lodge';
+  }
   return id % 3 === 0 ? 'canyon_shelf' : 'canyon_boxcar';
 }
 
@@ -659,6 +663,110 @@ export function createLanePlatform(
         group.add(w);
       }
     }
+  } else if (theme === 'alps_snowcat') {
+    // Bold red/orange Alpine Snowcat Groomer with chunky dark treads & yellow roof beacon
+    const cabRedMat = getToonMaterial(0xe63946);
+    const orangeTrimMat = getToonMaterial(0xff7a18);
+    const treadMat = getToonMaterial(0x1f2433);
+    const glassMat = getSharedBasicMaterial({ color: 0xbae6fd });
+    const beaconMat = getSharedBasicMaterial({ color: 0xfacc15 });
+    const snowBladeMat = getToonMaterial(0xe2e8f0);
+
+    const chassis = new THREE.Mesh(unitBoxGeo, cabRedMat);
+    chassis.position.set(0, 1.08, 0);
+    chassis.scale.set(LAYER2_PLATFORM_WIDTH - 0.14, 1.48, len - 0.34);
+    chassis.castShadow = true;
+    chassis.receiveShadow = true;
+    addCartoonOutline(chassis, 1.025);
+    group.add(chassis);
+
+    // Thick high-visibility amber safety stripe
+    const stripe = new THREE.Mesh(unitBoxGeo, orangeTrimMat);
+    stripe.position.set(0, 1.38, 0);
+    stripe.scale.set(LAYER2_PLATFORM_WIDTH - 0.08, 0.22, len - 0.26);
+    group.add(stripe);
+
+    // Chunky caterpillar snow treads along left & right sides
+    for (const side of [-1, 1]) {
+      const tread = new THREE.Mesh(unitBoxGeo, treadMat);
+      tread.position.set(side * (hw - 0.16), 0.36, 0);
+      tread.scale.set(0.32, 0.56, len - 0.22);
+      addCartoonOutline(tread, 1.04);
+      group.add(tread);
+    }
+
+    // Front frost-blue cab windshield facing Totoro (+Z)
+    const windshield = new THREE.Mesh(unitBoxGeo, glassMat);
+    windshield.position.set(0, 1.34, len * 0.5 - 0.14);
+    windshield.scale.set(LAYER2_PLATFORM_WIDTH - 0.44, 0.62, 0.10);
+    group.add(windshield);
+
+    // Front curved steel snow-plow blade flush below roof
+    const blade = new THREE.Mesh(unitBoxGeo, snowBladeMat);
+    blade.position.set(0, 0.40, len * 0.5 + 0.06);
+    blade.scale.set(LAYER2_PLATFORM_WIDTH + 0.06, 0.48, 0.22);
+    addCartoonOutline(blade, 1.04);
+    group.add(blade);
+
+    // Compact amber roof beacons on front corners
+    const beaconGeo = getSharedGeometry('l2:snowcat_beacon', () => new THREE.CylinderGeometry(0.11, 0.13, 0.14, 8));
+    for (const side of [-1, 1]) {
+      const b = new THREE.Mesh(beaconGeo, beaconMat);
+      b.position.set(side * (hw - 0.32), LAYER2_PLATFORM_Y + 0.07, len * 0.5 - 0.42);
+      group.add(b);
+    }
+  } else if (theme === 'alps_lodge') {
+    // Cozy Swiss Ski-Lodge timber deck with stone base, snowy eaves & crimson bunting trim
+    const stoneMat = getToonMaterial(0x64748b);
+    const timberMat = getToonMaterial(0x8d5524);
+    const darkTimberMat = getToonMaterial(0x5c3118);
+    const snowTrimMat = getToonMaterial(0xf0f9ff);
+    const windowMat = getSharedBasicMaterial({ color: 0xfde68a });
+    const buntingMat = getToonMaterial(0xe63946);
+
+    const base = new THREE.Mesh(unitBoxGeo, stoneMat);
+    base.position.set(0, 0.44, 0);
+    base.scale.set(LAYER2_PLATFORM_WIDTH - 0.06, 0.88, len - 0.14);
+    base.castShadow = true;
+    base.receiveShadow = true;
+    addCartoonOutline(base, 1.025);
+    group.add(base);
+
+    const cabin = new THREE.Mesh(unitBoxGeo, timberMat);
+    cabin.position.set(0, 1.32, 0);
+    cabin.scale.set(LAYER2_PLATFORM_WIDTH - 0.12, 1.04, len - 0.18);
+    cabin.castShadow = true;
+    cabin.receiveShadow = true;
+    addCartoonOutline(cabin, 1.025);
+    group.add(cabin);
+
+    // Warm snowy overhang eave trim under the runnable deck
+    const eave = new THREE.Mesh(unitBoxGeo, snowTrimMat);
+    eave.position.set(0, 1.84, 0);
+    eave.scale.set(LAYER2_PLATFORM_WIDTH + 0.08, 0.16, len - 0.06);
+    group.add(eave);
+
+    const bunting = new THREE.Mesh(unitBoxGeo, buntingMat);
+    bunting.position.set(0, 1.66, 0);
+    bunting.scale.set(LAYER2_PLATFORM_WIDTH - 0.02, 0.14, len - 0.10);
+    group.add(bunting);
+
+    // Cozy glowing golden lodge windows along the sides
+    const winCount = Math.max(2, Math.floor(len / 3.4));
+    for (let i = 0; i < winCount; i++) {
+      const wz = -len * 0.5 + 1.2 + (i * (len - 2.4)) / Math.max(1, winCount - 1);
+      for (const side of [-1, 1]) {
+        const frame = new THREE.Mesh(unitBoxGeo, darkTimberMat);
+        frame.position.set(side * (hw - 0.05), 1.26, wz);
+        frame.scale.set(0.08, 0.52, 0.72);
+        group.add(frame);
+
+        const pane = new THREE.Mesh(unitBoxGeo, windowMat);
+        pane.position.set(side * (hw - 0.03), 1.26, wz);
+        pane.scale.set(0.06, 0.36, 0.54);
+        group.add(pane);
+      }
+    }
   } else if (theme === 'canyon_boxcar') {
     // Looney Tunes rust-red western mine boxcar
     const carMat = getToonMaterial(0xb9382c);
@@ -795,9 +903,14 @@ interface Layer3MaterialSet {
   parkDeck: THREE.MeshToonMaterial;
   canyonDeck: THREE.MeshToonMaterial;
   alleyDeck: THREE.MeshToonMaterial;
+  alpsDeck: THREE.MeshToonMaterial;
   parkTrim: THREE.MeshToonMaterial;
   canyonTrim: THREE.MeshToonMaterial;
   alleyTrim: THREE.MeshToonMaterial;
+  alpsTimber: THREE.MeshToonMaterial;
+  alpsSnowTrim: THREE.MeshToonMaterial;
+  alpsCable: THREE.MeshToonMaterial;
+  alpsChairRed: THREE.MeshToonMaterial;
   parkRail: THREE.MeshToonMaterial;
   canyonRail: THREE.MeshToonMaterial;
   alleyParapet: THREE.MeshToonMaterial;
@@ -861,9 +974,14 @@ function getLayer3Materials(): Layer3MaterialSet {
   const parkDeck = makeLayer3Toon(0xffe9b5, createBoardwalkTexture());
   const canyonDeck = makeLayer3Toon(0xffffff, createCanyonTrestleTexture());
   const alleyDeck = makeLayer3Toon(0xffffff, createAlleyRooftopTexture());
+  const alpsDeck = makeLayer3Toon(0xffffff, createAlpsSkywayTexture());
   const parkTrim = makeLayer3Toon(0x7c441c);
   const canyonTrim = makeLayer3Toon(0x562f18);
   const alleyTrim = makeLayer3Toon(0x475569);
+  const alpsTimber = makeLayer3Toon(0x8d5524);
+  const alpsSnowTrim = makeLayer3Toon(0xe0f2fe);
+  const alpsCable = makeLayer3Toon(0x334155);
+  const alpsChairRed = makeLayer3Toon(0xe63946);
   const parkRail = makeLayer3Toon(0xfacc15);
   const canyonRail = makeLayer3Toon(0x9a5c32);
   const alleyParapet = makeLayer3Toon(0xffffff, createAlleyBrickTexture());
@@ -890,9 +1008,14 @@ function getLayer3Materials(): Layer3MaterialSet {
       parkDeck,
       canyonDeck,
       alleyDeck,
+      alpsDeck,
       parkTrim,
       canyonTrim,
       alleyTrim,
+      alpsTimber,
+      alpsSnowTrim,
+      alpsCable,
+      alpsChairRed,
       parkRail,
       canyonRail,
       alleyParapet,
@@ -917,9 +1040,14 @@ function getLayer3Materials(): Layer3MaterialSet {
     parkDeck,
     canyonDeck,
     alleyDeck,
+    alpsDeck,
     parkTrim,
     canyonTrim,
     alleyTrim,
+    alpsTimber,
+    alpsSnowTrim,
+    alpsCable,
+    alpsChairRed,
     parkRail,
     canyonRail,
     alleyParapet,
@@ -1005,13 +1133,20 @@ export function createLayer3SkywayChunk(
   const centerS = (startS + endS) * 0.5;
   const isPark = biome === 'park';
   const isAlley = biome === 'alley';
+  const isAlps = biome === 'alps';
   const mats = getLayer3Materials();
 
   const group = new THREE.Group();
   group.position.set(0, 0, -centerS);
 
   // Single unshared UV-tiled deck geometry (disposed cleanly with segment group)
-  const deckMat = isPark ? mats.parkDeck : isAlley ? mats.alleyDeck : mats.canyonDeck;
+  const deckMat = isPark
+    ? mats.parkDeck
+    : isAlley
+      ? mats.alleyDeck
+      : isAlps
+        ? mats.alpsDeck
+        : mats.canyonDeck;
   const deck = new THREE.Mesh(
     createTiledDeckGeometry(
       TRACK_WIDTH,
@@ -1028,15 +1163,29 @@ export function createLayer3SkywayChunk(
   group.add(deck);
 
   // Shared overhead trim beams & safety rails (auto-translucent!)
-  const trimMat = isPark ? mats.parkTrim : isAlley ? mats.alleyTrim : mats.canyonTrim;
+  const trimMat = isPark
+    ? mats.parkTrim
+    : isAlley
+      ? mats.alleyTrim
+      : isAlps
+        ? mats.alpsTimber
+        : mats.canyonTrim;
   const railMat = isGlideSecret
     ? mats.secretTrim
     : isPark
       ? mats.parkRail
       : isAlley
         ? mats.alleyCap
-        : mats.canyonRail;
-  const postMat = isPark ? mats.parkPost : isAlley ? mats.alleyTrim : mats.canyonPost;
+        : isAlps
+          ? mats.alpsSnowTrim
+          : mats.canyonRail;
+  const postMat = isPark
+    ? mats.parkPost
+    : isAlley
+      ? mats.alleyTrim
+      : isAlps
+        ? mats.alpsTimber
+        : mats.canyonPost;
 
   const beamGeo = getSharedGeometry('l3:unit_beam', () => new THREE.BoxGeometry(0.28, 0.36, 1));
   const railGeo = getSharedGeometry('l3:unit_rail', () => new THREE.BoxGeometry(0.16, 0.14, 1));
@@ -1239,8 +1388,12 @@ export function createLayer3SkywayChunk(
   // Outer ground-to-skyway support pillars (solid shared toon, strictly OUTSIDE |x| = 4.3!)
   const pillarX = 4.35;
   const pillarH = LAYER3_SKYWAY_Y - 0.20;
-  const groundPillarMat = getToonMaterial(isPark ? 0x6b3e1b : isAlley ? 0x475569 : 0x4b2814);
-  const groundCollarMat = getToonMaterial(isPark ? 0x7c441c : isAlley ? 0x64748b : 0x334155);
+  const groundPillarMat = getToonMaterial(
+    isPark ? 0x6b3e1b : isAlley ? 0x475569 : isAlps ? 0x334155 : 0x4b2814
+  );
+  const groundCollarMat = getToonMaterial(
+    isPark ? 0x7c441c : isAlley ? 0x64748b : isAlps ? 0xe0f2fe : 0x334155
+  );
   const pillarGeo = isPark
     ? getSharedGeometry('l3:park_pillar', () => new THREE.CylinderGeometry(0.24, 0.30, pillarH, 8))
     : getSharedGeometry('l3:canyon_pillar', () => new THREE.BoxGeometry(0.46, pillarH, 0.46));
@@ -1249,6 +1402,32 @@ export function createLayer3SkywayChunk(
     () => new THREE.BoxGeometry(0.66, 0.24, 0.66)
   );
   const braceGeo = getSharedGeometry('l3:canyon_brace', () => new THREE.BoxGeometry(0.16, 5.4, 0.20));
+
+  // Shared Alps ski-lift silhouette geometries (placed strictly outside |x| >= 4.8)
+  const liftArmGeo = getSharedGeometry('l3:alps_arm', () => new THREE.BoxGeometry(1.70, 0.18, 0.22));
+  const liftCableGeo = getSharedGeometry('l3:alps_cable', () => new THREE.BoxGeometry(0.08, 0.08, 1));
+  const liftChairHangerGeo = getSharedGeometry(
+    'l3:alps_ch_hang',
+    () => new THREE.BoxGeometry(0.08, 1.35, 0.08)
+  );
+  const liftChairBackGeo = getSharedGeometry(
+    'l3:alps_ch_back',
+    () => new THREE.BoxGeometry(0.95, 0.68, 0.18)
+  );
+  const liftChairSeatGeo = getSharedGeometry(
+    'l3:alps_ch_seat',
+    () => new THREE.BoxGeometry(0.95, 0.16, 0.46)
+  );
+
+  // Continuous outer ski-lift haul cables along both sides strictly outside the deck
+  if (isAlps) {
+    for (const side of [-1, 1]) {
+      const cable = new THREE.Mesh(liftCableGeo, mats.alpsCable);
+      cable.position.set(side * 5.65, LAYER3_SKYWAY_Y + 3.05, 0);
+      cable.scale.z = chunkLen;
+      group.add(cable);
+    }
+  }
 
   const bayCount = Math.max(2, Math.round(chunkLen / 16));
   for (let i = 0; i <= bayCount; i++) {
@@ -1304,6 +1483,37 @@ export function createLayer3SkywayChunk(
         sconce.scale.set(0.55, 0.85, 0.42);
         addLayer3Outline(sconce, 1.06, mats.outline);
         group.add(sconce);
+      } else if (isAlps) {
+        // Tall outer steel ski-lift mast + crossarm + hanging red chairlift silhouette (|x| >= 4.35)
+        const mast = new THREE.Mesh(railPostGeo, mats.alpsCable);
+        mast.position.set(side * 4.55, LAYER3_SKYWAY_Y + 1.55, zLocal);
+        mast.scale.set(1.0, 5.5, 1.0);
+        addLayer3Outline(mast, 1.05, mats.outline);
+        group.add(mast);
+
+        const arm = new THREE.Mesh(liftArmGeo, mats.alpsCable);
+        arm.position.set(side * 5.25, LAYER3_SKYWAY_Y + 3.05, zLocal);
+        addLayer3Outline(arm, 1.04, mats.outline);
+        group.add(arm);
+
+        // Hanging empty red chairlift silhouette suspended outside the deck
+        if (i < bayCount && (i + (side > 0 ? 1 : 0)) % 2 === 0) {
+          const nextZ = -chunkLen / 2 + 1.2 + ((i + 1) * (chunkLen - 2.4)) / bayCount;
+          const midZ = (zLocal + nextZ) * 0.5;
+          const hanger = new THREE.Mesh(liftChairHangerGeo, mats.alpsCable);
+          hanger.position.set(side * 5.65, LAYER3_SKYWAY_Y + 2.35, midZ);
+          group.add(hanger);
+
+          const back = new THREE.Mesh(liftChairBackGeo, mats.alpsChairRed);
+          back.position.set(side * 5.65, LAYER3_SKYWAY_Y + 1.52, midZ);
+          addLayer3Outline(back, 1.05, mats.outline);
+          group.add(back);
+
+          const seat = new THREE.Mesh(liftChairSeatGeo, mats.alpsChairRed);
+          seat.position.set(side * 5.65, LAYER3_SKYWAY_Y + 1.22, midZ + 0.16);
+          addLayer3Outline(seat, 1.05, mats.outline);
+          group.add(seat);
+        }
       } else if (i < bayCount) {
         // Outer Canyon X-braces kept strictly outside |x| = 4.5
         const nextZ = -chunkLen / 2 + 1.2 + ((i + 1) * (chunkLen - 2.4)) / bayCount;

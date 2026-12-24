@@ -15,6 +15,7 @@ import type {
   PowerUpDef,
   PowerUpId,
   SkyPlatformInstance,
+  SlopeProfile,
   StageDef,
   StampSlotDef,
 } from './types';
@@ -300,7 +301,7 @@ export const LANE_SWITCH_SPEED = 14.5;
 
 export const READY_BONE_S = 5.8;
 export const ZONE_LENGTH = 200;
-export const PLAYABLE_BIOMES: BiomeId[] = ['park', 'canyon', 'alley'];
+export const PLAYABLE_BIOMES: BiomeId[] = ['park', 'canyon', 'alley', 'alps'];
 
 export const INCOMING_HAZARD_MIN_SEG_LEN = 54;
 export const STRAIGHT_LOOKAHEAD_DEPTH = 3; // Keeps ~170-210m straight road ahead into horizon fog
@@ -321,6 +322,8 @@ export const ONCOMING_BASE_SPEEDS: Record<OncomingObstacleKind, number> = {
   trashcan: 8.8,
   rollingboulder: 8.6,
   minecart: 7.8,
+  penguin: 8.6,
+  snowball: 8.4,
 };
 
 export const ONCOMING_SPEED_CURVE = {
@@ -532,6 +535,11 @@ export const BIOME_LABELS: Record<BiomeId, { title: string; shortLabel: string; 
     shortLabel: '🌙 Moonlit Alley',
     fogHex: 0x3b4172,
   },
+  alps: {
+    title: '🏔️ SNOWY ALPS!',
+    shortLabel: '🏔️ Snowy Alps',
+    fogHex: 0xcceeff,
+  },
 };
 
 export const STAGES: StageDef[] = [
@@ -577,9 +585,9 @@ export const STAGES: StageDef[] = [
     shortName: 'Alps',
     icon: '🏔️',
     color: '#3bc9db',
-    available: false,
-    desc: 'Coming Soon — Slippery alpine slalom',
-    costBones: 0,
+    available: true,
+    desc: 'Icy ski slopes, sliding penguins, falling icicles & ski-lift skyways!',
+    costBones: 90,
     costChickens: 0,
     costSalmon: 0,
   },
@@ -615,8 +623,8 @@ export const STAMP_CARD_SLOTS: StampSlotDef[] = [
     name: 'Snowy Alps',
     icon: '🏔️',
     color: '#3bc9db',
-    available: false,
-    subtitle: 'Coming Soon',
+    available: true,
+    subtitle: 'Reach 200m in Alps',
   },
 ];
 
@@ -756,12 +764,68 @@ export function isOncomingObstacleKind(kind: ObstacleKind): kind is OncomingObst
     kind === 'icecream_rush' ||
     kind === 'trashcan' ||
     kind === 'rollingboulder' ||
-    kind === 'minecart'
+    kind === 'minecart' ||
+    kind === 'penguin' ||
+    kind === 'snowball'
   );
 }
 
 export function isSkyDropObstacleKind(kind: ObstacleKind): boolean {
-  return kind === 'anvil' || kind === 'piano';
+  return kind === 'anvil' || kind === 'piano' || kind === 'icicle';
+}
+
+function unwrapSlopeProfile(
+  segOrProfile: { slopeProfile?: SlopeProfile | null } | SlopeProfile | null | undefined
+): SlopeProfile | null {
+  if (!segOrProfile) return null;
+  if ('startS' in segOrProfile) {
+    return segOrProfile;
+  }
+  return segOrProfile.slopeProfile ?? null;
+}
+
+export function getSegmentSurfaceY(
+  segOrProfile: { slopeProfile?: SlopeProfile | null } | SlopeProfile | null | undefined,
+  s: number
+): number {
+  const p = unwrapSlopeProfile(segOrProfile);
+  if (!p || s <= p.startS || s >= p.endS) return 0;
+  const L = p.endS - p.startS;
+  if (L <= 0.001) return 0;
+  const u = (s - p.startS) / L;
+  const a = Math.max(0.1, (1 - p.ridgeFrac) * 0.5);
+  if (u < a) {
+    const t = u / a;
+    return p.peakHeight * (3 * t * t - 2 * t * t * t);
+  }
+  if (u <= 1 - a) {
+    return p.peakHeight;
+  }
+  const t = (u - (1 - a)) / a;
+  return p.peakHeight * (1 - (3 * t * t - 2 * t * t * t));
+}
+
+export function getSegmentSurfacePitch(
+  segOrProfile: { slopeProfile?: SlopeProfile | null } | SlopeProfile | null | undefined,
+  s: number
+): number {
+  const p = unwrapSlopeProfile(segOrProfile);
+  if (!p || s <= p.startS || s >= p.endS) return 0;
+  const L = p.endS - p.startS;
+  if (L <= 0.001) return 0;
+  const u = (s - p.startS) / L;
+  const a = Math.max(0.1, (1 - p.ridgeFrac) * 0.5);
+  let dyDs = 0;
+  if (u < a) {
+    const t = u / a;
+    dyDs = (p.peakHeight / (a * L)) * 6 * t * (1 - t);
+  } else if (u <= 1 - a) {
+    dyDs = 0;
+  } else {
+    const t = (u - (1 - a)) / a;
+    dyDs = -(p.peakHeight / (a * L)) * 6 * t * (1 - t);
+  }
+  return Math.atan(dyDs);
 }
 
 export function getOncomingHazardSpeed(
@@ -1272,13 +1336,16 @@ export function isCollectibleVerticallyReachable(
   totoroY: number,
   colY: number,
   colBaseY: number,
-  forMagnetPull: boolean
+  forMagnetPull: boolean,
+  surfaceY = 0
 ): boolean {
-  if (colBaseY >= LAYER3_SKYWAY_Y) {
-    return totoroY >= LAYER3_SKYWAY_Y - 0.5;
+  const localColBaseY = colBaseY - surfaceY;
+  const localTotoroY = totoroY - surfaceY;
+  if (localColBaseY >= LAYER3_SKYWAY_Y) {
+    return localTotoroY >= LAYER3_SKYWAY_Y - 0.5;
   }
-  if (colBaseY >= SKY_PLATFORM_Y) {
-    return totoroY >= SKY_PLATFORM_Y - 0.1;
+  if (localColBaseY >= SKY_PLATFORM_Y) {
+    return localTotoroY >= SKY_PLATFORM_Y - 0.1;
   }
   return Math.abs(totoroY + 0.55 - colY) < (forMagnetPull ? 2.4 : 1.25);
 }
@@ -1302,7 +1369,13 @@ export function shouldAwardGlideSkyHop(input: {
   obsActivated?: boolean;
 }): boolean {
   if (!input.glideActive || input.obsCleared || input.obsHit) return false;
-  if (input.obsKind === 'rccar' || input.obsKind === 'trashcan') return false;
+  if (
+    input.obsKind === 'rccar' ||
+    input.obsKind === 'trashcan' ||
+    input.obsKind === 'penguin'
+  ) {
+    return false;
+  }
   if (
     (input.obsKind === 'sprinkler' || input.obsKind === 'steamvent') &&
     input.obsSprinklerState === 'spraying'

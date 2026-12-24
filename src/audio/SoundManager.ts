@@ -909,6 +909,101 @@ export class SoundManager {
     osc.stop(now + 0.18);
   }
 
+  public playPenguinSlide(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Playful comic penguin "noot-noot!" chirps + frosty belly-slide whoosh
+    const chirps: [number, number, number][] = [
+      [0, 520, 790],
+      [0.105, 640, 440],
+    ];
+    for (const [offset, f0, f1] of chirps) {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f0, t);
+      osc.frequency.exponentialRampToValueAtTime(f1, t + 0.085);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.14, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+      osc.connect(gain).connect(this.getSfxDestination(ctx));
+      osc.start(t);
+      osc.stop(t + 0.11);
+    }
+    this.playNoise(0.18, 2600, 0.08);
+  }
+
+  public playSnowballRumble(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Soft muffled tumbling snowball thump + packed-snow whoosh
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(104, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.36);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.20, now + 0.045);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    osc.connect(gain).connect(this.getSfxDestination(ctx));
+    osc.start(now);
+    osc.stop(now + 0.40);
+    this.playNoise(0.32, 680, 0.14);
+  }
+
+  public playIcicleShatter(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Crisp crystalline glacier icicle shatter pings + high-frequency frost burst
+    const freqs = [1760, 2349, 3136, 4186];
+    freqs.forEach((f, idx) => {
+      const t = now + idx * 0.022;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.72, t + 0.22);
+      gain.gain.setValueAtTime(0.095, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(gain).connect(this.getSfxDestination(ctx));
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+    this.playNoise(0.22, 4200, 0.14);
+  }
+
+  public playIceDrift(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Bright crisp skate-on-ice shing + sparkling reward ping
+    const duration = 0.24;
+    const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1800, now);
+    filter.frequency.exponentialRampToValueAtTime(4800, now + duration);
+    filter.Q.value = 2.0;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    src.connect(filter).connect(gain).connect(this.getSfxDestination(ctx));
+    src.start(now);
+
+    this.playTone(1046, 1568, 0.16, 'triangle', 0.10);
+  }
+
   private getReadyContext(): AudioContext | null {
     if (this.muted || this.sfxMuted) return null;
     const ctx = this.ensureContext();

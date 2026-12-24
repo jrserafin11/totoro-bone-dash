@@ -20,6 +20,8 @@ import {
   dirRight,
   dirYaw,
   getOncomingHazardSpeed,
+  getSegmentSurfacePitch,
+  getSegmentSurfaceY,
   INCOMING_HAZARD_MIN_SEG_LEN,
   isOncomingObstacleKind,
   isSkyDropObstacleKind,
@@ -72,6 +74,7 @@ import type {
   CollectibleInstance,
   CollectibleKind,
   DirIndex,
+  IceDriftStripInstance,
   JunctionKind,
   LanePlatformInstance,
   Layer2PlatformTheme,
@@ -80,6 +83,7 @@ import type {
   OncomingObstacleKind,
   PaceMode,
   ParkZoneId,
+  SlopeProfile,
   TrackHazardEvent,
   TrackSegment,
   TumbleweedProp,
@@ -88,6 +92,7 @@ import {
   addCartoonOutline,
   createAlleyBrickTexture,
   createAlleyCobbleTexture,
+  createAlpsSkiRoadTexture,
   createCrosswalkTexture,
   createDesertRoadTexture,
   createDesertSandTexture,
@@ -115,15 +120,20 @@ import {
   createCanyonBoulderObstacle,
   createCardboardStackObstacle,
   createClotheslineObstacle,
+  createCocoaBarrelsObstacle,
   createDesertRockObstacle,
   createDoghouseObstacle,
   createDumpsterObstacle,
   createFallingAnvilObstacle,
+  createFallingIcicleObstacle,
   createFallingPianoObstacle,
   createGateObstacle,
   createHurdleObstacle,
   createHydrantObstacle,
+  createIceBlockObstacle,
   createIceCreamRushObstacle,
+  createIglooObstacle,
+  createLogPileObstacle,
   createMilkCratesObstacle,
   createMineBeamObstacle,
   createMineCartObstacle,
@@ -132,11 +142,17 @@ import {
   createParkBranchObstacle,
   createParkCartObstacle,
   createParkConesObstacle,
+  createPenguinObstacle,
   createRanchBarObstacle,
   createRcCarObstacle,
   createRcKidControllerProp,
   createRollingBoulderObstacle,
   createSawhorseObstacle,
+  createSkiLiftArchObstacle,
+  createSkiRackObstacle,
+  createSlalomBannerObstacle,
+  createSnowballObstacle,
+  createSnowmanObstacle,
   createSprinklerObstacle,
   createStagecoachObstacle,
   createSteamVentObstacle,
@@ -418,6 +434,8 @@ export class TrackManager {
   private minNextDetourDist = 0;
   private nextMineCartRushDist = 385;
   private nextSteamVentGauntletDist = 385;
+  private nextPenguinRushDist = 385;
+  private alpsSlopeCountThisRun = 0;
 
   public static isGrassLawnSegment(segment: TrackSegment): boolean {
     return segment.biome === 'park' && segment.parkZone === 'meadow';
@@ -468,6 +486,8 @@ export class TrackManager {
     this.minNextDetourDist = 0;
     this.nextMineCartRushDist = 385;
     this.nextSteamVentGauntletDist = 385;
+    this.nextPenguinRushDist = 385;
+    this.alpsSlopeCountThisRun = 0;
     this.layer2ConvoyCountThisRun = 0;
     this.pace = pace;
     this.stage = stage;
@@ -768,6 +788,17 @@ export class TrackManager {
             } else if (obs.kind === 'minecart' && obs.mineCartGlow) {
               const pulse = 0.92 + Math.sin(time * 10 + obs.id) * 0.10;
               obs.mineCartGlow.scale.set(pulse, 1, pulse);
+            } else if (obs.kind === 'penguin') {
+              if (obs.penguinGlow) {
+                const pulse = 0.92 + Math.sin(time * 10 + obs.id) * 0.10;
+                obs.penguinGlow.scale.set(pulse, 1, pulse);
+              }
+              const flap = Math.sin(time * 10 + obs.id) * 0.25;
+              if (obs.penguinLeftFlipper) obs.penguinLeftFlipper.rotation.z = flap;
+              if (obs.penguinRightFlipper) obs.penguinRightFlipper.rotation.z = -flap;
+            } else if (obs.kind === 'snowball' && obs.snowballGlow) {
+              const pulse = 0.92 + Math.sin(time * 9 + obs.id) * 0.10;
+              obs.snowballGlow.scale.set(pulse, 1, pulse);
             }
             continue;
           }
@@ -820,6 +851,18 @@ export class TrackManager {
                 worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.9),
                 playAudio: true,
               });
+            } else if (obs.kind === 'penguin') {
+              events.push({
+                type: 'penguin_warn',
+                worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.5),
+                playAudio: true,
+              });
+            } else if (obs.kind === 'snowball') {
+              events.push({
+                type: 'snowball_warn',
+                worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.9),
+                playAudio: true,
+              });
             }
           }
 
@@ -828,6 +871,7 @@ export class TrackManager {
             if (seg !== activeSegment && obs.s < 2.5) {
               obs.s = 2.5;
             }
+            obs.mesh.position.y = getSegmentSurfaceY(seg.slopeProfile, obs.s);
             obs.mesh.position.z = -obs.s;
 
             if (obs.kind === 'tennisball') {
@@ -954,6 +998,48 @@ export class TrackManager {
                   playAudio: false,
                 });
               }
+            } else if (obs.kind === 'penguin') {
+              const pitch = getSegmentSurfacePitch(seg.slopeProfile, obs.s);
+              if (obs.penguinVisual) {
+                obs.penguinVisual.rotation.x = -pitch;
+                obs.penguinVisual.rotation.z = Math.sin(time * 16 + obs.id) * 0.10;
+                obs.penguinVisual.position.y = Math.abs(Math.sin(time * 14 + obs.id)) * 0.05;
+              }
+              const flap = Math.sin(time * 22 + obs.id) * 0.42;
+              if (obs.penguinLeftFlipper) obs.penguinLeftFlipper.rotation.z = flap;
+              if (obs.penguinRightFlipper) obs.penguinRightFlipper.rotation.z = -flap;
+              if (obs.penguinGlow) {
+                const pulse = 0.94 + Math.sin(time * 18 + obs.id) * 0.12;
+                obs.penguinGlow.scale.set(pulse, 1, pulse);
+              }
+              obs.penguinDustTimer = (obs.penguinDustTimer ?? 0) + dt;
+              if (obs.penguinDustTimer >= 0.12 && distAhead > -2 && distAhead < 85) {
+                obs.penguinDustTimer = 0;
+                events.push({
+                  type: 'penguin_dust',
+                  worldPos: this.segmentWorldPos(seg, obs.s + 0.65, obs.centerX, 0.18),
+                  playAudio: false,
+                });
+              }
+            } else if (obs.kind === 'snowball') {
+              if (obs.snowballVisual) {
+                obs.snowballVisual.rotation.x += (obs.speed * dt) / 0.90;
+                obs.snowballVisual.rotation.z = Math.sin(time * 8 + obs.id) * 0.08;
+                obs.snowballVisual.position.y = 0.92 + Math.abs(Math.sin(time * 9 + obs.id)) * 0.14;
+              }
+              if (obs.snowballGlow) {
+                const pulse = 0.94 + Math.sin(time * 16 + obs.id) * 0.12;
+                obs.snowballGlow.scale.set(pulse, 1, pulse);
+              }
+              obs.snowballDustTimer = (obs.snowballDustTimer ?? 0) + dt;
+              if (obs.snowballDustTimer >= 0.11 && distAhead > -2 && distAhead < 85) {
+                obs.snowballDustTimer = 0;
+                events.push({
+                  type: 'snowball_dust',
+                  worldPos: this.segmentWorldPos(seg, obs.s + 0.85, obs.centerX, 0.22),
+                  playAudio: false,
+                });
+              }
             }
 
             if (seg === activeSegment && obs.s < totoroS - 4.0) {
@@ -982,6 +1068,17 @@ export class TrackManager {
             } else if (obs.kind === 'minecart' && obs.mineCartGlow) {
               const pulse = 0.92 + Math.sin(time * 10 + obs.id) * 0.10;
               obs.mineCartGlow.scale.set(pulse, 1, pulse);
+            } else if (obs.kind === 'penguin') {
+              const flap = Math.sin(time * 10 + obs.id) * 0.25;
+              if (obs.penguinLeftFlipper) obs.penguinLeftFlipper.rotation.z = flap;
+              if (obs.penguinRightFlipper) obs.penguinRightFlipper.rotation.z = -flap;
+              if (obs.penguinGlow) {
+                const pulse = 0.92 + Math.sin(time * 10 + obs.id) * 0.10;
+                obs.penguinGlow.scale.set(pulse, 1, pulse);
+              }
+            } else if (obs.kind === 'snowball' && obs.snowballGlow) {
+              const pulse = 0.92 + Math.sin(time * 9 + obs.id) * 0.10;
+              obs.snowballGlow.scale.set(pulse, 1, pulse);
             } else if (obs.kind === 'icecream_rush') {
               if (obs.iceCreamCone) {
                 obs.iceCreamCone.rotation.y += dt * 2.0;
@@ -1106,7 +1203,8 @@ export class TrackManager {
 
         if (isSkyDropObstacleKind(obs.kind) && !obs.hit) {
           const isPiano = obs.kind === 'piano';
-          const landedHeight = isPiano ? 1.55 : 1.48;
+          const isIcicle = obs.kind === 'icicle';
+          const landedHeight = isPiano ? 1.55 : isIcicle ? 1.56 : 1.48;
           const distAhead =
             seg === activeSegment ? obs.s - totoroS : obs.s + (activeSegment.length - totoroS);
           const triggerDist = Math.max(24, currentSpeed * 2.15);
@@ -1121,7 +1219,7 @@ export class TrackManager {
               obs.anvilTimer = 0;
               obs.activated = true;
               events.push({
-                type: isPiano ? 'piano_warn' : 'anvil_warn',
+                type: isPiano ? 'piano_warn' : isIcicle ? 'icicle_warn' : 'anvil_warn',
                 worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.2),
                 playAudio: Boolean(obs.anvilPlayAudio),
               });
@@ -1172,7 +1270,7 @@ export class TrackManager {
               if (obs.anvilWarningRing) obs.anvilWarningRing.visible = false;
               if (obs.anvilShadow) obs.anvilShadow.scale.setScalar(1.12);
               events.push({
-                type: isPiano ? 'piano_slam' : 'anvil_slam',
+                type: isPiano ? 'piano_slam' : isIcicle ? 'icicle_slam' : 'anvil_slam',
                 worldPos: this.segmentWorldPos(seg, obs.s, obs.centerX, 0.1),
                 playAudio: Boolean(obs.anvilPlayAudio),
               });
@@ -1205,11 +1303,12 @@ export class TrackManager {
   ): THREE.Vector3 {
     const fwd = dirForward(seg.dirIndex);
     const right = dirRight(seg.dirIndex);
+    const surfaceY = getSegmentSurfaceY(seg.slopeProfile, s);
     return seg.origin
       .clone()
       .addScaledVector(fwd, s)
       .addScaledVector(right, lateralX)
-      .add(new THREE.Vector3(0, y, 0));
+      .add(new THREE.Vector3(0, y + surfaceY, 0));
   }
 
   public clearAll(): void {
@@ -1307,6 +1406,7 @@ export class TrackManager {
 
   private getDeckTexture(biome: BiomeId, parkZone?: ParkZoneId): THREE.CanvasTexture {
     if (biome === 'alley') return createAlleyCobbleTexture();
+    if (biome === 'alps') return createAlpsSkiRoadTexture();
     if (biome !== 'park') return createDesertRoadTexture();
     switch (parkZone) {
       case 'meadow':
@@ -1334,6 +1434,139 @@ export class TrackManager {
       }
       uv.needsUpdate = true;
     }
+    return geo;
+  }
+
+  /**
+   * Builds an unshared sloped top road surface mesh following a C1 SlopeProfile
+   * along local -Z (s = 0..length), with UV tiling matching flat ski road segments.
+   * Disposed automatically with its parent segment via disposeObject3DResources().
+   */
+  private createSlopedDeckGeometry(
+    width: number,
+    length: number,
+    slope: SlopeProfile,
+    segments: number
+  ): THREE.BufferGeometry {
+    const geo = new THREE.BufferGeometry();
+    const hw = width * 0.5;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const vRepeat = Math.max(1, Math.round(length / 7.5));
+
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const s = t * length;
+      const y = getSegmentSurfaceY(slope, s);
+      const z = -s;
+      const v = (1 - t) * vRepeat;
+      // left, right
+      positions.push(-hw, y, z, hw, y, z);
+      uvs.push(0, v, 1, v);
+      if (i < segments) {
+        const a = i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        // upward-facing (+Y) CCW winding in right-handed coords (-Z forward)
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  /**
+   * Builds solid snowy embankment side skirts & end caps under a sloped road deck
+   * down to y = bottomY so hills never expose hollow undersides.
+   */
+  private createSlopedSkirtGeometry(
+    width: number,
+    length: number,
+    slope: SlopeProfile,
+    segments: number,
+    bottomY = -0.24
+  ): THREE.BufferGeometry {
+    const geo = new THREE.BufferGeometry();
+    const hw = width * 0.5;
+    const positions: number[] = [];
+    const indices: number[] = [];
+
+    for (const side of [-1, 1] as const) {
+      const x = side * hw;
+      const base = positions.length / 3;
+      for (let i = 0; i <= segments; i++) {
+        const s = (i / segments) * length;
+        const y = getSegmentSurfaceY(slope, s);
+        const z = -s;
+        positions.push(x, y, z, x, bottomY, z);
+        if (i < segments) {
+          const a = base + i * 2;
+          const b = a + 1;
+          const c = a + 2;
+          const d = a + 3;
+          if (side > 0) {
+            indices.push(a, b, c, b, d, c);
+          } else {
+            indices.push(a, c, b, b, c, d);
+          }
+        }
+      }
+    }
+
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  /**
+   * Builds a solid sloped side snowbank curb following a C1 SlopeProfile.
+   */
+  private createSlopedCurbGeometry(
+    width: number,
+    heightAboveRoad: number,
+    length: number,
+    slope: SlopeProfile,
+    segments: number
+  ): THREE.BufferGeometry {
+    const geo = new THREE.BufferGeometry();
+    const hw = width * 0.5;
+    const positions: number[] = [];
+    const indices: number[] = [];
+
+    for (let i = 0; i <= segments; i++) {
+      const s = (i / segments) * length;
+      const yTop = getSegmentSurfaceY(slope, s) + heightAboveRoad;
+      const yBot = getSegmentSurfaceY(slope, s) - 0.16;
+      const z = -s;
+      // 4 verts per cross section: 0=topL, 1=topR, 2=botL, 3=botR
+      positions.push(
+        -hw, yTop, z,
+        hw, yTop, z,
+        -hw, yBot, z,
+        hw, yBot, z
+      );
+      if (i < segments) {
+        const a = i * 4;
+        const n = a + 4;
+        // top
+        indices.push(a, a + 1, n, a + 1, n + 1, n);
+        // left face
+        indices.push(a, n, a + 2, a + 2, n, n + 2);
+        // right face
+        indices.push(a + 1, a + 3, n + 1, a + 3, n + 3, n + 1);
+      }
+    }
+
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
     return geo;
   }
 
@@ -1606,23 +1839,74 @@ export class TrackManager {
     group.position.copy(origin);
     group.rotation.y = dirYaw(dirIndex);
 
+    const hasIncomingLayer3ForSlope =
+      layer3Carryover.remainingSkywayMeters > 0 || layer3Carryover.dropOffClearUntilS > 0;
+    let slopeProfile: SlopeProfile | null = null;
+    if (
+      biome === 'alps' &&
+      !isFirst &&
+      !isQuickTurn &&
+      length >= 60 &&
+      !hasIncomingLayer3ForSlope &&
+      pathDist < layer3Carryover.nextEligibleDist &&
+      (this.alpsSlopeCountThisRun === 0 || Math.random() < 0.45)
+    ) {
+      const startS = 7;
+      const endS = isStraight ? length - 8 : length - 18;
+      if (endS - startS >= 30) {
+        slopeProfile = {
+          startS,
+          endS,
+          peakHeight: 3.0 + Math.random() * 0.4,
+          ridgeFrac: 0.16,
+        };
+        this.alpsSlopeCountThisRun++;
+      }
+    }
+
     // 1. Road / Park Section deck
     const baseDeckTex = this.getDeckTexture(biome, parkZone);
     const deckMat = getToonMaterial(0xffffff, { map: baseDeckTex });
 
-    const boardwalk = new THREE.Mesh(
-      this.createTiledBoxGeometry(
-        TRACK_WIDTH,
-        0.24,
-        length,
-        1,
-        Math.max(1, Math.round(length / 7.5))
-      ),
-      deckMat
-    );
-    boardwalk.position.set(0, -0.12, -length / 2);
-    boardwalk.receiveShadow = true;
-    group.add(boardwalk);
+    if (slopeProfile) {
+      const steps = Math.max(20, Math.round(length / 2.2));
+      const slopedDeck = new THREE.Mesh(
+        this.createSlopedDeckGeometry(TRACK_WIDTH, length, slopeProfile, steps),
+        deckMat
+      );
+      slopedDeck.receiveShadow = true;
+      group.add(slopedDeck);
+
+      const skirtMat = getToonMaterial(0xe0f2fe);
+      const skirt = new THREE.Mesh(
+        this.createSlopedSkirtGeometry(TRACK_WIDTH, length, slopeProfile, steps, -0.24),
+        skirtMat
+      );
+      skirt.receiveShadow = true;
+      group.add(skirt);
+
+      // Solid thin base slab under the sloped hill to seal bottom seams cleanly
+      const baseSlab = new THREE.Mesh(
+        this.createTiledBoxGeometry(TRACK_WIDTH, 0.24, length, 1, 1),
+        skirtMat
+      );
+      baseSlab.position.set(0, -0.14, -length / 2);
+      group.add(baseSlab);
+    } else {
+      const boardwalk = new THREE.Mesh(
+        this.createTiledBoxGeometry(
+          TRACK_WIDTH,
+          0.24,
+          length,
+          1,
+          Math.max(1, Math.round(length / 7.5))
+        ),
+        deckMat
+      );
+      boardwalk.position.set(0, -0.12, -length / 2);
+      boardwalk.receiveShadow = true;
+      group.add(boardwalk);
+    }
 
     let signMesh: THREE.Object3D | null = null;
     if (!isStraight) {
@@ -1750,6 +2034,58 @@ export class TrackManager {
           globe.position.set(lx, 3.42, backZ);
           group.add(globe);
         }
+      } else if (biome === 'alps') {
+        const stoneBaseMat = getToonMaterial(0x64748b);
+        const timberMat = getToonMaterial(0x8d5524);
+        const snowCapMat = getToonMaterial(0xf0f9ff);
+        const lampGlowMat = getSharedBasicMaterial({ color: 0xfff3b0 });
+        const wingBaseGeo = getSharedGeometry(
+          'trk:alps_junction_parapet',
+          () => new THREE.BoxGeometry(5.6, 1.32, 0.9)
+        );
+        const wingCapGeo = getSharedGeometry(
+          'trk:alps_junction_cap',
+          () => new THREE.BoxGeometry(5.8, 0.22, 1.08)
+        );
+        const wingRailGeo = getSharedGeometry(
+          'trk:alps_junction_rail',
+          () => new THREE.BoxGeometry(5.4, 0.14, 0.16)
+        );
+        const cornerPoleGeo = getSharedGeometry(
+          'trk:alps_corner_pole',
+          () => new THREE.CylinderGeometry(0.10, 0.13, 3.2, 8)
+        );
+        const cornerGlobeGeo = getSharedGeometry(
+          'trk:alps_corner_globe',
+          () => new THREE.SphereGeometry(0.24, 10, 8)
+        );
+        const backZ = -(length + TRACK_WIDTH + 1.45);
+        for (const side of [-1, 1] as const) {
+          const cx = side * (TRACK_WIDTH / 2 + 2.8);
+          const base = new THREE.Mesh(wingBaseGeo, stoneBaseMat);
+          base.position.set(cx, 0.66, backZ);
+          base.receiveShadow = true;
+          addCartoonOutline(base, 1.03);
+          group.add(base);
+
+          const cap = new THREE.Mesh(wingCapGeo, snowCapMat);
+          cap.position.set(cx, 1.42, backZ);
+          addCartoonOutline(cap, 1.03);
+          group.add(cap);
+
+          const rail = new THREE.Mesh(wingRailGeo, timberMat);
+          rail.position.set(cx, 1.98, backZ);
+          group.add(rail);
+
+          // Warm alpine chalet lantern framing the perpendicular ski road
+          const lx = side * (TRACK_WIDTH / 2 + 0.65);
+          const pole = new THREE.Mesh(cornerPoleGeo, timberMat);
+          pole.position.set(lx, 1.6, backZ);
+          group.add(pole);
+          const globe = new THREE.Mesh(cornerGlobeGeo, lampGlowMat);
+          globe.position.set(lx, 3.32, backZ);
+          group.add(globe);
+        }
       }
 
       // 5. Tall Cartoon Arrow Signpost mounted prominently above the tunnel wall
@@ -1770,6 +2106,7 @@ export class TrackManager {
     const hasIncomingLayer3ForDetour =
       layer3Carryover.remainingSkywayMeters > 0 || layer3Carryover.dropOffClearUntilS > 0;
     if (
+      biome !== 'alps' &&
       !isFirst &&
       !isQuickTurn &&
       length >= DETOUR_MIN_SEG_LEN &&
@@ -1818,6 +2155,16 @@ export class TrackManager {
         detourCutout,
         isStraightContinuation
       );
+    } else if (biome === 'alps') {
+      this.buildAlpsScenery(
+        group,
+        length,
+        junctionKind,
+        isFirst,
+        isQuickTurn,
+        slopeProfile,
+        isStraightContinuation
+      );
     } else {
       this.buildCanyonScenery(
         group,
@@ -1838,6 +2185,7 @@ export class TrackManager {
       junctionKind,
       biome,
       parkZone,
+      slopeProfile,
       group,
       obstacles: [],
       collectibles: [],
@@ -1846,6 +2194,7 @@ export class TrackManager {
       layer3Skyways: [],
       trampolines: [],
       secretDetours: [],
+      iceDriftStrips: [],
       tumbleweeds,
       animatedProps,
       leftBranch: null,
@@ -3422,6 +3771,317 @@ export class TrackManager {
     }
   }
 
+  private buildAlpsScenery(
+    group: THREE.Group,
+    length: number,
+    junctionKind: JunctionKind,
+    isFirst: boolean,
+    isQuickTurn: boolean,
+    slopeProfile: SlopeProfile | null,
+    isStraightContinuation = false
+  ): void {
+    const isStraight = junctionKind === 'straight';
+    const unitBoxGeo = getSharedGeometry('alps:unit_box', () => new THREE.BoxGeometry(1, 1, 1));
+    const snowMat = getToonMaterial(0xf0f9ff);
+    const bankMat = getToonMaterial(0xdbeafe);
+    const curbMat = getToonMaterial(0xe0f2fe);
+    const pineMat = getToonMaterial(0x1f6e52);
+    const pineFrostMat = getToonMaterial(0xe0f2fe);
+    const trunkMat = getToonMaterial(0x6b3f1d);
+    const chaletWoodMat = getToonMaterial(0x9a5c2c);
+    const chaletStoneMat = getToonMaterial(0x64748b);
+    const chaletRoofMat = getToonMaterial(0x475569);
+    const windowGlowMat = getSharedBasicMaterial({ color: 0xffd166 });
+    const flagRedMat = getToonMaterial(0xe63946);
+    const flagBlueMat = getToonMaterial(0x2563eb);
+    const peakRockMat = getToonMaterial(0x64748b);
+    const timberFenceMat = getToonMaterial(0x8d5524);
+
+    const trunkGeo = getSharedGeometry('alps:pine_trunk', () => new THREE.CylinderGeometry(0.18, 0.24, 1.4, 7));
+    const coneBotGeo = getSharedGeometry('alps:pine_c1', () => new THREE.ConeGeometry(1.45, 2.5, 7));
+    const coneMidGeo = getSharedGeometry('alps:pine_c2', () => new THREE.ConeGeometry(1.12, 2.1, 7));
+    const coneTopGeo = getSharedGeometry('alps:pine_c3', () => new THREE.ConeGeometry(0.76, 1.7, 7));
+    const capGeo = getSharedGeometry('alps:pine_cap', () => new THREE.ConeGeometry(0.56, 0.72, 7));
+    const flagPoleGeo = getSharedGeometry('alps:flag_pole', () => new THREE.CylinderGeometry(0.045, 0.055, 2.15, 6));
+    const flagBannerGeo = getSharedGeometry('alps:flag_banner', () => new THREE.BoxGeometry(0.58, 0.42, 0.06));
+    const peakGeo = getSharedGeometry('alps:dist_peak', () => new THREE.ConeGeometry(6.8, 16.5, 5));
+    const peakSnowGeo = getSharedGeometry('alps:dist_peak_snow', () => new THREE.ConeGeometry(2.9, 7.0, 5));
+    const winGeo = getSharedGeometry('alps:chalet_win', () => new THREE.BoxGeometry(0.12, 0.95, 0.95));
+
+    const totalLen = isFirst ? length + 14 : length;
+    const centerZ = isFirst ? -(length - 14) / 2 : -length / 2;
+
+    if (isFirst) {
+      const startRoad = new THREE.Mesh(
+        getSharedGeometry('trk:alps_start_road', () => new THREE.BoxGeometry(TRACK_WIDTH, 0.24, 14)),
+        getToonMaterial(0xffffff, { map: createAlpsSkiRoadTexture() })
+      );
+      startRoad.position.set(0, -0.12, 7);
+      startRoad.receiveShadow = true;
+      group.add(startRoad);
+    }
+
+    // Bright snowy ground aprons flanking the icy glacier-blue ski road
+    const apronW = isQuickTurn ? 16 : 28;
+    const apronInnerX = TRACK_WIDTH / 2 + 0.1;
+    const apronLen = totalLen + (isStraight ? 0 : 14);
+    const apronCenterZ = isStraight ? centerZ : centerZ - 7;
+    for (const side of [-1, 1] as const) {
+      const apron = new THREE.Mesh(unitBoxGeo, snowMat);
+      apron.position.set(side * (apronInnerX + apronW / 2), -0.16, apronCenterZ);
+      apron.scale.set(apronW, 0.22, apronLen);
+      apron.receiveShadow = true;
+      group.add(apron);
+    }
+
+    // Snowbank side curbs — sloped seamlessly when segment has a C1 SlopeProfile
+    if (slopeProfile) {
+      const steps = Math.max(20, Math.round(length / 2.2));
+      const curbGeoL = this.createSlopedCurbGeometry(0.56, 0.22, length, slopeProfile, steps);
+      const curbGeoR = this.createSlopedCurbGeometry(0.56, 0.22, length, slopeProfile, steps);
+      const curbL = new THREE.Mesh(curbGeoL, curbMat);
+      curbL.position.x = -(TRACK_WIDTH / 2 + 0.28);
+      curbL.receiveShadow = true;
+      group.add(curbL);
+      const curbR = new THREE.Mesh(curbGeoR, curbMat);
+      curbR.position.x = TRACK_WIDTH / 2 + 0.28;
+      curbR.receiveShadow = true;
+      group.add(curbR);
+
+      // Sloped outer snow shoulder drift matching the hill crest
+      const driftL = new THREE.Mesh(
+        this.createSlopedCurbGeometry(2.6, 0.08, length, slopeProfile, steps),
+        bankMat
+      );
+      driftL.position.x = -(TRACK_WIDTH / 2 + 1.85);
+      driftL.receiveShadow = true;
+      group.add(driftL);
+      const driftR = new THREE.Mesh(
+        this.createSlopedCurbGeometry(2.6, 0.08, length, slopeProfile, steps),
+        bankMat
+      );
+      driftR.position.x = TRACK_WIDTH / 2 + 1.85;
+      driftR.receiveShadow = true;
+      group.add(driftR);
+    } else {
+      for (const side of [-1, 1] as const) {
+        const curb = new THREE.Mesh(unitBoxGeo, curbMat);
+        curb.position.set(side * (TRACK_WIDTH / 2 + 0.28), 0.11, centerZ);
+        curb.scale.set(0.56, 0.24, totalLen);
+        curb.receiveShadow = true;
+        group.add(curb);
+      }
+    }
+
+    // Low wooden snow-fence rail along corner setback zones (zero camera blocking!)
+    const addCornerSetbackFence = (side: -1 | 1, startS: number, endS: number) => {
+      const span = endS - startS;
+      if (span < 1.5) return;
+      const midS = (startS + endS) * 0.5;
+      const midZ = -midS;
+      const fx = side * (TRACK_WIDTH / 2 + 2.25);
+      const baseY = getSegmentSurfaceY(slopeProfile, midS);
+      const rail = new THREE.Mesh(unitBoxGeo, timberFenceMat);
+      rail.position.set(fx, baseY + 0.72, midZ);
+      rail.scale.set(0.12, 0.14, span);
+      group.add(rail);
+      const lowerRail = new THREE.Mesh(unitBoxGeo, timberFenceMat);
+      lowerRail.position.set(fx, baseY + 0.36, midZ);
+      lowerRail.scale.set(0.10, 0.12, span);
+      group.add(lowerRail);
+      const postCount = Math.max(2, Math.floor(span / 2.6));
+      for (let p = 0; p <= postCount; p++) {
+        const ps = startS + (p * span) / postCount;
+        const py = getSegmentSurfaceY(slopeProfile, ps);
+        const post = new THREE.Mesh(unitBoxGeo, timberFenceMat);
+        post.position.set(fx, py + 0.45, -ps);
+        post.scale.set(0.16, 0.90, 0.16);
+        group.add(post);
+      }
+    };
+
+    // Open 90-degree corners from Day 1 (identical >=11.5m setback rule as Moonlit Alley)
+    const turnLeftOpen = junctionKind === 'left' || junctionKind === 'tee';
+    const turnRightOpen = junctionKind === 'right' || junctionKind === 'tee';
+    const startSetback = !isFirst && !isStraightContinuation ? 11.5 : 5;
+    if (startSetback > 5 && length > startSetback) {
+      addCornerSetbackFence(-1, 0, Math.min(length, startSetback - 0.5));
+      addCornerSetbackFence(1, 0, Math.min(length, startSetback - 0.5));
+    }
+
+    // Frosted alpine pines, cozy Swiss chalets, and bright slalom flags along roadsides
+    const step = 12;
+    let idx = 0;
+    for (let cursor = startSetback; cursor < length - 4; cursor += step) {
+      const sCenter = Math.min(length - 4, cursor + step * 0.5);
+      const segZ = -sCenter;
+      const surfY = getSegmentSurfaceY(slopeProfile, sCenter);
+      const propEndS = cursor + step * 0.75;
+
+      for (const side of [-1, 1] as const) {
+        const isTurningSide = side < 0 ? turnLeftOpen : turnRightOpen;
+        const endSetbackLimit = isTurningSide ? length - 11.5 : length - 4.0;
+        if (propEndS > endSetbackLimit) {
+          continue;
+        }
+
+        const isChalet = !isQuickTurn && (idx + (side > 0 ? 1 : 0)) % 3 === 0;
+        if (isChalet) {
+          const chGroup = new THREE.Group();
+          chGroup.name = 'alps_chalet';
+          const cx = side * (TRACK_WIDTH / 2 + 5.9 + (idx % 2) * 0.55);
+          chGroup.position.set(cx, surfY, segZ);
+
+          const base = new THREE.Mesh(unitBoxGeo, chaletStoneMat);
+          base.position.set(0, 0.9, 0);
+          base.scale.set(4.8, 1.8, 6.2);
+          base.receiveShadow = true;
+          addCartoonOutline(base, 1.025);
+          chGroup.add(base);
+
+          const body = new THREE.Mesh(unitBoxGeo, chaletWoodMat);
+          body.position.set(0, 3.0, 0);
+          body.scale.set(4.5, 2.5, 5.9);
+          body.receiveShadow = true;
+          addCartoonOutline(body, 1.025);
+          chGroup.add(body);
+
+          // Snow-covered pitched A-frame roof slabs
+          for (const rs of [-1, 1] as const) {
+            const roof = new THREE.Mesh(unitBoxGeo, chaletRoofMat);
+            roof.position.set(rs * 1.45, 4.95, 0);
+            roof.scale.set(3.4, 0.34, 6.6);
+            roof.rotation.z = rs * -0.54;
+            addCartoonOutline(roof, 1.03);
+            chGroup.add(roof);
+
+            const snowRoof = new THREE.Mesh(unitBoxGeo, snowMat);
+            snowRoof.position.set(rs * 1.45, 5.20, 0);
+            snowRoof.scale.set(3.45, 0.22, 6.7);
+            snowRoof.rotation.z = rs * -0.54;
+            chGroup.add(snowRoof);
+          }
+
+          // Warm golden glowing chalet windows facing the ski road
+          const faceX = -side * 2.28;
+          for (const wz of [-1.45, 1.45]) {
+            const win = new THREE.Mesh(winGeo, windowGlowMat);
+            win.position.set(faceX, 3.05, wz);
+            chGroup.add(win);
+          }
+          group.add(chGroup);
+        } else {
+          // Frosted cartoon Alpine Pine
+          const pGroup = new THREE.Group();
+          pGroup.name = 'alps_pine';
+          const px = side * (TRACK_WIDTH / 2 + 3.8 + (idx % 3) * 0.85);
+          const scale = 0.88 + ((idx * 7 + (side > 0 ? 3 : 1)) % 4) * 0.14;
+          pGroup.position.set(px, surfY, segZ);
+          pGroup.scale.setScalar(scale);
+
+          const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+          trunk.position.y = 0.7;
+          pGroup.add(trunk);
+
+          const c1 = new THREE.Mesh(coneBotGeo, pineMat);
+          c1.position.y = 2.0;
+          addCartoonOutline(c1, 1.05);
+          pGroup.add(c1);
+
+          const c2 = new THREE.Mesh(coneMidGeo, pineMat);
+          c2.position.y = 3.2;
+          addCartoonOutline(c2, 1.05);
+          pGroup.add(c2);
+
+          const c3 = new THREE.Mesh(coneTopGeo, pineMat);
+          c3.position.y = 4.3;
+          addCartoonOutline(c3, 1.06);
+          pGroup.add(c3);
+
+          const snowCap = new THREE.Mesh(capGeo, pineFrostMat);
+          snowCap.position.y = 4.92;
+          pGroup.add(snowCap);
+
+          group.add(pGroup);
+        }
+
+        // Crisp alternating red/blue roadside slalom flags
+        const flagX = side * (TRACK_WIDTH / 2 + 1.05);
+        const flagPole = new THREE.Mesh(flagPoleGeo, side < 0 ? flagRedMat : flagBlueMat);
+        flagPole.position.set(flagX, surfY + 1.07, segZ);
+        group.add(flagPole);
+        const flag = new THREE.Mesh(flagBannerGeo, side < 0 ? flagRedMat : flagBlueMat);
+        flag.position.set(flagX + side * 0.28, surfY + 1.88, segZ);
+        addCartoonOutline(flag, 1.08);
+        group.add(flag);
+      }
+      idx++;
+    }
+
+    // Low wooden snow fences along turning-side end setbacks (clear sightlines!)
+    if (!isStraight) {
+      if (turnLeftOpen) {
+        addCornerSetbackFence(-1, Math.max(startSetback, length - 11.5), length);
+      }
+      if (turnRightOpen) {
+        addCornerSetbackFence(1, Math.max(startSetback, length - 11.5), length);
+      }
+    }
+
+    // Close off the NON-turning dead side of single-direction Alps intersections (ZERO hollow void!)
+    if (junctionKind === 'left' || junctionKind === 'right') {
+      const deadSide: -1 | 1 = junctionKind === 'left' ? 1 : -1;
+      const plazaInnerX = TRACK_WIDTH / 2;
+      const plazaOuterX = 9.4;
+      const plazaW = plazaOuterX - plazaInnerX;
+      const plazaStartZ = -(length - 0.5);
+      const plazaEndZ = -(length + TRACK_WIDTH + 1.8);
+      const plazaLen = Math.abs(plazaEndZ - plazaStartZ);
+      const plazaMidZ = (plazaStartZ + plazaEndZ) * 0.5;
+
+      const plaza = new THREE.Mesh(unitBoxGeo, snowMat);
+      plaza.name = 'alps_dead_side_plaza';
+      plaza.position.set(deadSide * (plazaInnerX + plazaW / 2), -0.02, plazaMidZ);
+      plaza.scale.set(plazaW, 0.28, plazaLen);
+      plaza.receiveShadow = true;
+      group.add(plaza);
+
+      const wallX = deadSide * 9.2;
+      const deadWall = new THREE.Mesh(unitBoxGeo, chaletWoodMat);
+      deadWall.name = 'alps_dead_side_wall';
+      deadWall.position.set(wallX, 1.85, plazaMidZ);
+      deadWall.scale.set(0.65, 3.7, plazaLen + 0.5);
+      deadWall.receiveShadow = true;
+      addCartoonOutline(deadWall, 1.02);
+      group.add(deadWall);
+
+      const snowCap = new THREE.Mesh(unitBoxGeo, snowMat);
+      snowCap.position.set(wallX, 3.82, plazaMidZ);
+      snowCap.scale.set(0.95, 0.34, plazaLen + 0.7);
+      group.add(snowCap);
+
+      const returnWall = new THREE.Mesh(unitBoxGeo, chaletWoodMat);
+      returnWall.name = 'alps_dead_side_return';
+      returnWall.position.set(deadSide * 7.8, 1.7, plazaEndZ + 0.35);
+      returnWall.scale.set(3.2, 3.4, 0.7);
+      group.add(returnWall);
+    }
+
+    // Distant snow-capped alpine mountain silhouettes strictly behind length + TRACK_WIDTH + 11.5
+    if (!isStraight) {
+      for (const side of [-1, 1] as const) {
+        const peak = new THREE.Mesh(peakGeo, peakRockMat);
+        peak.position.set(side * 12.8, 7.6, -(length + TRACK_WIDTH + 14.5));
+        addCartoonOutline(peak, 1.02);
+        group.add(peak);
+
+        const cap = new THREE.Mesh(peakSnowGeo, snowMat);
+        cap.position.set(side * 12.8, 12.4, -(length + TRACK_WIDTH + 14.5));
+        group.add(cap);
+      }
+    }
+  }
+
   private addCanyonGuardrailRun(
     group: THREE.Group,
     x: number,
@@ -3989,7 +4649,88 @@ export class TrackManager {
     if (biome === 'alley') {
       return Math.random() < 0.55 ? 'alley_van' : 'alley_dumpster';
     }
+    if (biome === 'alps') {
+      return Math.random() < 0.55 ? 'alps_snowcat' : 'alps_lodge';
+    }
     return Math.random() < 0.65 ? 'canyon_boxcar' : 'canyon_shelf';
+  }
+
+  /**
+   * Spawns 1–2 playful translucent frosty-cyan Ice-Drift bonus strips on Snowy Alps
+   * segments (strictly shared geometries & materials -> 0 GPU leaks).
+   */
+  private spawnIceDriftStrips(segment: TrackSegment): void {
+    if (segment.biome !== 'alps' || segment.isQuickTurn || segment.length < 50) return;
+
+    const iceGeo = getSharedGeometry('alps:drift_strip', () => new THREE.PlaneGeometry(1.78, 1));
+    const railGeo = getSharedGeometry('alps:drift_edge', () => new THREE.BoxGeometry(0.10, 0.04, 1));
+    const iceMat = getSharedBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    const edgeMat = getSharedBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+    });
+
+    const maxEndS = segment.junctionKind === 'straight' ? segment.length - 8 : segment.length - 18;
+    const usable = maxEndS - 12;
+    if (usable < 12) return;
+
+    const count = segment.length >= 82 && Math.random() < 0.65 ? 2 : 1;
+    let nextId = 1;
+    for (let i = 0; i < count; i++) {
+      const stripLen = 9 + Math.random() * 4;
+      const slotStart = 12 + (i * usable) / count;
+      const slotEnd = Math.min(maxEndS, slotStart + usable / count - stripLen - 2);
+      const startS =
+        slotEnd > slotStart
+          ? slotStart + Math.random() * (slotEnd - slotStart)
+          : slotStart;
+      const endS = startS + stripLen;
+      if (endS > maxEndS) continue;
+
+      const lane = (Math.floor(Math.random() * 3) - 1) as -1 | 0 | 1;
+      const centerX = LANE_OFFSETS[lane + 1];
+      const midS = (startS + endS) * 0.5;
+      const midY = getSegmentSurfaceY(segment.slopeProfile, midS);
+      const pitch = getSegmentSurfacePitch(segment.slopeProfile, midS);
+
+      const g = new THREE.Group();
+      g.name = 'alps_ice_drift_strip';
+      g.position.set(centerX, midY + 0.038, -midS);
+      g.rotation.x = pitch;
+
+      const sheet = new THREE.Mesh(iceGeo, iceMat);
+      sheet.rotation.x = -Math.PI / 2;
+      sheet.scale.set(1, stripLen, 1);
+      sheet.renderOrder = 2;
+      g.add(sheet);
+
+      for (const side of [-1, 1] as const) {
+        const edge = new THREE.Mesh(railGeo, edgeMat);
+        edge.position.set(side * 0.89, 0.015, 0);
+        edge.scale.set(1, 1, stripLen);
+        g.add(edge);
+      }
+
+      segment.group.add(g);
+      const inst: IceDriftStripInstance = {
+        id: nextId++,
+        s: midS,
+        lane,
+        centerX,
+        halfWidth: 0.89,
+        halfDepth: stripLen * 0.5,
+        triggered: false,
+        mesh: g,
+      };
+      segment.iceDriftStrips.push(inst);
+    }
   }
 
   private addLayer2PlatformWithBones(
@@ -4356,6 +5097,8 @@ export class TrackManager {
       segment.length >= 60;
     const isCanyonBiome = segment.biome === 'canyon';
     const isAlleyBiome = segment.biome === 'alley';
+    const isAlpsBiome = segment.biome === 'alps';
+    const hasSlope = Boolean(segment.slopeProfile);
     const hasMineCartRush =
       !isFirst &&
       !hasIncomingLayer3 &&
@@ -4365,6 +5108,16 @@ export class TrackManager {
       segment.length >= 60;
     if (hasMineCartRush) {
       this.nextMineCartRushDist = pathDist + 165;
+    }
+    const hasPenguinRush =
+      !isFirst &&
+      !hasIncomingLayer3 &&
+      isAlpsBiome &&
+      !segment.isQuickTurn &&
+      pathDist >= Math.max(385, this.nextPenguinRushDist) &&
+      segment.length >= INCOMING_HAZARD_MIN_SEG_LEN;
+    if (hasPenguinRush) {
+      this.nextPenguinRushDist = pathDist + 165;
     }
     const hasSteamVentGauntlet =
       !isFirst &&
@@ -4378,7 +5131,15 @@ export class TrackManager {
       this.nextSteamVentGauntletDist = pathDist + 165;
     }
     const hasParkSetPiece =
-      hasSprinklerGauntlet || hasSteamVentGauntlet || hasIceCreamRush || hasMineCartRush;
+      hasSprinklerGauntlet ||
+      hasSteamVentGauntlet ||
+      hasIceCreamRush ||
+      hasMineCartRush ||
+      hasPenguinRush;
+
+    if (isAlpsBiome && !isFirst && !segment.isQuickTurn) {
+      this.spawnIceDriftStrips(segment);
+    }
 
     // Layer 3: Rare Long Elevated High Skyway Deck (y = 5.6, 140-260m across chained straights)
     const reservedClearZones: Array<[number, number]> = [];
@@ -4465,6 +5226,7 @@ export class TrackManager {
       }
     } else if (
       !isFirst &&
+      !hasSlope &&
       !segment.isQuickTurn &&
       !hasParkSetPiece &&
       segment.secretDetours.length === 0 &&
@@ -4583,6 +5345,7 @@ export class TrackManager {
     let spawnedLayer2 = false;
     const canHostLayer2 =
       !isFirst &&
+      !hasSlope &&
       !segment.isQuickTurn &&
       segment.length >= 50 &&
       !hasParkSetPiece;
@@ -4697,9 +5460,14 @@ export class TrackManager {
       } else {
         cursor = safeEventS + 13;
       }
-    } else if (hasIceCreamRush || hasMineCartRush) {
+    } else if (hasIceCreamRush || hasMineCartRush || hasPenguinRush) {
       const isRushMineCart = hasMineCartRush;
-      const rushKind: OncomingObstacleKind = isRushMineCart ? 'minecart' : 'icecream_rush';
+      const isRushPenguin = hasPenguinRush;
+      const rushKind: OncomingObstacleKind = isRushMineCart
+        ? 'minecart'
+        : isRushPenguin
+          ? 'penguin'
+          : 'icecream_rush';
       const isStraightSeg = segment.junctionKind === 'straight';
       const rushS2 = segment.length - (isStraightSeg ? 4 : 8);
       const rushS1 = rushS2 - 12;
@@ -4712,7 +5480,9 @@ export class TrackManager {
         const speed1 = getOncomingHazardSpeed(rushKind, pathDist + rushS1, this.pace);
         const rush1 = isRushMineCart
           ? createMineCartObstacle(rushS1, lane1, LANE_OFFSETS[lane1 + 1], speed1)
-          : createIceCreamRushObstacle(rushS1, lane1, LANE_OFFSETS[lane1 + 1], speed1);
+          : isRushPenguin
+            ? createPenguinObstacle(rushS1, lane1, LANE_OFFSETS[lane1 + 1], speed1)
+            : createIceCreamRushObstacle(rushS1, lane1, LANE_OFFSETS[lane1 + 1], speed1);
         rush1.oncomingMinMeetS = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S : 6;
         this.addObstacle(segment, rush1);
         const expectedMeet1 = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 2 : 16;
@@ -4737,7 +5507,9 @@ export class TrackManager {
         const speed2 = getOncomingHazardSpeed(rushKind, pathDist + rushS2, this.pace);
         const rush2 = isRushMineCart
           ? createMineCartObstacle(rushS2, lane2, LANE_OFFSETS[lane2 + 1], speed2)
-          : createIceCreamRushObstacle(rushS2, lane2, LANE_OFFSETS[lane2 + 1], speed2);
+          : isRushPenguin
+            ? createPenguinObstacle(rushS2, lane2, LANE_OFFSETS[lane2 + 1], speed2)
+            : createIceCreamRushObstacle(rushS2, lane2, LANE_OFFSETS[lane2 + 1], speed2);
         rush2.oncomingMinMeetS = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 12 : 14;
         this.addObstacle(segment, rush2);
         const safeFinal = this.shuffledLanes().find((l) => l !== lane2) ?? 0;
@@ -4781,6 +5553,7 @@ export class TrackManager {
       const allowBallHere = !isFirst && absDist >= preset.ballStartDist;
 
       const isAlley = segment.biome === 'alley';
+      const isAlps = segment.biome === 'alps';
       let chosenKind: OncomingObstacleKind | null = null;
       if (isFirst) {
         if (isPark && !isStraightContinuation && farS >= 52 && Math.random() < 0.6) {
@@ -4807,6 +5580,10 @@ export class TrackManager {
       } else if (isAlley) {
         if (Math.random() < 0.56) {
           chosenKind = 'trashcan';
+        }
+      } else if (isAlps) {
+        if (Math.random() < 0.56) {
+          chosenKind = Math.random() < 0.60 ? 'penguin' : 'snowball';
         }
       } else if (allowBallHere && Math.random() < 0.46) {
         // Pure Wild West Canyon oncoming hazards (zero suburban tennis balls!)
@@ -4867,6 +5644,36 @@ export class TrackManager {
             boneStepS: 2.5,
             boneY: 0.55,
           };
+        } else if (chosenKind === 'penguin') {
+          const pengObs = createPenguinObstacle(farS, lane, centerX, hazardSpeed);
+          pengObs.oncomingMinMeetS = minMeetS;
+          this.addObstacle(segment, pengObs);
+          const treatS = Math.max(11, Math.min(farS - 6, expectedMeetS - 2.5));
+          pendingOncomingReward = {
+            treatS,
+            treatLane: safeLane,
+            treatY: 0.72,
+            boneLane: lane,
+            boneStartS: Math.max(8, treatS - 3),
+            boneCount: 3,
+            boneStepS: 2.5,
+            boneY: 0.55,
+          };
+        } else if (chosenKind === 'snowball') {
+          const ballObs = createSnowballObstacle(farS, lane, centerX, hazardSpeed);
+          ballObs.oncomingMinMeetS = minMeetS;
+          this.addObstacle(segment, ballObs);
+          const treatS = Math.max(11, Math.min(farS - 6, expectedMeetS - 1.5));
+          pendingOncomingReward = {
+            treatS,
+            treatLane: safeLane,
+            treatY: 0.72,
+            boneLane: safeLane,
+            boneStartS: Math.max(8, treatS - 2.6),
+            boneCount: 3,
+            boneStepS: 2.5,
+            boneY: 0.55,
+          };
         } else if (chosenKind === 'rollingboulder') {
           const boulderObs = createRollingBoulderObstacle(farS, lane, centerX, hazardSpeed);
           boulderObs.oncomingMinMeetS = minMeetS;
@@ -4916,7 +5723,8 @@ export class TrackManager {
       }
     }
 
-    const hasSkyDrops = segment.biome === 'canyon' || segment.biome === 'alley';
+    const hasSkyDrops =
+      segment.biome === 'canyon' || segment.biome === 'alley' || segment.biome === 'alps';
     let deferredAnvil = false;
     while (cursor < endSafeS - 4) {
       if (pendingOncomingReward && cursor >= pendingOncomingReward.treatS) {
@@ -5055,12 +5863,23 @@ export class TrackManager {
     const isPark = segment.biome === 'park';
     const isCanyon = segment.biome === 'canyon';
     const isAlley = segment.biome === 'alley';
-    const hasSkyDrops = isCanyon || isAlley;
+    const isAlps = segment.biome === 'alps';
+    const hasSkyDrops = isCanyon || isAlley || isAlps;
     const createSkyDrop = (dropS: number, dropLane: number, dropX: number, audio: boolean) =>
       isAlley
         ? createFallingPianoObstacle(dropS, dropLane, dropX, audio)
-        : createFallingAnvilObstacle(dropS, dropLane, dropX, audio);
+        : isAlps
+          ? createFallingIcicleObstacle(dropS, dropLane, dropX, audio)
+          : createFallingAnvilObstacle(dropS, dropLane, dropX, audio);
     const createBlocker = (bS: number, bLane: number, bX: number): ObstacleInstance => {
+      if (isAlps) {
+        const r = Math.random();
+        return r < 0.36
+          ? createIglooObstacle(bS, bLane, bX)
+          : r < 0.70
+            ? createLogPileObstacle(bS, bLane, bX)
+            : createCocoaBarrelsObstacle(bS, bLane, bX);
+      }
       if (isAlley) {
         const r = Math.random();
         return r < 0.36
@@ -5084,6 +5903,31 @@ export class TrackManager {
           ? createDoghouseObstacle(bS, bLane, bX)
           : createAcmeCratesObstacle(bS, bLane, bX);
     };
+    const createAlpsJump = (
+      jS: number,
+      jLane: number,
+      jX: number,
+      spanLanes: 1 | 2
+    ): ObstacleInstance => {
+      if (spanLanes === 2) {
+        return createSkiRackObstacle(jS, jLane, jX, 2);
+      }
+      const r = Math.random();
+      return r < 0.36
+        ? createSnowmanObstacle(jS, jLane, jX)
+        : r < 0.70
+          ? createSkiRackObstacle(jS, jLane, jX, 1)
+          : createIceBlockObstacle(jS, jLane, jX);
+    };
+    const createAlpsSlide = (
+      oS: number,
+      oLane: number,
+      oX: number,
+      spanLanes: 1 | 2
+    ): ObstacleInstance =>
+      Math.random() < 0.52
+        ? createSkiLiftArchObstacle(oS, oLane, oX, spanLanes)
+        : createSlalomBannerObstacle(oS, oLane, oX, spanLanes);
     const createCanyonJump = (
       jS: number,
       jLane: number,
@@ -5216,9 +6060,11 @@ export class TrackManager {
               ? createCanyonJump(s, openLane, centerX, 1)
               : isAlley
                 ? createAlleyJump(s, openLane, centerX, 1)
-                : Math.random() < 0.5
-                  ? createParkBenchObstacle(s, openLane, centerX)
-                  : createHydrantObstacle(s, openLane, centerX);
+                : isAlps
+                  ? createAlpsJump(s, openLane, centerX, 1)
+                  : Math.random() < 0.5
+                    ? createParkBenchObstacle(s, openLane, centerX)
+                    : createHydrantObstacle(s, openLane, centerX);
             this.addObstacle(segment, obs);
             this.spawnScheduledOrBones(
               segment,
@@ -5239,7 +6085,9 @@ export class TrackManager {
               ? createCanyonSlide(s, openLane, centerX, 1)
               : isAlley
                 ? createAlleySlide(s, openLane, centerX, 1)
-                : createParkSlide(s, openLane, centerX, 1);
+                : isAlps
+                  ? createAlpsSlide(s, openLane, centerX, 1)
+                  : createParkSlide(s, openLane, centerX, 1);
             this.addObstacle(segment, obs);
             this.spawnScheduledOrBones(
               segment,
@@ -5275,18 +6123,22 @@ export class TrackManager {
             ? createCanyonJump(s, obsLane, obsX, 1)
             : isAlley
               ? createAlleyJump(s, obsLane, obsX, 1)
-              : Math.random() < 0.45
-                ? createParkBenchObstacle(s, obsLane, obsX)
-                : Math.random() < 0.55
-                  ? createHydrantObstacle(s, obsLane, obsX)
-                  : createHurdleObstacle(s, obsLane, obsX, 1);
+              : isAlps
+                ? createAlpsJump(s, obsLane, obsX, 1)
+                : Math.random() < 0.45
+                  ? createParkBenchObstacle(s, obsLane, obsX)
+                  : Math.random() < 0.55
+                    ? createHydrantObstacle(s, obsLane, obsX)
+                    : createHurdleObstacle(s, obsLane, obsX, 1);
           this.addObstacle(segment, obs);
         } else if (r < 0.80) {
           const obs = isCanyon
             ? createCanyonSlide(s, obsLane, obsX, 1)
             : isAlley
               ? createAlleySlide(s, obsLane, obsX, 1)
-              : createParkSlide(s, obsLane, obsX, 1);
+              : isAlps
+                ? createAlpsSlide(s, obsLane, obsX, 1)
+                : createParkSlide(s, obsLane, obsX, 1);
           this.addObstacle(segment, obs);
         } else {
           this.addObstacle(segment, createBlocker(s, obsLane, obsX));
@@ -5398,9 +6250,11 @@ export class TrackManager {
           ? createCanyonJump(s, pair, centerX, 2)
           : isAlley
             ? createAlleyJump(s, pair, centerX, 2)
-            : isPark && Math.random() < 0.55
-              ? createParkConesObstacle(s, pair, centerX, 2)
-              : createHurdleObstacle(s, pair, centerX, 2);
+            : isAlps
+              ? createAlpsJump(s, pair, centerX, 2)
+              : isPark && Math.random() < 0.55
+                ? createParkConesObstacle(s, pair, centerX, 2)
+                : createHurdleObstacle(s, pair, centerX, 2);
         this.addObstacle(segment, obs);
         const jumpLane = pair < 0 ? -1 : 1;
         const openLane = pair < 0 ? 1 : -1;
@@ -5426,6 +6280,8 @@ export class TrackManager {
           obs = createCanyonJump(s, lane, centerX, 1);
         } else if (isAlley) {
           obs = createAlleyJump(s, lane, centerX, 1);
+        } else if (isAlps) {
+          obs = createAlpsJump(s, lane, centerX, 1);
         } else {
           const r = Math.random();
           if (parkZone === 'meadow') {
@@ -5477,7 +6333,9 @@ export class TrackManager {
           ? createCanyonSlide(s, pair, centerX, 2)
           : isAlley
             ? createAlleySlide(s, pair, centerX, 2)
-            : createParkSlide(s, pair, centerX, 2);
+            : isAlps
+              ? createAlpsSlide(s, pair, centerX, 2)
+              : createParkSlide(s, pair, centerX, 2);
         this.addObstacle(segment, obs);
         const slideLane = pair < 0 ? 0 : 1;
         const openLane = pair < 0 ? 1 : -1;
@@ -5501,7 +6359,9 @@ export class TrackManager {
           ? createCanyonSlide(s, lane, centerX, 1)
           : isAlley
             ? createAlleySlide(s, lane, centerX, 1)
-            : createParkSlide(s, lane, centerX, 1);
+            : isAlps
+              ? createAlpsSlide(s, lane, centerX, 1)
+              : createParkSlide(s, lane, centerX, 1);
         this.addObstacle(segment, obs);
         const altLane = this.shuffledLanes().find((l) => l !== lane) ?? 0;
         this.spawnScheduledOrBones(
@@ -5550,9 +6410,11 @@ export class TrackManager {
           ? createCanyonJump(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
           : isAlley
             ? createAlleyJump(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
-            : Math.random() < 0.55
-              ? createParkBenchObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1])
-              : createHydrantObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1]);
+            : isAlps
+              ? createAlpsJump(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
+              : Math.random() < 0.55
+                ? createParkBenchObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1])
+                : createHydrantObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1]);
         this.addObstacle(segment, jumpObs);
         this.addCollectible(segment, 'bone', actionLane, LANE_OFFSETS[actionLane + 1], s, 2.25);
       } else {
@@ -5560,7 +6422,9 @@ export class TrackManager {
           ? createCanyonSlide(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
           : isAlley
             ? createAlleySlide(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
-            : createParkSlide(s, actionLane, LANE_OFFSETS[actionLane + 1], 1);
+            : isAlps
+              ? createAlpsSlide(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
+              : createParkSlide(s, actionLane, LANE_OFFSETS[actionLane + 1], 1);
         this.addObstacle(segment, slideObs);
         this.addCollectible(segment, 'bone', actionLane, LANE_OFFSETS[actionLane + 1], s, 0.42);
       }
@@ -5584,7 +6448,8 @@ export class TrackManager {
   }
 
   private addObstacle(segment: TrackSegment, obs: ObstacleInstance): void {
-    obs.mesh.position.set(obs.centerX, 0, -obs.s);
+    const surfaceY = getSegmentSurfaceY(segment.slopeProfile, obs.s);
+    obs.mesh.position.set(obs.centerX, surfaceY, -obs.s);
     segment.group.add(obs.mesh);
     segment.obstacles.push(obs);
   }
@@ -5603,7 +6468,8 @@ export class TrackManager {
         : kind === 'chicken'
           ? createChickenMesh()
           : createSalmonMesh();
-    mesh.position.set(x, y, -s);
+    const worldY = y + getSegmentSurfaceY(segment.slopeProfile, s);
+    mesh.position.set(x, worldY, -s);
     segment.group.add(mesh);
 
     const item: CollectibleInstance = {
@@ -5613,8 +6479,8 @@ export class TrackManager {
       s,
       lane,
       x,
-      y,
-      baseY: y,
+      y: worldY,
+      baseY: worldY,
       collected: false,
       magnetized: false,
       phase: this.nextCollectibleId * 0.7,

@@ -61,6 +61,8 @@ Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult 
 - **Minigame #2: Bone Bazooka Blast! (`src/minigames/BoneBazookaBlast.ts`)**: `50s` / `4,500` target score / `-4s` TNT bomb time penalty / expressive animated leaning foreground Totoro / non-repeating random rotation with Long-Dog Snake.
 - **Procedural Multi-Mood Soundtrack (`src/audio/MusicManager.ts`)**: `114 BPM` menu lobby, `158`/`164 BPM` intense chase, `caught → continue` comedic loop + delayed 4-note muted-trombone sting, `144 BPM` ACME ad jingle, warm mid-register mix, and independent Music & SFX volume sliders in `#pause-modal`.
 - **PWA `sw.js` Navigation Cache-Bypass & Pause Build Stamp**: Keep `public/sw.js` navigation cache-bypass (`no-cache`) and `#pause-modal` build stamp intact when present.
+- **Stage 3 Moonlit Alley (`alley`) Complete**: Open 90° corners (`>= 11.5m` brownstone setback, low brick-and-iron junction parapets, `|x| = 9.2` closed dead-side courtyards), Layer 3 City Rooftops, Secret Brick Cellar Detour, Alley minigame themes, and `160 BPM` Midnight Noir Jazz soundtrack.
+- **Full 35-Obstacle Zero-Overlap 3-Stage Identity**: Strictly disjoint obstacle rosters across Sunny Park (13), Red Rock Canyon (11), and Moonlit Alley (11) with zero cross-stage recycling.
 
 ---
 

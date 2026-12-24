@@ -351,6 +351,46 @@ export class ParticleSystem {
     }
   }
 
+  public spawnIceShatter(pos: THREE.Vector3): void {
+    const colors = [0xffffff, 0x7dd3fc, 0x38bdf8, 0xe0f2fe];
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2;
+      const spd = 4.6 + Math.random() * 3.6;
+      this.spawnOne(
+        pos.x,
+        pos.y + 0.28,
+        pos.z,
+        Math.cos(a) * spd,
+        2.8 + Math.random() * 3.6,
+        Math.sin(a) * spd,
+        colors[i % colors.length],
+        0.54,
+        1.1,
+        0.08,
+        -12
+      );
+    }
+  }
+
+  public spawnIceSparkle(pos: THREE.Vector3, count = 6): void {
+    const colors = [0xffffff, 0xbae6fd, 0x38bdf8];
+    for (let i = 0; i < count; i++) {
+      this.spawnOne(
+        pos.x + (Math.random() - 0.5) * 0.75,
+        pos.y + 0.16 + Math.random() * 0.26,
+        pos.z + (Math.random() - 0.5) * 0.65,
+        (Math.random() - 0.5) * 2.4,
+        1.2 + Math.random() * 2.1,
+        (Math.random() - 0.5) * 2.4,
+        colors[i % colors.length],
+        0.42,
+        0.62,
+        0.04,
+        -4.5
+      );
+    }
+  }
+
   public update(dt: number): void {
     for (const p of this.particles) {
       if (!p.active) continue;

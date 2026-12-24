@@ -73,6 +73,8 @@ import {
   getContinueBoneCost,
   getPowerUpDef,
   getResumeCountdownBeat,
+  getSegmentSurfacePitch,
+  getSegmentSurfaceY,
   GLIDE_ASCEND_SPEED,
   GLIDE_DESCEND_SPEED,
   GLIDE_DURATION,
@@ -297,6 +299,11 @@ export class GameEngine {
   private readonly sunLight: THREE.DirectionalLight;
   private readonly rimLight: THREE.DirectionalLight;
   private readonly skyDome: THREE.Mesh;
+  private snowPoints: THREE.Points | null = null;
+  private snowPositions: Float32Array | null = null;
+  private totoroPitch = 0;
+  private iceDriftTimer = 0;
+  private iceDriftDir: -1 | 1 = 1;
 
   private readonly totoro: Totoro;
   private readonly dogcatcher: Dogcatcher;
@@ -555,6 +562,29 @@ export class GameEngine {
     this.readyBone = createReadyBone();
     this.readyBone.group.position.set(0, 0, -READY_BONE_S);
     this.scene.add(this.readyBone.group);
+
+    // Pooled falling snowflakes (pre-allocated once, toggled visible only in Snowy Alps)
+    const snowCount = 180;
+    const snowPos = new Float32Array(snowCount * 3);
+    for (let i = 0; i < snowCount; i++) {
+      snowPos[i * 3] = (Math.random() - 0.5) * 44;
+      snowPos[i * 3 + 1] = Math.random() * 18;
+      snowPos[i * 3 + 2] = (Math.random() - 0.5) * 56;
+    }
+    const snowGeo = new THREE.BufferGeometry();
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+    const snowMat = new THREE.PointsMaterial({
+      color: 0xffffff,
+      size: 0.28,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    this.snowPositions = snowPos;
+    this.snowPoints = new THREE.Points(snowGeo, snowMat);
+    this.snowPoints.frustumCulled = false;
+    this.snowPoints.visible = false;
+    this.scene.add(this.snowPoints);
 
     this.hud = new HUD(hudRoot, {
       onSelectPace: (mode) => this.selectPace(mode),
@@ -824,6 +854,13 @@ export class GameEngine {
     this.music.dispose();
     this.minigameHost.dispose();
     this.trackManager.clearAll();
+    if (this.snowPoints) {
+      this.scene.remove(this.snowPoints);
+      this.snowPoints.geometry.dispose();
+      (this.snowPoints.material as THREE.Material).dispose();
+      this.snowPoints = null;
+      this.snowPositions = null;
+    }
     this.input.dispose();
     this.renderer.dispose();
   }
@@ -1580,7 +1617,10 @@ export class GameEngine {
     this.detourDustAccum = 0;
     this.detourExitGraceTimer = 0;
     this.detourExitRampTimer = 0;
-    this.totoro.root.rotation.order = 'XYZ';
+    this.totoroPitch = 0;
+    this.iceDriftTimer = 0;
+    this.iceDriftDir = 1;
+    this.totoro.root.rotation.order = 'YXZ';
     this.totoro.root.rotation.set(0, 0, 0);
     this.pendingExitPopup = null;
     this.minigamePaused = false;
@@ -2353,6 +2393,8 @@ export class GameEngine {
         this.recordMissionProgress('canyon_distance', wholeMeters);
       } else if (this.currentBiome === 'alley') {
         this.recordMissionProgress('alley_distance', wholeMeters);
+      } else if (this.currentBiome === 'alps') {
+        this.recordMissionProgress('alps_distance', wholeMeters);
       }
     }
 
@@ -2429,6 +2471,8 @@ export class GameEngine {
     this.glideUpdraftWasActive = updraft.updraftActive;
 
     const prevSupportY = this.currentSupportY;
+    const prevSurfaceY = getSegmentSurfaceY(this.activeSegment.slopeProfile, this.totoroS - ds);
+    const surfaceY = getSegmentSurfaceY(this.activeSegment.slopeProfile, this.totoroS);
     const layer3Y =
       this.burrowTimer > 0
         ? 0
@@ -2450,10 +2494,11 @@ export class GameEngine {
       this.burrowTimer > 0
         ? 0
         : resolveSupportGroundY(this.totoroS, this.posY, this.activeSegment.skyPlatforms);
-    const supportY = layer3Y > 0 ? layer3Y : Math.max(layer2Y, skyY);
+    const layerSupportY = layer3Y > 0 ? layer3Y : Math.max(layer2Y, skyY);
+    const supportY = Math.max(surfaceY, layerSupportY);
     if (
       prevSupportY >= 1.5 &&
-      supportY < prevSupportY - 0.5 &&
+      layerSupportY < prevSupportY - 0.5 &&
       this.posY >= prevSupportY - 0.15 &&
       this.burrowTimer <= 0
     ) {
@@ -2469,6 +2514,15 @@ export class GameEngine {
     this.currentSupportY = supportY;
     if (this.burrowTimer > 0) {
       this.trampolineLaunchActive = false;
+      this.posY = surfaceY;
+      this.velY = 0;
+    }
+
+    // Smoothly hug downhill alpine slopes when grounded on the ski road so Totoro never micro-bounces off crests
+    const wasOnRoad = layerSupportY <= 0 && prevPosY <= prevSurfaceY + 0.08 && this.velY <= 0;
+    if (wasOnRoad && !(this.glideTimer > 0 && this.glideHovering) && this.burrowTimer <= 0) {
+      this.posY = surfaceY;
+      this.velY = 0;
     }
 
     if (supportY > 0 && this.posY < supportY && this.velY <= 0) {
@@ -2511,7 +2565,7 @@ export class GameEngine {
         glideHovering: this.glideHovering,
         hoverPhase: this.glideHoverPhase,
         groundY: supportY,
-        hoverTargetY: updraft.targetY,
+        hoverTargetY: updraft.targetY + (layerSupportY > 0 ? 0 : surfaceY),
       });
       this.posY = vert.posY;
       this.velY = vert.velY;
@@ -2608,10 +2662,43 @@ export class GameEngine {
       this.sweepSonicBarkStream();
     }
     this.currentYaw = lerp(this.currentYaw, this.targetYaw, 1 - Math.exp(-16 * realDt));
+    const onSlopeRoad = layerSupportY <= 0 && this.posY <= surfaceY + 0.14 && !(this.glideTimer > 0 && this.glideHovering);
+    const targetPitch = onSlopeRoad
+      ? getSegmentSurfacePitch(this.activeSegment.slopeProfile, this.totoroS)
+      : 0;
+    this.totoroPitch = lerp(this.totoroPitch, targetPitch, 1 - Math.exp(-14 * realDt));
+    if (this.iceDriftTimer > 0) {
+      this.iceDriftTimer = Math.max(0, this.iceDriftTimer - realDt);
+    }
+    const iceDriftLean =
+      this.iceDriftTimer > 0
+        ? this.iceDriftDir * Math.sin(this.iceDriftTimer * Math.PI * 3.6) * 0.22
+        : 0;
 
     this.totoro.root.position.copy(this.totoroWorldPos);
-    this.totoro.root.rotation.set(0, this.currentYaw, 0);
+    this.totoro.root.rotation.order = 'YXZ';
+    this.totoro.root.rotation.set(this.totoroPitch, this.currentYaw, iceDriftLean);
     this.totoro.setJumpHeight(Math.max(0, this.posY - supportY));
+
+    // Recycle pooled falling snowflakes around Totoro when in Snowy Alps
+    if (this.snowPoints && this.snowPoints.visible && this.snowPositions) {
+      const pos = this.snowPositions;
+      const cx = this.totoroWorldPos.x;
+      const cy = this.totoroWorldPos.y;
+      const cz = this.totoroWorldPos.z;
+      const attr = this.snowPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.length; i += 3) {
+        pos[i + 1] -= worldDt * 4.2;
+        pos[i] += Math.sin(this.worldElapsed * 1.4 + i) * worldDt * 0.8;
+        if (pos[i] < cx - 22) pos[i] += 44;
+        else if (pos[i] > cx + 22) pos[i] -= 44;
+        if (pos[i + 1] < cy - 2) pos[i + 1] += 20;
+        else if (pos[i + 1] > cy + 18) pos[i + 1] -= 20;
+        if (pos[i + 2] < cz - 28) pos[i + 2] += 56;
+        else if (pos[i + 2] > cz + 28) pos[i + 2] -= 56;
+      }
+      attr.needsUpdate = true;
+    }
 
     const isJumping = this.posY > supportY + 0.05;
     const isSliding = this.slideTimer > 0 && !isJumping;
@@ -2732,9 +2819,11 @@ export class GameEngine {
 
     const fwd = new THREE.Vector3(-Math.sin(this.dogYaw), 0, -Math.cos(this.dogYaw));
     const right = new THREE.Vector3(Math.cos(this.dogYaw), 0, -Math.sin(this.dogYaw));
+    const dogS = Math.max(0, this.totoroS - this.dogGap);
+    const dogSurfY = getSegmentSurfaceY(this.activeSegment.slopeProfile, dogS);
     const dogPos = this.totoroWorldPos
       .clone()
-      .setY(0)
+      .setY(dogSurfY)
       .addScaledVector(fwd, -this.dogGap)
       .addScaledVector(right, (this.dogLateralX - this.lateralX) * 0.65 + creepRightOffset);
 
@@ -2780,6 +2869,18 @@ export class GameEngine {
           ev.worldPos.clone().add(new THREE.Vector3(0, 1.65, 0)),
           1.08
         );
+      } else if (ev.type === 'icicle_warn') {
+        if (ev.playAudio) this.sound.playAnvilWhistle();
+      } else if (ev.type === 'icicle_slam') {
+        if (ev.playAudio) this.sound.playIcicleShatter();
+        this.particles.spawnIceShatter(ev.worldPos);
+        this.cameraShake = Math.max(this.cameraShake, 0.26);
+        this.hud.spawnPopup(
+          'SHATTER! 🧊',
+          '#7dd3fc',
+          ev.worldPos.clone().add(new THREE.Vector3(0, 1.55, 0)),
+          1.06
+        );
       } else if (ev.type === 'rc_warn') {
         if (ev.playAudio) this.sound.playRcCarIncoming();
         this.hud.spawnPopup(
@@ -2800,6 +2901,26 @@ export class GameEngine {
         );
       } else if (ev.type === 'trashcan_dust') {
         this.particles.spawnDustPuff(ev.worldPos, 2);
+      } else if (ev.type === 'penguin_warn') {
+        if (ev.playAudio) this.sound.playPenguinSlide();
+        this.hud.spawnPopup(
+          'PENGUIN!',
+          '#7dd3fc',
+          ev.worldPos.clone().add(new THREE.Vector3(0, 1.35, 0)),
+          1.04
+        );
+      } else if (ev.type === 'penguin_dust') {
+        this.particles.spawnIceSparkle(ev.worldPos, 4);
+      } else if (ev.type === 'snowball_warn') {
+        if (ev.playAudio) this.sound.playSnowballRumble();
+        this.hud.spawnPopup(
+          'SNOWBALL!',
+          '#e0f2fe',
+          ev.worldPos.clone().add(new THREE.Vector3(0, 1.7, 0)),
+          1.08
+        );
+      } else if (ev.type === 'snowball_dust') {
+        this.particles.spawnIceSparkle(ev.worldPos, 5);
       } else if (ev.type === 'sprinkler_warn') {
         if (ev.playAudio) this.sound.playSprinklerWarn();
         this.hud.spawnPopup(
@@ -2868,6 +2989,7 @@ export class GameEngine {
     if (this.checkLayer2Collisions(prevTotoroSInSeg, prevLateralX)) return;
     if (this.checkObstacleCollisions(prevTotoroSInSeg, prevLateralX, prevPosY)) return;
     this.checkCollectibles(realDt);
+    this.checkIceDriftStrips(surfaceY);
 
     this.updateLightsAround(this.totoroWorldPos);
     this.applyChaseCamera(realDt, false);
@@ -3655,9 +3777,13 @@ export class GameEngine {
       );
       const latAtHit = lerp(prevLateralX, this.lateralX, swept.tClosest);
       const yAtHit = lerp(prevPosY, this.posY, swept.tClosest);
-      const tMinYAtHit = yAtHit;
+      const obsSurfY = getSegmentSurfaceY(this.activeSegment.slopeProfile, obs.s);
+      const localYAtHit = yAtHit - obsSurfY;
+      const localPosY = this.posY - obsSurfY;
+      const localSupportY = Math.max(0, this.currentSupportY - obsSurfY);
+      const tMinYAtHit = localYAtHit;
       const tMaxYAtHit =
-        yAtHit + (this.slideTimer > 0 && yAtHit <= this.currentSupportY + 0.05 ? 0.48 : 1.0);
+        localYAtHit + (this.slideTimer > 0 && localYAtHit <= localSupportY + 0.05 ? 0.48 : 1.0);
 
       if (this.burrowTimer > 0) {
         if (
@@ -3676,6 +3802,8 @@ export class GameEngine {
             this.recordMissionProgress('dodge_anvils', 1);
           } else if (obs.kind === 'piano' && obs.activated) {
             this.recordMissionProgress('dodge_pianos', 1);
+          } else if (obs.kind === 'icicle' && obs.activated) {
+            this.recordMissionProgress('dodge_icicles', 1);
           }
           const runBones = BURROW_TUNNEL_BONUS_BONES;
           const bankBones = runBones * bankMult;
@@ -3688,7 +3816,12 @@ export class GameEngine {
             this.bestScore = Math.floor(this.score);
             this.isNewBest = true;
           }
-          const obsWorld = this.segmentPointToWorld(this.activeSegment, obs.s, obs.centerX, 0.25);
+          const obsWorld = this.segmentPointToWorld(
+            this.activeSegment,
+            obs.s,
+            obs.centerX,
+            obsSurfY + 0.25
+          );
           this.particles.spawnDirtBurst(obsWorld, 7, 0.85);
           this.hud.spawnPopup(
             `DUG IT! +${runBones} 🦴`,
@@ -3706,11 +3839,11 @@ export class GameEngine {
           this.totoroS >= obs.s - 0.3 &&
           prevTotoroS <= obs.s + 1.5 &&
           Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.75 &&
-          Math.max(yAtHit, this.posY) > 0.35
+          Math.max(localYAtHit, localPosY) > 0.35
         ) {
           obs.cleared = true;
           this.recordMissionProgress('jump_hydrants', 1);
-          if (this.glideTimer > 0 && Math.max(yAtHit, this.posY) >= obs.maxY) {
+          if (this.glideTimer > 0 && Math.max(localYAtHit, localPosY) >= obs.maxY) {
             this.score += GLIDE_SKY_HOP_SCORE_BONUS * this.getScoreMultiplier();
             if (this.score > this.bestScore) {
               this.bestScore = Math.floor(this.score);
@@ -3730,7 +3863,7 @@ export class GameEngine {
             d1 >= -0.5 &&
             d0 <= 1.8 &&
             Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.85 &&
-            Math.max(yAtHit, this.posY) >= obs.maxY
+            Math.max(localYAtHit, localPosY) >= obs.maxY
           ) {
             obs.cleared = true;
             this.recordMissionProgress('jump_rccars', 1);
@@ -3749,7 +3882,7 @@ export class GameEngine {
             d1 >= -0.5 &&
             d0 <= 1.8 &&
             Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.85 &&
-            Math.max(yAtHit, this.posY) >= obs.maxY
+            Math.max(localYAtHit, localPosY) >= obs.maxY
           ) {
             obs.cleared = true;
             this.recordMissionProgress('jump_trashcans', 1);
@@ -3761,13 +3894,32 @@ export class GameEngine {
               1.05
             );
           }
+        } else if (obs.kind === 'penguin') {
+          const d0 = prevTotoroS - prevObsS;
+          const d1 = this.totoroS - obs.s;
+          if (
+            d1 >= -0.5 &&
+            d0 <= 1.8 &&
+            Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.85 &&
+            Math.max(localYAtHit, localPosY) >= obs.maxY
+          ) {
+            obs.cleared = true;
+            this.recordMissionProgress('jump_penguins', 1);
+            this.score += 25 * this.getScoreMultiplier();
+            this.hud.spawnPopup(
+              '🐧 PENGUIN HOP!',
+              '#7dd3fc',
+              this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.8, 0)),
+              1.05
+            );
+          }
         } else if (
           obs.kind === 'sprinkler' &&
           obs.sprinklerState === 'spraying' &&
           this.totoroS >= obs.s - 0.5 &&
           prevTotoroS <= obs.s + 1.6 &&
           Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.65 &&
-          Math.max(yAtHit, this.posY) >= obs.maxY
+          Math.max(localYAtHit, localPosY) >= obs.maxY
         ) {
           obs.cleared = true;
           this.score += 30 * this.getScoreMultiplier();
@@ -3783,7 +3935,7 @@ export class GameEngine {
           this.totoroS >= obs.s - 0.5 &&
           prevTotoroS <= obs.s + 1.6 &&
           Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.65 &&
-          Math.max(yAtHit, this.posY) >= obs.maxY
+          Math.max(localYAtHit, localPosY) >= obs.maxY
         ) {
           obs.cleared = true;
           this.score += 30 * this.getScoreMultiplier();
@@ -3799,12 +3951,14 @@ export class GameEngine {
             obs.kind === 'branch' ||
             obs.kind === 'minebeam' ||
             obs.kind === 'ranchbar' ||
-            obs.kind === 'alley_pipe') &&
+            obs.kind === 'alley_pipe' ||
+            obs.kind === 'skilift_arch' ||
+            obs.kind === 'slalom_banner') &&
           this.totoroS >= obs.s - 0.3 &&
           prevTotoroS <= obs.s + 1.5 &&
           Math.abs(latAtHit - obs.centerX) <= obs.halfWidth + 0.65 &&
           this.slideTimer > 0 &&
-          Math.min(yAtHit, this.posY) <= 0.12
+          Math.min(localYAtHit, localPosY) <= 0.12
         ) {
           obs.cleared = true;
           this.recordMissionProgress('slide_obstacles', 1);
@@ -3821,8 +3975,8 @@ export class GameEngine {
             latAtHit,
             obsCenterX: obs.centerX,
             obsHalfWidth: obs.halfWidth,
-            yAtHit,
-            currPosY: this.posY,
+            yAtHit: localYAtHit,
+            currPosY: localPosY,
             obsMaxY: obs.maxY,
             obsSprinklerState: obs.sprinklerState,
             obsActivated: obs.activated,
@@ -3833,6 +3987,8 @@ export class GameEngine {
             this.recordMissionProgress('dodge_anvils', 1);
           } else if (obs.kind === 'piano') {
             this.recordMissionProgress('dodge_pianos', 1);
+          } else if (obs.kind === 'icicle') {
+            this.recordMissionProgress('dodge_icicles', 1);
           }
           this.score += GLIDE_SKY_HOP_SCORE_BONUS * this.getScoreMultiplier();
           if (this.score > this.bestScore) {
@@ -3852,7 +4008,11 @@ export class GameEngine {
         ) {
           obs.cleared = true;
           this.recordMissionProgress(
-            obs.kind === 'piano' ? 'dodge_pianos' : 'dodge_anvils',
+            obs.kind === 'piano'
+              ? 'dodge_pianos'
+              : obs.kind === 'icicle'
+                ? 'dodge_icicles'
+                : 'dodge_anvils',
             1
           );
         }
@@ -3888,7 +4048,7 @@ export class GameEngine {
           this.isNewBest = true;
         }
         this.particles.spawnCrashStars(
-          this.segmentPointToWorld(this.activeSegment, obs.s, obs.centerX, 0.8)
+          this.segmentPointToWorld(this.activeSegment, obs.s, obs.centerX, obsSurfY + 0.8)
         );
         this.hud.spawnPopup(
           'SMASH!',
@@ -3939,7 +4099,12 @@ export class GameEngine {
           );
           this.cameraShake = Math.max(this.cameraShake, bubbleHit.popped ? 0.34 : 0.22);
           this.totoro.triggerSquash(1.22, 0.78, 1.18);
-          const hitWorld = this.segmentPointToWorld(this.activeSegment, obs.s, obs.centerX, 0.9);
+          const hitWorld = this.segmentPointToWorld(
+            this.activeSegment,
+            obs.s,
+            obs.centerX,
+            obsSurfY + 0.9
+          );
           this.particles.spawnBubbleBurst(hitWorld, bubbleHit.popped);
 
           if (bubbleHit.popped) {
@@ -3970,6 +4135,7 @@ export class GameEngine {
         if (
           obs.kind !== 'tennisball' &&
           obs.kind !== 'rollingboulder' &&
+          obs.kind !== 'snowball' &&
           !isSkyDropObstacleKind(obs.kind) &&
           (isSwitchingLanes || isEdgeGraze)
         ) {
@@ -3984,7 +4150,13 @@ export class GameEngine {
           if (this.state === 'CAPTURED') return true;
         } else {
           this.captureReason =
-            obs.kind === 'anvil' ? 'anvil' : obs.kind === 'piano' ? 'piano' : 'crash';
+            obs.kind === 'anvil'
+              ? 'anvil'
+              : obs.kind === 'piano'
+                ? 'piano'
+                : obs.kind === 'icicle'
+                  ? 'icicle'
+                  : 'crash';
           this.enterCapturedState();
           return true;
         }
@@ -3999,7 +4171,9 @@ export class GameEngine {
                 ? 'rccar'
                 : obs.kind === 'trashcan'
                   ? 'trashcan'
-                  : 'other';
+                  : obs.kind === 'penguin'
+                    ? 'penguin'
+                    : 'other';
         this.triggerStumble(obs.s, obs.centerX, stumbleType);
         if (this.state === 'CAPTURED') return true;
       }
@@ -4013,13 +4187,15 @@ export class GameEngine {
   private triggerStumble(
     obsS: number,
     obsX: number,
-    stumbleType: 'hydrant' | 'steam' | 'rccar' | 'trashcan' | 'other'
+    stumbleType: 'hydrant' | 'steam' | 'rccar' | 'trashcan' | 'penguin' | 'other'
   ): void {
-    const obsWorld = this.segmentPointToWorld(this.activeSegment, obsS, obsX, 0.5);
+    const obsSurfY = getSegmentSurfaceY(this.activeSegment.slopeProfile, obsS);
+    const obsWorld = this.segmentPointToWorld(this.activeSegment, obsS, obsX, obsSurfY + 0.5);
     const isHydrant = stumbleType === 'hydrant';
     const isSteam = stumbleType === 'steam';
     const isRcCar = stumbleType === 'rccar';
     const isTrashcan = stumbleType === 'trashcan';
+    const isPenguin = stumbleType === 'penguin';
     if (isHydrant) {
       this.particles.spawnWaterSpray(obsWorld);
       this.sound.playHydrantSplash();
@@ -4030,6 +4206,9 @@ export class GameEngine {
       this.sound.playRcBump();
     } else if (isTrashcan) {
       this.sound.playTrashcanRattle();
+    } else if (isPenguin) {
+      this.particles.spawnIceSparkle(obsWorld, 10);
+      this.sound.playPenguinSlide();
     } else {
       this.sound.playStumble();
     }
@@ -4047,10 +4226,67 @@ export class GameEngine {
     this.totoro.triggerSquash(1.25, 0.72, 1.25);
     this.particles.spawnCrashStars(this.totoroWorldPos);
     this.hud.spawnPopup(
-      isHydrant ? 'SPLASH!' : isRcCar ? 'BEEP!' : isTrashcan ? 'CLANK!' : 'WHOOPS!',
-      isHydrant ? '#38bdf8' : isRcCar ? '#ffd43b' : isTrashcan ? '#fde68a' : '#ff4757',
+      isHydrant
+        ? 'SPLASH!'
+        : isRcCar
+          ? 'BEEP!'
+          : isTrashcan
+            ? 'CLANK!'
+            : isPenguin
+              ? '🐧 NOOT!'
+              : 'WHOOPS!',
+      isHydrant
+        ? '#38bdf8'
+        : isRcCar
+          ? '#ffd43b'
+          : isTrashcan
+            ? '#fde68a'
+            : isPenguin
+              ? '#7dd3fc'
+              : '#ff4757',
       this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.65, 0))
     );
+  }
+
+  private checkIceDriftStrips(surfaceY: number): void {
+    if (this.burrowTimer > 0) return;
+    if (this.glideTimer > 0 && this.glideHovering) return;
+    if (this.posY > surfaceY + 0.35) return;
+
+    for (const strip of this.activeSegment.iceDriftStrips) {
+      if (strip.triggered) continue;
+      if (
+        Math.abs(this.totoroS - strip.s) <= strip.halfDepth &&
+        Math.abs(this.lateralX - strip.centerX) <= strip.halfWidth + 0.25
+      ) {
+        strip.triggered = true;
+        this.iceDriftTimer = 0.55;
+        this.iceDriftDir =
+          this.lastLaneVelocity < 0
+            ? -1
+            : this.lastLaneVelocity > 0
+              ? 1
+              : strip.lane <= 0
+                ? 1
+                : -1;
+        this.score += 25 * this.getScoreMultiplier();
+        if (this.score > this.bestScore) {
+          this.bestScore = Math.floor(this.score);
+          this.isNewBest = true;
+        }
+        this.sound.playIceDrift();
+        this.particles.spawnIceSparkle(
+          this.totoroWorldPos.clone().add(new THREE.Vector3(0, 0.25, 0)),
+          8
+        );
+        this.hud.spawnPopup(
+          '❄️ ICE DRIFT!',
+          '#7dd3fc',
+          this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.85, 0)),
+          1.08
+        );
+      }
+    }
   }
 
   private checkCollectibles(dt: number): void {
@@ -4063,13 +4299,14 @@ export class GameEngine {
         ? CHICKEN_MAGNET_PULL_DIST_SQ
         : 0;
     let bankDirty = false;
+    const surfaceY = getSegmentSurfaceY(this.activeSegment.slopeProfile, this.totoroS);
 
     for (const col of this.activeSegment.collectibles) {
       if (col.collected) continue;
 
       if (
         pullDistSq > 0 &&
-        isCollectibleVerticallyReachable(this.posY, col.y, col.baseY, true)
+        isCollectibleVerticallyReachable(this.posY, col.y, col.baseY, true, surfaceY)
       ) {
         const ds = col.s - this.totoroS;
         const dx = col.x - this.lateralX;
@@ -4087,7 +4324,7 @@ export class GameEngine {
       if (
         Math.abs(this.totoroS - col.s) < 1.15 &&
         Math.abs(this.lateralX - col.x) < 1.15 &&
-        isCollectibleVerticallyReachable(this.posY, col.y, col.baseY, false)
+        isCollectibleVerticallyReachable(this.posY, col.y, col.baseY, false, surfaceY)
       ) {
         col.collected = true;
         col.mesh.visible = false;
@@ -4192,14 +4429,17 @@ export class GameEngine {
     this.burrowTrailAccum = 0;
     this.continueGraceTimer = 0;
     this.continueRampTimer = 0;
+    this.totoroPitch = 0;
+    this.iceDriftTimer = 0;
     this.cameraShake = 0.65;
     this.zoneBannerTimer = 0;
     this.missionToastTimer = 0;
 
     // Keep capture showcase inside open junction/boardwalk so brick wall never blocks camera
     const safeCaptureS = Math.min(this.totoroS, this.activeSegment.length + 1.0);
+    const captureSurfY = getSegmentSurfaceY(this.activeSegment.slopeProfile, safeCaptureS);
     this.captureAnchorPos.copy(
-      this.segmentPointToWorld(this.activeSegment, safeCaptureS, this.lateralX, 0)
+      this.segmentPointToWorld(this.activeSegment, safeCaptureS, this.lateralX, captureSurfY)
     );
     this.sound.playCapture();
     this.particles.spawnCrashStars(this.captureAnchorPos);
@@ -4560,15 +4800,23 @@ export class GameEngine {
 
   private applyChaseCamera(dt: number, snap: boolean): void {
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const camSurfY = getSegmentSurfaceY(this.activeSegment.slopeProfile, this.totoroS);
+    const lookSurfY = getSegmentSurfaceY(
+      this.activeSegment.slopeProfile,
+      Math.min(this.activeSegment.length, this.totoroS + 10.5)
+    );
+    const relPosY = Math.max(0, this.posY - camSurfY);
+    const relSupportY = Math.max(0, this.currentSupportY - camSurfY);
+
     const targetSkyElev =
-      this.currentSupportY >= 2.9 ||
-      this.posY >= 2.9 ||
-      (this.posY > 1.8 &&
+      relSupportY >= 2.9 ||
+      relPosY >= 2.9 ||
+      (relPosY > 1.8 &&
         (this.glideTimer > 0 ||
           this.glideLandingGraceTimer > 0 ||
           this.skyPlatformDropGraceTimer > 0))
         ? 1
-        : this.currentSupportY >= 1.5 || this.posY >= 1.6
+        : relSupportY >= 1.5 || relPosY >= 1.6
           ? 0.55
           : 0;
     if (snap) {
@@ -4582,7 +4830,7 @@ export class GameEngine {
     }
 
     const targetLayer3Blend =
-      this.currentSupportY >= 5.3 || this.posY >= 4.5 || this.trampolineLaunchActive ? 1 : 0;
+      relSupportY >= 5.3 || relPosY >= 4.5 || this.trampolineLaunchActive ? 1 : 0;
     if (snap) {
       this.layer3CamBlend = targetLayer3Blend;
     } else {
@@ -4608,10 +4856,15 @@ export class GameEngine {
 
     const baseCenter = this.totoroWorldPos.clone().setY(0);
     const baseCamY =
+      camSurfY +
       chaseHeight +
-      this.posY * (0.38 + this.skyCamElevation * 0.2) +
+      relPosY * (0.38 + this.skyCamElevation * 0.2) +
       this.skyCamElevation * 0.95;
-    const camY = lerp(baseCamY, chaseHeight + this.posY + 0.45, this.layer3CamBlend);
+    const camY = lerp(
+      baseCamY,
+      camSurfY + chaseHeight + relPosY + 0.45,
+      this.layer3CamBlend
+    );
     const desiredCamPos = baseCenter
       .clone()
       .addScaledVector(fwd, -chaseDist)
@@ -4623,11 +4876,13 @@ export class GameEngine {
       desiredCamPos.y += (Math.random() - 0.5) * this.cameraShake * 0.7;
     }
 
+    const lookBaseY = lerp(camSurfY, lookSurfY, 0.65);
     const baseLookY =
+      lookBaseY +
       1.15 +
-      this.posY * (0.22 + this.skyCamElevation * 0.1) +
+      relPosY * (0.22 + this.skyCamElevation * 0.1) +
       this.skyCamElevation * 0.25;
-    const lookY = lerp(baseLookY, this.posY + 1.15, this.layer3CamBlend);
+    const lookY = lerp(baseLookY, lookBaseY + relPosY + 1.15, this.layer3CamBlend);
     const desiredLook = baseCenter
       .clone()
       .addScaledVector(fwd, 10.5)

@@ -3495,5 +3495,957 @@ export function createSteamVentObstacle(
   };
 }
 
+// ============================================================================
+// Stage 4: Snowy Alps ('alps') — 11 Unique Alpine Obstacles (100% shared cache)
+// ============================================================================
+
+export function createSnowmanObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const snowMat = getToonMaterial(0xf8fbff);
+  const scarfMat = getToonMaterial(0xe63946);
+  const carrotMat = getToonMaterial(0xff7a18);
+  const coalMat = getToonMaterial(0x1f2433);
+  const hatMat = getToonMaterial(0x2a2f42);
+  const brimMat = getToonMaterial(0xd62828);
+
+  // Cute chubby cartoon snowman low enough for clean jumping (maxY = 1.00)
+  const bottom = new THREE.Mesh(
+    getSharedGeometry('obs:alps_snow_bot', () => new THREE.SphereGeometry(0.46, 12, 10)),
+    snowMat
+  );
+  bottom.position.set(0, 0.34, 0);
+  bottom.scale.set(1.06, 0.80, 1.0);
+  bottom.castShadow = true;
+  addCartoonOutline(bottom, 1.07);
+  group.add(bottom);
+
+  const scarf = new THREE.Mesh(
+    getSharedGeometry('obs:alps_snow_scarf', () => new THREE.TorusGeometry(0.30, 0.08, 8, 16)),
+    scarfMat
+  );
+  scarf.rotation.x = Math.PI / 2;
+  scarf.position.set(0, 0.62, 0);
+  addCartoonOutline(scarf, 1.08);
+  group.add(scarf);
+
+  const scarfTail = new THREE.Mesh(
+    getSharedGeometry('obs:alps_snow_tail', () => new THREE.BoxGeometry(0.14, 0.28, 0.08)),
+    scarfMat
+  );
+  scarfTail.position.set(0.24, 0.50, 0.22);
+  scarfTail.rotation.z = 0.28;
+  addCartoonOutline(scarfTail, 1.09);
+  group.add(scarfTail);
+
+  const head = new THREE.Mesh(
+    getSharedGeometry('obs:alps_snow_head', () => new THREE.SphereGeometry(0.28, 12, 10)),
+    snowMat
+  );
+  head.position.set(0, 0.78, 0);
+  head.castShadow = true;
+  addCartoonOutline(head, 1.08);
+  group.add(head);
+
+  const nose = new THREE.Mesh(
+    getSharedGeometry('obs:alps_snow_nose', () => new THREE.ConeGeometry(0.06, 0.28, 8)),
+    carrotMat
+  );
+  nose.rotation.x = Math.PI / 2;
+  nose.position.set(0, 0.78, 0.32);
+  addCartoonOutline(nose, 1.1);
+  group.add(nose);
+
+  const eyeGeo = getSharedGeometry('obs:alps_snow_eye', () => new THREE.SphereGeometry(0.04, 8, 6));
+  for (const sx of [-0.10, 0.10]) {
+    const eye = new THREE.Mesh(eyeGeo, coalMat);
+    eye.position.set(sx, 0.85, 0.24);
+    group.add(eye);
+  }
+
+  // Jaunty tilted mini-beanie
+  const hatBand = new THREE.Mesh(
+    getSharedGeometry('obs:alps_snow_band', () => new THREE.CylinderGeometry(0.20, 0.23, 0.10, 10)),
+    brimMat
+  );
+  hatBand.position.set(0.04, 1.00, 0);
+  hatBand.rotation.z = -0.18;
+  addCartoonOutline(hatBand, 1.08);
+  group.add(hatBand);
+
+  const hatTop = new THREE.Mesh(
+    getSharedGeometry('obs:alps_snow_hat', () => new THREE.CylinderGeometry(0.16, 0.19, 0.18, 10)),
+    hatMat
+  );
+  hatTop.position.set(0.07, 1.11, 0);
+  hatTop.rotation.z = -0.18;
+  addCartoonOutline(hatTop, 1.08);
+  group.add(hatTop);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'snowman',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.52,
+    halfDepth: 0.46,
+    minY: 0,
+    maxY: 1.00,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createSkiRackObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const width = spanLanes === 2 ? LANE_WIDTH + 1.48 : 1.56;
+  const woodMat = getToonMaterial(0x9a5c2c);
+  const redSkiMat = getToonMaterial(0xe63946);
+  const yellowSkiMat = getToonMaterial(0xfacc15);
+  const tealSkiMat = getToonMaterial(0x0ea5e9);
+  const skiMats = [redSkiMat, yellowSkiMat, tealSkiMat];
+
+  const legGeo = getSharedGeometry('obs:alps_rack_leg', () => new THREE.BoxGeometry(0.15, 0.88, 0.15));
+  for (const side of [-1, 1]) {
+    const legF = new THREE.Mesh(legGeo, woodMat);
+    legF.position.set(side * (width / 2 - 0.12), 0.44, 0.18);
+    legF.rotation.x = -0.18;
+    legF.castShadow = true;
+    addCartoonOutline(legF, 1.08);
+    group.add(legF);
+
+    const legB = new THREE.Mesh(legGeo, woodMat);
+    legB.position.set(side * (width / 2 - 0.12), 0.44, -0.18);
+    legB.rotation.x = 0.18;
+    legB.castShadow = true;
+    addCartoonOutline(legB, 1.08);
+    group.add(legB);
+  }
+
+  const bar = new THREE.Mesh(
+    getSharedGeometry(`obs:alps_rack_bar_${spanLanes}`, () => new THREE.BoxGeometry(width, 0.18, 0.22)),
+    woodMat
+  );
+  bar.position.set(0, 0.78, 0);
+  bar.castShadow = true;
+  addCartoonOutline(bar, 1.05);
+  group.add(bar);
+
+  // Horizontal crossed bright skis resting on the low wooden rack
+  const skiGeo = getSharedGeometry(
+    `obs:alps_rack_ski_${spanLanes}`,
+    () => new THREE.BoxGeometry(width + 0.14, 0.08, 0.16)
+  );
+  const skiOffsets: [number, number, number][] = [
+    [0.54, 0.22, 0.06],
+    [0.34, 0.26, -0.05],
+    [0.86, 0.12, 0.0],
+  ];
+  skiOffsets.forEach(([sy, sz, rz], idx) => {
+    const ski = new THREE.Mesh(skiGeo, skiMats[idx % skiMats.length]);
+    ski.position.set(0, sy, sz);
+    ski.rotation.z = rz;
+    ski.castShadow = true;
+    addCartoonOutline(ski, 1.05);
+    group.add(ski);
+  });
+
+  return {
+    id: nextObstacleId++,
+    kind: 'skirack',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: width / 2 - 0.06,
+    halfDepth: 0.36,
+    minY: 0,
+    maxY: 0.96,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createIceBlockObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const iceMat = getToonMaterial(0x7dd3fc);
+  const deepIceMat = getToonMaterial(0x38bdf8);
+  const snowCapMat = getToonMaterial(0xf0f9ff);
+
+  const main = new THREE.Mesh(
+    getSharedGeometry('obs:alps_ice_main', () => new THREE.BoxGeometry(1.18, 0.80, 0.92)),
+    iceMat
+  );
+  main.position.set(0, 0.40, 0);
+  main.castShadow = true;
+  addCartoonOutline(main, 1.06);
+  group.add(main);
+
+  // Faceted crystal bevel chunks
+  const chipGeo = getSharedGeometry('obs:alps_ice_chip', () => new THREE.DodecahedronGeometry(0.32, 0));
+  for (const [cx, cy, cz, sx, sy, sz] of [
+    [-0.44, 0.28, 0.24, 1.0, 0.85, 0.8],
+    [0.42, 0.34, -0.18, 0.95, 1.05, 0.85],
+    [0.08, 0.72, 0.05, 1.35, 0.42, 1.15],
+  ] as [number, number, number, number, number, number][]) {
+    const chip = new THREE.Mesh(chipGeo, cy > 0.6 ? snowCapMat : deepIceMat);
+    chip.position.set(cx, cy, cz);
+    chip.scale.set(sx, sy, sz);
+    addCartoonOutline(chip, 1.06);
+    group.add(chip);
+  }
+
+  // Sparkling top ice sheen
+  const cap = new THREE.Mesh(
+    getSharedGeometry('obs:alps_ice_cap', () => new THREE.BoxGeometry(1.22, 0.14, 0.96)),
+    snowCapMat
+  );
+  cap.position.set(0, 0.84, 0);
+  addCartoonOutline(cap, 1.05);
+  group.add(cap);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'iceblock',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.64,
+    halfDepth: 0.48,
+    minY: 0,
+    maxY: 0.95,
+    severity: 'stumble',
+    action: 'jump',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createSkiLiftArchObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 2
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const width = spanLanes === 2 ? LANE_WIDTH + 1.75 : 1.98;
+  const timberMat = getToonMaterial(0x7c4a21);
+  const redChairMat = getToonMaterial(0xe63946);
+  const steelMat = getToonMaterial(0x334155);
+  const snowMat = getToonMaterial(0xf0f9ff);
+  const goldMat = getToonMaterial(0xfacc15);
+
+  const postGeo = getSharedGeometry('obs:alps_lift_post', () => new THREE.BoxGeometry(0.24, 2.38, 0.24));
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(postGeo, timberMat);
+    post.position.set(side * (width / 2), 1.19, 0);
+    post.castShadow = true;
+    addCartoonOutline(post, 1.06);
+    group.add(post);
+  }
+
+  // Heavy overhead steel crossbar with hanging low red ski-lift bar (clear slide-under gap y=0..0.75)
+  const cross = new THREE.Mesh(
+    getSharedGeometry(`obs:alps_lift_cross_${spanLanes}`, () => new THREE.BoxGeometry(width + 0.36, 0.28, 0.34)),
+    steelMat
+  );
+  cross.position.set(0, 2.24, 0);
+  cross.castShadow = true;
+  addCartoonOutline(cross, 1.05);
+  group.add(cross);
+
+  const snowTop = new THREE.Mesh(
+    getSharedGeometry(`obs:alps_lift_snow_${spanLanes}`, () => new THREE.BoxGeometry(width + 0.38, 0.12, 0.36)),
+    snowMat
+  );
+  snowTop.position.set(0, 2.42, 0);
+  group.add(snowTop);
+
+  // Hanging red ski-lift seat benches hanging cleanly from y=0.80..2.18
+  const chairCount = spanLanes === 2 ? 2 : 1;
+  const hangerGeo = getSharedGeometry('obs:alps_lift_hanger', () => new THREE.BoxGeometry(0.10, 0.68, 0.10));
+  const seatBackGeo = getSharedGeometry('obs:alps_lift_back', () => new THREE.BoxGeometry(1.18, 0.88, 0.22));
+  const seatBaseGeo = getSharedGeometry('obs:alps_lift_seat', () => new THREE.BoxGeometry(1.18, 0.18, 0.56));
+  const barGeo = getSharedGeometry('obs:alps_lift_bar', () => new THREE.BoxGeometry(1.24, 0.11, 0.11));
+
+  for (let i = 0; i < chairCount; i++) {
+    const cx = chairCount === 2 ? (i === 0 ? -width * 0.25 : width * 0.25) : 0;
+    const hanger = new THREE.Mesh(hangerGeo, steelMat);
+    hanger.position.set(cx, 1.92, 0);
+    group.add(hanger);
+
+    const back = new THREE.Mesh(seatBackGeo, redChairMat);
+    back.position.set(cx, 1.38, -0.08);
+    back.castShadow = true;
+    addCartoonOutline(back, 1.06);
+    group.add(back);
+
+    const seat = new THREE.Mesh(seatBaseGeo, redChairMat);
+    seat.position.set(cx, 0.90, 0.14);
+    seat.castShadow = true;
+    addCartoonOutline(seat, 1.06);
+    group.add(seat);
+
+    const safety = new THREE.Mesh(barGeo, goldMat);
+    safety.position.set(cx, 1.08, 0.36);
+    addCartoonOutline(safety, 1.07);
+    group.add(safety);
+  }
+
+  return {
+    id: nextObstacleId++,
+    kind: 'skilift_arch',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: width / 2 - 0.14,
+    halfDepth: 0.42,
+    minY: 0.75,
+    maxY: 2.48,
+    severity: 'stumble',
+    action: 'slide',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createSlalomBannerObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  spanLanes: 1 | 2 = 1
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const width = spanLanes === 2 ? LANE_WIDTH + 1.72 : 1.94;
+  const redPoleMat = getToonMaterial(0xe63946);
+  const bluePoleMat = getToonMaterial(0x1d4ed8);
+  const bannerRedMat = getToonMaterial(0xef4444);
+  const bannerGoldMat = getToonMaterial(0xfacc15);
+  const bannerWhiteMat = getToonMaterial(0xf8fbff);
+
+  const postGeo = getSharedGeometry('obs:alps_slalom_post', () => new THREE.CylinderGeometry(0.08, 0.10, 2.38, 8));
+  for (const side of [-1, 1]) {
+    const pole = new THREE.Mesh(postGeo, side < 0 ? redPoleMat : bluePoleMat);
+    pole.position.set(side * (width / 2), 1.19, 0);
+    pole.castShadow = true;
+    addCartoonOutline(pole, 1.08);
+    group.add(pole);
+  }
+
+  // Hanging low striped alpine slalom banner spanning y=0.78..2.32
+  const stripeCount = spanLanes === 2 ? 6 : 4;
+  const stripeW = (width - 0.10) / stripeCount;
+  const stripeGeo = getSharedGeometry(
+    `obs:alps_slalom_stripe_${spanLanes}`,
+    () => new THREE.BoxGeometry(stripeW, 1.12, 0.12)
+  );
+  for (let i = 0; i < stripeCount; i++) {
+    const sx = -width / 2 + 0.05 + (i + 0.5) * stripeW;
+    const mat = i % 3 === 0 ? bannerRedMat : i % 3 === 1 ? bannerWhiteMat : bannerGoldMat;
+    const panel = new THREE.Mesh(stripeGeo, mat);
+    panel.position.set(sx, 1.56, 0);
+    panel.castShadow = true;
+    addCartoonOutline(panel, 1.04);
+    group.add(panel);
+  }
+
+  const bottomTrim = new THREE.Mesh(
+    getSharedGeometry(`obs:alps_slalom_trim_${spanLanes}`, () => new THREE.BoxGeometry(width + 0.12, 0.18, 0.16)),
+    redPoleMat
+  );
+  bottomTrim.position.set(0, 0.90, 0);
+  addCartoonOutline(bottomTrim, 1.06);
+  group.add(bottomTrim);
+
+  const topBar = new THREE.Mesh(
+    getSharedGeometry(`obs:alps_slalom_top_${spanLanes}`, () => new THREE.BoxGeometry(width + 0.24, 0.18, 0.18)),
+    bluePoleMat
+  );
+  topBar.position.set(0, 2.22, 0);
+  addCartoonOutline(topBar, 1.06);
+  group.add(topBar);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'slalom_banner',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: width / 2 - 0.14,
+    halfDepth: 0.34,
+    minY: 0.75,
+    maxY: 2.45,
+    severity: 'stumble',
+    action: 'slide',
+    speed: 0,
+    activated: true,
+    hit: false,
+  };
+}
+
+export function createIglooObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const snowMat = getToonMaterial(0xf0f9ff);
+  const iceBandMat = getToonMaterial(0xbae6fd);
+  const darkEntryMat = getToonMaterial(0x162238);
+
+  // Chunky cartoon dome igloo blocking the lane (hard blocker)
+  const dome = new THREE.Mesh(
+    getSharedGeometry('obs:alps_igloo_dome', () => new THREE.SphereGeometry(0.92, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+    snowMat
+  );
+  dome.position.set(0, 0.0, -0.06);
+  dome.scale.set(0.96, 2.15, 0.94);
+  dome.castShadow = true;
+  dome.receiveShadow = true;
+  addCartoonOutline(dome, 1.045);
+  group.add(dome);
+
+  // Decorative blue ice block band wrapping base
+  const band = new THREE.Mesh(
+    getSharedGeometry('obs:alps_igloo_band', () => new THREE.TorusGeometry(0.84, 0.12, 8, 18)),
+    iceBandMat
+  );
+  band.rotation.x = Math.PI / 2;
+  band.position.set(0, 0.48, -0.06);
+  addCartoonOutline(band, 1.06);
+  group.add(band);
+
+  // Protruding arched tunnel doorway facing Totoro (+Z)
+  const arch = new THREE.Mesh(
+    getSharedGeometry('obs:alps_igloo_arch', () => new THREE.CylinderGeometry(0.46, 0.46, 0.56, 12, 1, false, 0, Math.PI)),
+    iceBandMat
+  );
+  arch.rotation.z = -Math.PI / 2;
+  arch.rotation.y = Math.PI / 2;
+  arch.position.set(0, 0.36, 0.62);
+  addCartoonOutline(arch, 1.06);
+  group.add(arch);
+
+  const hole = new THREE.Mesh(
+    getSharedGeometry('obs:alps_igloo_hole', () => new THREE.CircleGeometry(0.36, 12, 0, Math.PI)),
+    darkEntryMat
+  );
+  hole.position.set(0, 0.24, 0.92);
+  group.add(hole);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'igloo',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.78,
+    halfDepth: 0.72,
+    minY: 0,
+    maxY: 2.38,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: false,
+    hit: false,
+  };
+}
+
+export function createLogPileObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const barkMat = getToonMaterial(0x6b3f1d);
+  const barkDarkMat = getToonMaterial(0x523015);
+  const endGrainMat = getToonMaterial(0xe9c496);
+  const snowMat = getToonMaterial(0xf0f9ff);
+
+  const logGeo = getSharedGeometry('obs:alps_log_cyl', () => new THREE.CylinderGeometry(0.28, 0.28, 1.38, 10));
+  const capGeo = getSharedGeometry('obs:alps_log_cap', () => new THREE.CircleGeometry(0.24, 10));
+
+  const positions: [number, number][] = [
+    [-0.50, 0.28],
+    [0.0, 0.28],
+    [0.50, 0.28],
+    [-0.25, 0.76],
+    [0.25, 0.76],
+    [-0.44, 1.24],
+    [0.0, 1.24],
+    [0.44, 1.24],
+    [-0.22, 1.72],
+    [0.22, 1.72],
+    [0.0, 2.08],
+  ];
+  positions.forEach(([lx, ly], idx) => {
+    const log = new THREE.Mesh(logGeo, idx % 2 === 0 ? barkMat : barkDarkMat);
+    log.rotation.x = Math.PI / 2;
+    log.position.set(lx, ly, 0);
+    log.castShadow = true;
+    addCartoonOutline(log, 1.05);
+    group.add(log);
+
+    const cap = new THREE.Mesh(capGeo, endGrainMat);
+    cap.position.set(lx, ly, 0.70);
+    group.add(cap);
+  });
+
+  // Snowy blanket perched on the stacked firewood
+  const snowTop = new THREE.Mesh(
+    getSharedGeometry('obs:alps_log_snow', () => new THREE.BoxGeometry(1.18, 0.16, 1.30)),
+    snowMat
+  );
+  snowTop.position.set(0, 2.28, 0);
+  addCartoonOutline(snowTop, 1.05);
+  group.add(snowTop);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'logpile',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.76,
+    halfDepth: 0.70,
+    minY: 0,
+    maxY: 2.36,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: false,
+    hit: false,
+  };
+}
+
+export function createCocoaBarrelsObstacle(
+  s: number,
+  lane: number,
+  centerX: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const barrelMat = getToonMaterial(0x8d5524);
+  const hoopMat = getToonMaterial(0x334155);
+  const cocoaMat = getToonMaterial(0x4b2814);
+  const whipMat = getToonMaterial(0xfffbeb);
+  const mugRedMat = getToonMaterial(0xe63946);
+
+  const barrelGeo = getSharedGeometry('obs:alps_barrel_body', () => new THREE.CylinderGeometry(0.42, 0.38, 1.06, 12));
+  const hoopGeo = getSharedGeometry('obs:alps_barrel_hoop', () => new THREE.TorusGeometry(0.42, 0.04, 6, 14));
+  const positions: [number, number, number][] = [
+    [-0.42, 0.53, 0.12],
+    [0.42, 0.53, -0.10],
+    [0.0, 1.54, 0.02],
+  ];
+  positions.forEach(([bx, by, bz]) => {
+    const b = new THREE.Mesh(barrelGeo, barrelMat);
+    b.position.set(bx, by, bz);
+    b.castShadow = true;
+    addCartoonOutline(b, 1.06);
+    group.add(b);
+
+    for (const hy of [-0.30, 0.30]) {
+      const hoop = new THREE.Mesh(hoopGeo, hoopMat);
+      hoop.rotation.x = Math.PI / 2;
+      hoop.position.set(bx, by + hy, bz);
+      group.add(hoop);
+    }
+  });
+
+  // Giant cartoon hot-cocoa foam puff & red scarf ring perched on top barrel
+  const lid = new THREE.Mesh(
+    getSharedGeometry('obs:alps_cocoa_top', () => new THREE.CylinderGeometry(0.36, 0.36, 0.10, 12)),
+    cocoaMat
+  );
+  lid.position.set(0, 2.08, 0.02);
+  group.add(lid);
+
+  const whip = new THREE.Mesh(
+    getSharedGeometry('obs:alps_cocoa_whip', () => new THREE.SphereGeometry(0.28, 10, 8)),
+    whipMat
+  );
+  whip.position.set(0, 2.20, 0.02);
+  whip.scale.set(1.15, 0.72, 1.15);
+  addCartoonOutline(whip, 1.07);
+  group.add(whip);
+
+  const band = new THREE.Mesh(
+    getSharedGeometry('obs:alps_cocoa_band', () => new THREE.TorusGeometry(0.41, 0.06, 8, 16)),
+    mugRedMat
+  );
+  band.rotation.x = Math.PI / 2;
+  band.position.set(0, 1.56, 0.02);
+  group.add(band);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'cocoabarrels',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.78,
+    halfDepth: 0.66,
+    minY: 0,
+    maxY: 2.36,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: false,
+    hit: false,
+  };
+}
+
+export function createPenguinObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  speedOverride?: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const blackMat = getToonMaterial(0x181c28);
+  const bellyMat = getToonMaterial(0xf8fbff);
+  const orangeMat = getToonMaterial(0xff7a18);
+  const scarfMat = getToonMaterial(0xe63946);
+  const glowMat = getSharedBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+
+  // Glowing cyan icy warning halo under the belly-sliding penguin
+  const penguinGlow = new THREE.Mesh(
+    getSharedGeometry('obs:alps_peng_glow', () => new THREE.RingGeometry(0.50, 0.72, 20)),
+    glowMat
+  );
+  penguinGlow.rotation.x = -Math.PI / 2;
+  penguinGlow.position.y = 0.04;
+  group.add(penguinGlow);
+
+  const penguinVisual = new THREE.Group();
+  // Chubby sleek cartoon penguin sliding headfirst on its belly toward Totoro (+Z)
+  const body = new THREE.Mesh(
+    getSharedGeometry('obs:alps_peng_body', () => new THREE.SphereGeometry(0.38, 12, 10)),
+    blackMat
+  );
+  body.scale.set(0.95, 0.74, 1.55);
+  body.position.set(0, 0.30, 0);
+  body.castShadow = true;
+  addCartoonOutline(body, 1.07);
+  penguinVisual.add(body);
+
+  const belly = new THREE.Mesh(
+    getSharedGeometry('obs:alps_peng_belly', () => new THREE.SphereGeometry(0.30, 10, 8)),
+    bellyMat
+  );
+  belly.scale.set(0.90, 0.56, 1.38);
+  belly.position.set(0, 0.21, 0.04);
+  penguinVisual.add(belly);
+
+  // Cute upturned penguin head facing +Z
+  const head = new THREE.Mesh(
+    getSharedGeometry('obs:alps_peng_head', () => new THREE.SphereGeometry(0.25, 12, 10)),
+    blackMat
+  );
+  head.position.set(0, 0.48, 0.50);
+  head.castShadow = true;
+  addCartoonOutline(head, 1.08);
+  penguinVisual.add(head);
+
+  const facePatch = new THREE.Mesh(
+    getSharedGeometry('obs:alps_peng_face', () => new THREE.SphereGeometry(0.18, 10, 8)),
+    bellyMat
+  );
+  facePatch.position.set(0, 0.48, 0.61);
+  penguinVisual.add(facePatch);
+
+  const eyeGeo = getSharedGeometry('obs:alps_peng_eye', () => new THREE.SphereGeometry(0.036, 8, 6));
+  for (const sx of [-0.08, 0.08]) {
+    const eye = new THREE.Mesh(eyeGeo, blackMat);
+    eye.position.set(sx, 0.54, 0.74);
+    penguinVisual.add(eye);
+  }
+
+  const beak = new THREE.Mesh(
+    getSharedGeometry('obs:alps_peng_beak', () => new THREE.ConeGeometry(0.085, 0.22, 8)),
+    orangeMat
+  );
+  beak.rotation.x = Math.PI / 2;
+  beak.position.set(0, 0.46, 0.80);
+  addCartoonOutline(beak, 1.1);
+  penguinVisual.add(beak);
+
+  const scarf = new THREE.Mesh(
+    getSharedGeometry('obs:alps_peng_scarf', () => new THREE.TorusGeometry(0.22, 0.06, 6, 12)),
+    scarfMat
+  );
+  scarf.position.set(0, 0.38, 0.36);
+  scarf.rotation.x = Math.PI * 0.42;
+  penguinVisual.add(scarf);
+
+  // Flapping left & right flippers
+  const flipperGeo = getSharedGeometry('obs:alps_peng_flip', () => new THREE.BoxGeometry(0.46, 0.08, 0.24));
+  const penguinLeftFlipper = new THREE.Mesh(flipperGeo, blackMat);
+  penguinLeftFlipper.position.set(-0.44, 0.32, 0.14);
+  addCartoonOutline(penguinLeftFlipper, 1.09);
+  penguinVisual.add(penguinLeftFlipper);
+
+  const penguinRightFlipper = new THREE.Mesh(flipperGeo, blackMat);
+  penguinRightFlipper.position.set(0.44, 0.32, 0.14);
+  addCartoonOutline(penguinRightFlipper, 1.09);
+  penguinVisual.add(penguinRightFlipper);
+
+  // Cute orange feet trailing behind (-Z)
+  const footGeo = getSharedGeometry('obs:alps_peng_foot', () => new THREE.BoxGeometry(0.18, 0.08, 0.26));
+  for (const fx of [-0.18, 0.18]) {
+    const foot = new THREE.Mesh(footGeo, orangeMat);
+    foot.position.set(fx, 0.20, -0.58);
+    addCartoonOutline(foot, 1.1);
+    penguinVisual.add(foot);
+  }
+
+  group.add(penguinVisual);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'penguin',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.56,
+    halfDepth: 0.66,
+    minY: 0,
+    maxY: 0.72,
+    severity: 'stumble',
+    action: 'jump',
+    speed: speedOverride ?? ONCOMING_BASE_SPEEDS.penguin,
+    activated: true,
+    hit: false,
+    penguinVisual,
+    penguinLeftFlipper,
+    penguinRightFlipper,
+    penguinGlow,
+    penguinDustTimer: 0,
+  };
+}
+
+export function createSnowballObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  speedOverride?: number
+): ObstacleInstance {
+  const group = new THREE.Group();
+  const snowMat = getToonMaterial(0xf0f9ff);
+  const frostPatchMat = getToonMaterial(0xbae6fd);
+  const twigMat = getToonMaterial(0x6b3f1d);
+  const glowMat = getSharedBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+
+  // High-contrast warning ground halo so oncoming snowball reads far down the ski road
+  const snowballGlow = new THREE.Mesh(
+    getSharedGeometry('obs:alps_sball_glow', () => new THREE.RingGeometry(0.76, 1.02, 22)),
+    glowMat
+  );
+  snowballGlow.rotation.x = -Math.PI / 2;
+  snowballGlow.position.y = 0.04;
+  group.add(snowballGlow);
+
+  const snowballVisual = new THREE.Group();
+  snowballVisual.position.set(0, 0.92, 0);
+
+  const sphere = new THREE.Mesh(
+    getSharedGeometry('obs:alps_sball_main', () => new THREE.DodecahedronGeometry(0.90, 1)),
+    snowMat
+  );
+  sphere.castShadow = true;
+  addCartoonOutline(sphere, 1.055);
+  snowballVisual.add(sphere);
+
+  // Frost patches & tiny trapped cartoon pine twigs so tumbling rotation is super readable
+  const patchGeo = getSharedGeometry('obs:alps_sball_patch', () => new THREE.DodecahedronGeometry(0.28, 0));
+  for (const [px, py, pz] of [
+    [0.52, 0.42, 0.46],
+    [-0.50, -0.35, 0.50],
+    [0.10, -0.58, -0.54],
+    [-0.36, 0.56, -0.44],
+  ] as [number, number, number][]) {
+    const patch = new THREE.Mesh(patchGeo, frostPatchMat);
+    patch.position.set(px, py, pz);
+    snowballVisual.add(patch);
+  }
+
+  const twigGeo = getSharedGeometry('obs:alps_sball_twig', () => new THREE.BoxGeometry(0.08, 0.48, 0.08));
+  for (const [tx, ty, tz, rz] of [
+    [0.72, 0.16, 0.28, 0.72],
+    [-0.68, -0.22, -0.30, -0.66],
+  ] as [number, number, number, number][]) {
+    const twig = new THREE.Mesh(twigGeo, twigMat);
+    twig.position.set(tx, ty, tz);
+    twig.rotation.z = rz;
+    addCartoonOutline(twig, 1.12);
+    snowballVisual.add(twig);
+  }
+
+  group.add(snowballVisual);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'snowball',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.78,
+    halfDepth: 0.78,
+    minY: 0,
+    maxY: 1.88,
+    severity: 'hard',
+    action: 'dodge',
+    speed: speedOverride ?? ONCOMING_BASE_SPEEDS.snowball,
+    activated: true,
+    hit: false,
+    snowballVisual,
+    snowballGlow,
+    snowballDustTimer: 0,
+  };
+}
+
+export function createFallingIcicleObstacle(
+  s: number,
+  lane: number,
+  centerX: number,
+  playAudio = true
+): ObstacleInstance {
+  const group = new THREE.Group();
+
+  // Growing ground shadow telegraphing the falling giant icicle
+  const shadow = new THREE.Mesh(
+    getSharedGeometry('obs:alps_ici_shadow', () => new THREE.CircleGeometry(0.84, 20)),
+    getSharedBasicMaterial({
+      color: 0x0f2540,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.036;
+  shadow.scale.setScalar(0.25);
+  group.add(shadow);
+
+  // Looney Tunes danger target reticle on the icy ski road
+  const warningRing = new THREE.Mesh(
+    getSharedGeometry('obs:alps_ici_target', () => new THREE.PlaneGeometry(1.92, 1.92)),
+    getSharedBasicMaterial({
+      map: createAnvilTargetTexture(),
+      transparent: true,
+      depthWrite: false,
+    })
+  );
+  warningRing.rotation.x = -Math.PI / 2;
+  warningRing.position.y = 0.048;
+  warningRing.renderOrder = 3;
+  group.add(warningRing);
+
+  // Giant razor-sharp cartoon crystal icicle spear dropping from the alpine sky
+  const icicleVisual = new THREE.Group();
+  const iceMainMat = getToonMaterial(0x38bdf8);
+  const iceTipMat = getToonMaterial(0xbae6fd);
+  const frostBaseMat = getToonMaterial(0xf0f9ff);
+
+  const mainSpike = new THREE.Mesh(
+    getSharedGeometry('obs:alps_ici_spike', () => new THREE.ConeGeometry(0.58, 2.35, 7)),
+    iceMainMat
+  );
+  mainSpike.rotation.x = Math.PI;
+  mainSpike.position.y = 1.24;
+  mainSpike.castShadow = true;
+  addCartoonOutline(mainSpike, 1.055);
+  icicleVisual.add(mainSpike);
+
+  const innerShard = new THREE.Mesh(
+    getSharedGeometry('obs:alps_ici_shard', () => new THREE.ConeGeometry(0.26, 1.50, 6)),
+    iceTipMat
+  );
+  innerShard.rotation.x = Math.PI;
+  innerShard.position.set(0.30, 1.54, 0.20);
+  innerShard.rotation.z = -0.14;
+  addCartoonOutline(innerShard, 1.07);
+  icicleVisual.add(innerShard);
+
+  const capSnow = new THREE.Mesh(
+    getSharedGeometry('obs:alps_ici_cap', () => new THREE.DodecahedronGeometry(0.56, 0)),
+    frostBaseMat
+  );
+  capSnow.position.y = 2.32;
+  capSnow.scale.set(1.12, 0.44, 1.12);
+  addCartoonOutline(capSnow, 1.06);
+  icicleVisual.add(capSnow);
+
+  icicleVisual.position.set(0, 22, 0);
+  icicleVisual.visible = false;
+  group.add(icicleVisual);
+
+  return {
+    id: nextObstacleId++,
+    kind: 'icicle',
+    mesh: group,
+    s,
+    lane,
+    centerX,
+    halfWidth: 0.72,
+    halfDepth: 0.68,
+    minY: 10,
+    maxY: 12,
+    severity: 'hard',
+    action: 'dodge',
+    speed: 0,
+    activated: false,
+    hit: false,
+    anvilState: 'idle',
+    anvilTimer: 0,
+    anvilY: 22,
+    anvilBounce: 0,
+    anvilVisual: icicleVisual,
+    anvilWarningRing: warningRing,
+    anvilShadow: shadow,
+    anvilPlayAudio: playAudio,
+  };
+}
+
 
 

@@ -17,11 +17,11 @@ export type ResumeCountdownMode = 'pause' | 'continue' | 'minigame';
 export type PaceMode = 'chill' | 'classic' | 'turbo';
 export type PacePresetId = PaceMode;
 
-export type BiomeId = 'park' | 'canyon' | 'alley';
+export type BiomeId = 'park' | 'canyon' | 'alley' | 'alps';
 
 export type StageId = BiomeId;
 
-export type StageCatalogId = StageId | 'alps';
+export type StageCatalogId = StageId;
 
 export interface StageDef {
   id: StageCatalogId;
@@ -122,7 +122,18 @@ export type ObstacleKind =
   | 'dumpster'
   | 'cardboard_stack'
   | 'newsstand'
-  | 'steamvent';
+  | 'steamvent'
+  | 'snowman'
+  | 'skirack'
+  | 'iceblock'
+  | 'skilift_arch'
+  | 'slalom_banner'
+  | 'igloo'
+  | 'logpile'
+  | 'cocoabarrels'
+  | 'penguin'
+  | 'snowball'
+  | 'icicle';
 
 export type OncomingObstacleKind =
   | 'rccar'
@@ -130,11 +141,13 @@ export type OncomingObstacleKind =
   | 'icecream_rush'
   | 'trashcan'
   | 'rollingboulder'
-  | 'minecart';
+  | 'minecart'
+  | 'penguin'
+  | 'snowball';
 
 export type CollectibleKind = 'bone' | 'chicken' | 'salmon';
 
-export type CaptureReason = 'net' | 'crash' | 'wall' | 'missed-turn' | 'anvil' | 'piano';
+export type CaptureReason = 'net' | 'crash' | 'wall' | 'missed-turn' | 'anvil' | 'piano' | 'icicle';
 
 export type MissionKind =
   | 'jump_hydrants'
@@ -147,9 +160,12 @@ export type MissionKind =
   | 'dodge_anvils'
   | 'dodge_pianos'
   | 'jump_trashcans'
+  | 'jump_penguins'
+  | 'dodge_icicles'
   | 'reach_milestone'
   | 'canyon_distance'
   | 'alley_distance'
+  | 'alps_distance'
   | 'run_distance';
 
 export interface ActiveMission {
@@ -207,6 +223,8 @@ export interface TrackHazardEvent {
     | 'anvil_slam'
     | 'piano_warn'
     | 'piano_slam'
+    | 'icicle_warn'
+    | 'icicle_slam'
     | 'rc_warn'
     | 'rc_dust'
     | 'trashcan_warn'
@@ -220,7 +238,11 @@ export interface TrackHazardEvent {
     | 'minecart_warn'
     | 'minecart_dust'
     | 'steamvent_warn'
-    | 'steamvent_spray';
+    | 'steamvent_spray'
+    | 'penguin_warn'
+    | 'penguin_dust'
+    | 'snowball_warn'
+    | 'snowball_dust';
   worldPos: THREE.Vector3;
   playAudio: boolean;
 }
@@ -283,6 +305,14 @@ export interface ObstacleInstance {
   mineCartWheels?: THREE.Object3D[];
   mineCartGlow?: THREE.Object3D;
   mineCartDustTimer?: number;
+  penguinVisual?: THREE.Group;
+  penguinLeftFlipper?: THREE.Object3D;
+  penguinRightFlipper?: THREE.Object3D;
+  penguinGlow?: THREE.Object3D;
+  penguinDustTimer?: number;
+  snowballVisual?: THREE.Object3D;
+  snowballGlow?: THREE.Object3D;
+  snowballDustTimer?: number;
 }
 
 export interface CollectibleInstance {
@@ -306,7 +336,9 @@ export type Layer2PlatformTheme =
   | 'canyon_boxcar'
   | 'canyon_shelf'
   | 'alley_van'
-  | 'alley_dumpster';
+  | 'alley_dumpster'
+  | 'alps_snowcat'
+  | 'alps_lodge';
 
 export interface LanePlatformInstance {
   id: number;
@@ -386,6 +418,24 @@ export interface SecretDetourInstance {
   trailBones: DetourTrailBone[];
 }
 
+export interface SlopeProfile {
+  startS: number;
+  endS: number;
+  peakHeight: number;
+  ridgeFrac: number;
+}
+
+export interface IceDriftStripInstance {
+  id: number;
+  s: number;
+  lane: number;
+  centerX: number;
+  halfWidth: number;
+  halfDepth: number;
+  triggered: boolean;
+  mesh: THREE.Group;
+}
+
 export interface TrackSegment {
   id: number;
   origin: THREE.Vector3;
@@ -394,6 +444,7 @@ export interface TrackSegment {
   junctionKind: JunctionKind;
   biome: BiomeId;
   parkZone?: ParkZoneId;
+  slopeProfile?: SlopeProfile | null;
   group: THREE.Group;
   obstacles: ObstacleInstance[];
   collectibles: CollectibleInstance[];
@@ -402,6 +453,7 @@ export interface TrackSegment {
   layer3Skyways: Layer3SkywayInstance[];
   trampolines: TrampolineInstance[];
   secretDetours: SecretDetourInstance[];
+  iceDriftStrips: IceDriftStripInstance[];
   tumbleweeds: TumbleweedProp[];
   animatedProps: AnimatedSceneryProp[];
   leftBranch: TrackSegment | null;
