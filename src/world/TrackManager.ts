@@ -100,7 +100,7 @@ import {
   createGrassLawnDeckTexture,
   createGrassTexture,
   createMesaRockTexture,
-  createPaintedTunnelTexture,
+  createPaintedTunnelWallTexture,
   createSidewalkTexture,
   createSignArrowTexture,
   disposeObject3DResources,
@@ -1934,9 +1934,19 @@ export class TrackManager {
       crosswalk.receiveShadow = true;
       group.add(crosswalk);
 
-      // 4. Looney Tunes Painted Brick Tunnel Wall (framed by desert mesa cliff in Canyon!)
-      const wallMat = getToonMaterial(0xffffff, { map: createPaintedTunnelTexture() });
-      const wallBackingMat = getToonMaterial(biome === 'park' ? 0xa43429 : 0xb6341a);
+      // 4. Looney Tunes Painted Tunnel Wall (stage-matched across all 4 biomes!)
+      const wallMat = getToonMaterial(0xffffff, {
+        map: createPaintedTunnelWallTexture(biome),
+      });
+      const wallBackingColor =
+        biome === 'park'
+          ? 0x6b7f58
+          : biome === 'canyon'
+            ? 0xb6341a
+            : biome === 'alley'
+              ? 0x3b354d
+              : 0x64748b;
+      const wallBackingMat = getToonMaterial(wallBackingColor);
       const brickWall = new THREE.Mesh(
         getSharedGeometry('trk:brick_wall', () => new THREE.BoxGeometry(TRACK_WIDTH + 0.6, 4.3, 0.75)),
         [wallBackingMat, wallBackingMat, wallBackingMat, wallBackingMat, wallMat, wallBackingMat]
@@ -6468,14 +6478,35 @@ export class TrackManager {
         : kind === 'chicken'
           ? createChickenMesh()
           : createSalmonMesh();
-    const worldY = y + getSegmentSurfaceY(segment.slopeProfile, s);
+    const surfaceY = getSegmentSurfaceY(segment.slopeProfile, s);
+    const worldY = y + surfaceY;
     mesh.position.set(x, worldY, -s);
     segment.group.add(mesh);
+
+    let shadowMesh: THREE.Mesh | undefined;
+    if (kind === 'bone' && segment.biome === 'alps' && y <= 1.2) {
+      const shadowGeo = getSharedGeometry('col:bone_snow_shadow', () => {
+        const g = new THREE.CircleGeometry(0.42, 14);
+        g.rotateX(-Math.PI / 2);
+        return g;
+      });
+      const shadowMat = getSharedBasicMaterial({
+        color: 0x1e293b,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      });
+      shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+      shadowMesh.position.set(x, surfaceY + 0.035, -s);
+      shadowMesh.rotation.x = getSegmentSurfacePitch(segment.slopeProfile, s);
+      segment.group.add(shadowMesh);
+    }
 
     const item: CollectibleInstance = {
       id: this.nextCollectibleId++,
       kind,
       mesh,
+      shadowMesh,
       s,
       lane,
       x,

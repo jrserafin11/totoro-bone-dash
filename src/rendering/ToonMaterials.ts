@@ -441,86 +441,342 @@ export function createCrosswalkTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-let paintedTunnelTex: THREE.CanvasTexture | null = null;
-export function createPaintedTunnelTexture(): THREE.CanvasTexture {
-  if (paintedTunnelTex) return paintedTunnelTex;
+const paintedTunnelTexCache = new Map<BiomeId, THREE.CanvasTexture>();
+export function createPaintedTunnelWallTexture(stage: BiomeId): THREE.CanvasTexture {
+  const existing = paintedTunnelTexCache.get(stage);
+  if (existing) return existing;
+
   const [canvas, ctx] = makeCanvas(512, 320);
-
-  // Red brick wall background
-  ctx.fillStyle = '#d9483b';
-  ctx.fillRect(0, 0, 512, 320);
-
-  const bh = 32;
-  const bw = 64;
-  for (let row = 0; row < 10; row++) {
-    const y = row * bh;
-    const offset = row % 2 === 0 ? 0 : bw / 2;
-    for (let col = -1; col < 9; col++) {
-      const x = col * bw + offset;
-      ctx.fillStyle = (row + col) % 3 === 0 ? '#c83e31' : (row + col) % 2 === 0 ? '#e35648' : '#d44638';
-      ctx.fillRect(x + 3, y + 3, bw - 6, bh - 6);
-    }
-  }
-
-  // Mortar lines
-  ctx.strokeStyle = '#f3d8c7';
-  ctx.lineWidth = 3;
-  for (let row = 0; row <= 10; row++) {
-    ctx.beginPath();
-    ctx.moveTo(0, row * bh);
-    ctx.lineTo(512, row * bh);
-    ctx.stroke();
-  }
-
-  // Classic Looney Tunes painted fake tunnel arch!
   const cx = 256;
   const archTop = 76;
   const archW = 196;
 
-  // White/stone painted arch border
-  ctx.fillStyle = '#252136';
-  ctx.beginPath();
-  ctx.arc(cx, archTop + archW / 2, archW / 2 + 18, Math.PI, 0);
-  ctx.lineTo(cx + archW / 2 + 18, 320);
-  ctx.lineTo(cx - archW / 2 - 18, 320);
-  ctx.closePath();
-  ctx.fill();
+  if (stage === 'park') {
+    // Warm sunlit park stone/brick garden wall with lush hedge top trim
+    ctx.fillStyle = '#c89b6e';
+    ctx.fillRect(0, 0, 512, 320);
 
-  ctx.fillStyle = '#736d86';
-  ctx.beginPath();
-  ctx.arc(cx, archTop + archW / 2, archW / 2 + 10, Math.PI, 0);
-  ctx.lineTo(cx + archW / 2 + 10, 320);
-  ctx.lineTo(cx - archW / 2 - 10, 320);
-  ctx.closePath();
-  ctx.fill();
+    const bh = 32;
+    const bw = 64;
+    for (let row = 0; row < 10; row++) {
+      const y = row * bh;
+      const offset = row % 2 === 0 ? 0 : bw / 2;
+      for (let col = -1; col < 9; col++) {
+        const x = col * bw + offset;
+        ctx.fillStyle =
+          (row + col) % 3 === 0 ? '#b7895c' : (row + col) % 2 === 0 ? '#d6ab7d' : '#c49669';
+        ctx.fillRect(x + 3, y + 3, bw - 6, bh - 6);
+      }
+    }
+    ctx.strokeStyle = '#efe2cd';
+    ctx.lineWidth = 3;
+    for (let row = 0; row <= 10; row++) {
+      ctx.beginPath();
+      ctx.moveTo(0, row * bh);
+      ctx.lineTo(512, row * bh);
+      ctx.stroke();
+    }
 
-  // Pitch-black painted tunnel void
-  ctx.fillStyle = '#120f1c';
-  ctx.beginPath();
-  ctx.arc(cx, archTop + archW / 2, archW / 2, Math.PI, 0);
-  ctx.lineTo(cx + archW / 2, 320);
-  ctx.lineTo(cx - archW / 2, 320);
-  ctx.closePath();
-  ctx.fill();
+    // Lush cartoon hedge garland along top edge of park wall
+    ctx.fillStyle = '#2d6a3e';
+    ctx.fillRect(0, 0, 512, 34);
+    for (let x = 20; x <= 510; x += 48) {
+      ctx.fillStyle = x % 96 === 20 ? '#40914f' : '#4fa85b';
+      ctx.beginPath();
+      ctx.arc(x, 34, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#183620';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
 
-  // Fake painted vanishing-point road & horizon dot inside the tunnel
-  ctx.fillStyle = '#504b63';
-  ctx.beginPath();
-  ctx.moveTo(cx - 72, 320);
-  ctx.lineTo(cx - 10, 210);
-  ctx.lineTo(cx + 10, 210);
-  ctx.lineTo(cx + 72, 320);
-  ctx.closePath();
-  ctx.fill();
+    // Arch border in warm cream park stone
+    ctx.fillStyle = '#1c2420';
+    ctx.beginPath();
+    ctx.arc(cx, archTop + archW / 2, archW / 2 + 18, Math.PI, 0);
+    ctx.lineTo(cx + archW / 2 + 18, 320);
+    ctx.lineTo(cx - archW / 2 - 18, 320);
+    ctx.closePath();
+    ctx.fill();
 
-  ctx.strokeStyle = '#ffd43b';
-  ctx.lineWidth = 4;
-  ctx.setLineDash([12, 10]);
-  ctx.beginPath();
-  ctx.moveTo(cx, 315);
-  ctx.lineTo(cx, 214);
-  ctx.stroke();
-  ctx.setLineDash([]);
+    ctx.fillStyle = '#ded4be';
+    ctx.beginPath();
+    ctx.arc(cx, archTop + archW / 2, archW / 2 + 10, Math.PI, 0);
+    ctx.lineTo(cx + archW / 2 + 10, 320);
+    ctx.lineTo(cx - archW / 2 - 10, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    // Pitch-black painted tunnel void
+    ctx.fillStyle = '#111618';
+    ctx.beginPath();
+    ctx.arc(cx, archTop + archW / 2, archW / 2, Math.PI, 0);
+    ctx.lineTo(cx + archW / 2, 320);
+    ctx.lineTo(cx - archW / 2, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    // Painted gray park sidewalk with subtle paving joints
+    ctx.fillStyle = '#9aa1ad';
+    ctx.beginPath();
+    ctx.moveTo(cx - 72, 320);
+    ctx.lineTo(cx - 10, 210);
+    ctx.lineTo(cx + 10, 210);
+    ctx.lineTo(cx + 72, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#6c7380';
+    ctx.lineWidth = 2.5;
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 5;
+      const y = 210 + t * 110;
+      const hw = 10 + t * 62;
+      ctx.beginPath();
+      ctx.moveTo(cx - hw, y);
+      ctx.lineTo(cx + hw, y);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#f8f5ec';
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.moveTo(cx, 315);
+    ctx.lineTo(cx, 214);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (stage === 'alley') {
+    // Dark midnight-alley brick wall
+    ctx.fillStyle = '#3d344c';
+    ctx.fillRect(0, 0, 512, 320);
+
+    const bh = 32;
+    const bw = 64;
+    for (let row = 0; row < 10; row++) {
+      const y = row * bh;
+      const offset = row % 2 === 0 ? 0 : bw / 2;
+      for (let col = -1; col < 9; col++) {
+        const x = col * bw + offset;
+        ctx.fillStyle =
+          (row + col) % 3 === 0 ? '#31293e' : (row + col) % 2 === 0 ? '#4a3f5c' : '#3d344c';
+        ctx.fillRect(x + 3, y + 3, bw - 6, bh - 6);
+      }
+    }
+    ctx.strokeStyle = '#241e2e';
+    ctx.lineWidth = 3;
+    for (let row = 0; row <= 10; row++) {
+      ctx.beginPath();
+      ctx.moveTo(0, row * bh);
+      ctx.lineTo(512, row * bh);
+      ctx.stroke();
+    }
+
+    // Arch border in cool moonlit slate stone
+    ctx.fillStyle = '#120f1c';
+    ctx.beginPath();
+    ctx.arc(cx, archTop + archW / 2, archW / 2 + 18, Math.PI, 0);
+    ctx.lineTo(cx + archW / 2 + 18, 320);
+    ctx.lineTo(cx - archW / 2 - 18, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#6f748f';
+    ctx.beginPath();
+    ctx.arc(cx, archTop + archW / 2, archW / 2 + 10, Math.PI, 0);
+    ctx.lineTo(cx + archW / 2 + 10, 320);
+    ctx.lineTo(cx - archW / 2 - 10, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#0d0b17';
+    ctx.beginPath();
+    ctx.arc(cx, archTop + archW / 2, archW / 2, Math.PI, 0);
+    ctx.lineTo(cx + archW / 2, 320);
+    ctx.lineTo(cx - archW / 2, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    // Moonlit blue-grey cobblestone alley road + cream dashes
+    ctx.fillStyle = '#4e5970';
+    ctx.beginPath();
+    ctx.moveTo(cx - 72, 320);
+    ctx.lineTo(cx - 10, 210);
+    ctx.lineTo(cx + 10, 210);
+    ctx.lineTo(cx + 72, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#333b4d';
+    ctx.lineWidth = 2;
+    for (let i = 1; i <= 5; i++) {
+      const t = i / 6;
+      const y = 210 + t * 110;
+      const hw = 10 + t * 62;
+      ctx.beginPath();
+      ctx.moveTo(cx - hw, y);
+      ctx.lineTo(cx + hw, y);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = '#fef3c7';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.moveTo(cx, 315);
+    ctx.lineTo(cx, 214);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (stage === 'alps') {
+    // Frosted alpine snow-capped rock & timber wall
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(0, 0, 512, 320);
+
+    const bh = 40;
+    const bw = 64;
+    for (let row = 0; row < 8; row++) {
+      const y = row * bh;
+      const offset = row % 2 === 0 ? 0 : bw / 2;
+      for (let col = -1; col < 9; col++) {
+        const x = col * bw + offset;
+        ctx.fillStyle =
+          (row + col) % 3 === 0 ? '#526277' : (row + col) % 2 === 0 ? '#74859d' : '#64748b';
+        ctx.fillRect(x + 3, y + 3, bw - 6, bh - 6);
+      }
+    }
+
+    // Thick snowy cap drifting across top of wall
+    ctx.fillStyle = '#eef6fd';
+    ctx.fillRect(0, 0, 512, 34);
+    for (let x = 18; x <= 512; x += 56) {
+      ctx.beginPath();
+      ctx.arc(x, 34, 24, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(0, 0, 512, 10);
+
+    // Timber alpine side trim posts
+    ctx.fillStyle = '#7c4a21';
+    ctx.fillRect(10, 26, 26, 294);
+    ctx.fillRect(476, 26, 26, 294);
+    ctx.strokeStyle = '#182235';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(10, 26, 26, 294);
+    ctx.strokeRect(476, 26, 26, 294);
+
+    // Arch border in frosted glacier blue + snow crest
+    ctx.fillStyle = '#182235';
+    ctx.beginPath();
+    ctx.arc(cx, archTop + archW / 2, archW / 2 + 18, Math.PI, 0);
+    ctx.lineTo(cx + archW / 2 + 18, 320);
+    ctx.lineTo(cx - archW / 2 - 18, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath();
+    ctx.arc(cx, archTop + archW / 2, archW / 2 + 10, Math.PI, 0);
+    ctx.lineTo(cx + archW / 2 + 10, 320);
+    ctx.lineTo(cx - archW / 2 - 10, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    // Dark icy painted tunnel void
+    ctx.fillStyle = '#0f1b2e';
+    ctx.beginPath();
+    ctx.arc(cx, archTop + archW / 2, archW / 2, Math.PI, 0);
+    ctx.lineTo(cx + archW / 2, 320);
+    ctx.lineTo(cx - archW / 2, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    // Painted bright snowy ski-trail with golden slalom lane lines
+    ctx.fillStyle = '#e4eef8';
+    ctx.beginPath();
+    ctx.moveTo(cx - 72, 320);
+    ctx.lineTo(cx - 10, 210);
+    ctx.lineTo(cx + 10, 210);
+    ctx.lineTo(cx + 72, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.moveTo(cx, 315);
+    ctx.lineTo(cx, 214);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else {
+    // 'canyon': classic Looney Tunes red-sandstone desert cliff wall & asphalt tunnel
+    ctx.fillStyle = '#d9483b';
+    ctx.fillRect(0, 0, 512, 320);
+
+    const bh = 32;
+    const bw = 64;
+    for (let row = 0; row < 10; row++) {
+      const y = row * bh;
+      const offset = row % 2 === 0 ? 0 : bw / 2;
+      for (let col = -1; col < 9; col++) {
+        const x = col * bw + offset;
+        ctx.fillStyle =
+          (row + col) % 3 === 0 ? '#c83e31' : (row + col) % 2 === 0 ? '#e35648' : '#d44638';
+        ctx.fillRect(x + 3, y + 3, bw - 6, bh - 6);
+      }
+    }
+
+    ctx.strokeStyle = '#f3d8c7';
+    ctx.lineWidth = 3;
+    for (let row = 0; row <= 10; row++) {
+      ctx.beginPath();
+      ctx.moveTo(0, row * bh);
+      ctx.lineTo(512, row * bh);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#252136';
+    ctx.beginPath();
+    ctx.arc(cx, archTop + archW / 2, archW / 2 + 18, Math.PI, 0);
+    ctx.lineTo(cx + archW / 2 + 18, 320);
+    ctx.lineTo(cx - archW / 2 - 18, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#736d86';
+    ctx.beginPath();
+    ctx.arc(cx, archTop + archW / 2, archW / 2 + 10, Math.PI, 0);
+    ctx.lineTo(cx + archW / 2 + 10, 320);
+    ctx.lineTo(cx - archW / 2 - 10, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#120f1c';
+    ctx.beginPath();
+    ctx.arc(cx, archTop + archW / 2, archW / 2, Math.PI, 0);
+    ctx.lineTo(cx + archW / 2, 320);
+    ctx.lineTo(cx - archW / 2, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#504b63';
+    ctx.beginPath();
+    ctx.moveTo(cx - 72, 320);
+    ctx.lineTo(cx - 10, 210);
+    ctx.lineTo(cx + 10, 210);
+    ctx.lineTo(cx + 72, 320);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#ffd43b';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.moveTo(cx, 315);
+    ctx.lineTo(cx, 214);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
   // Wall ink border
   ctx.strokeStyle = '#1a1626';
@@ -528,8 +784,12 @@ export function createPaintedTunnelTexture(): THREE.CanvasTexture {
   ctx.strokeRect(5, 5, 502, 310);
 
   const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
-  paintedTunnelTex = tex;
+  paintedTunnelTexCache.set(stage, tex);
   return tex;
+}
+
+export function createPaintedTunnelTexture(): THREE.CanvasTexture {
+  return createPaintedTunnelWallTexture('canyon');
 }
 
 let acmeCrateTex: THREE.CanvasTexture | null = null;
@@ -2232,50 +2492,58 @@ export function createAlpsSkiRoadTexture(): THREE.CanvasTexture {
   if (alpsSkiRoadTex) return alpsSkiRoadTex;
   const [canvas, ctx] = makeCanvas(512, 512);
 
-  // High-contrast glacier-blue corduroy ski road so black-coat Totoro & white bones pop crisply
-  ctx.fillStyle = '#5b8ec4';
+  // Fresh bright cartoon packed snow road (#e4eef8 / #eef6fd)
+  ctx.fillStyle = '#e4eef8';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle horizontal corduroy snow-groomer bands
+  // Soft snowdrift & corduroy groomer bands
   for (let y = 0; y < 512; y += 32) {
-    ctx.fillStyle = y % 64 === 0 ? '#6fa2d8' : '#5b8ec4';
+    ctx.fillStyle = y % 64 === 0 ? '#eef6fd' : '#e4eef8';
     ctx.fillRect(0, y, 512, 32);
-    ctx.fillStyle = 'rgba(224, 242, 254, 0.22)';
-    ctx.fillRect(0, y, 512, 4);
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
+    ctx.fillRect(0, y, 512, 3);
   }
 
-  // Crisp subtle vertical ski-track grooves inside each lane
-  for (const lx of [85, 256, 427]) {
-    ctx.fillStyle = 'rgba(224, 242, 254, 0.20)';
-    ctx.fillRect(lx - 26, 0, 5, 512);
-    ctx.fillRect(lx + 21, 0, 5, 512);
-  }
-
-  // Sparkling frosty flecks
-  for (let i = 0; i < 110; i++) {
-    const sx = ((i * 89 + 19) % 468) + 22;
+  // Subtle snowdrift texture flecks
+  for (let i = 0; i < 120; i++) {
+    const sx = ((i * 89 + 19) % 456) + 28;
     const sy = ((i * 151 + 11) % 500) + 6;
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 255, 255, 0.50)' : 'rgba(186, 230, 253, 0.35)';
-    ctx.fillRect(sx, sy, 5, 4);
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 255, 255, 0.85)' : 'rgba(186, 230, 253, 0.45)';
+    ctx.fillRect(sx, sy, 6, 4);
   }
 
-  // Bright snowy white outer curb edges with dark-ink border
-  ctx.fillStyle = '#f0f9ff';
+  // Crisp powdery ice-blue ski-track lane grooves centered in each lane ([85, 256, 427])
+  for (const lx of [85, 256, 427]) {
+    ctx.fillStyle = 'rgba(147, 197, 253, 0.55)';
+    ctx.fillRect(lx - 28, 0, 7, 512);
+    ctx.fillRect(lx + 21, 0, 7, 512);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.fillRect(lx - 21, 0, 4, 512);
+    ctx.fillRect(lx + 28, 0, 4, 512);
+  }
+
+  // Warm wooden slalom curb rails along outer road edges with crisp #18181b ink borders
+  ctx.fillStyle = '#92400e';
   ctx.fillRect(0, 0, 22, 512);
   ctx.fillRect(490, 0, 22, 512);
-  ctx.fillStyle = '#182235';
-  ctx.fillRect(22, 0, 7, 512);
-  ctx.fillRect(483, 0, 7, 512);
+  ctx.fillStyle = '#d97706';
+  for (let y = 0; y < 512; y += 64) {
+    ctx.fillRect(3, y + 6, 16, 42);
+    ctx.fillRect(493, y + 6, 16, 42);
+  }
+  ctx.fillStyle = '#18181b';
+  ctx.fillRect(22, 0, 6, 512);
+  ctx.fillRect(484, 0, 6, 512);
 
-  // Warm golden-timber dashed lane dividers at x=170 and x=342 aligned with LANE_OFFSETS = [-2.1, 0, 2.1]
+  // Warm amber/timber slalom lane dividers at x=170 and x=342 aligned with LANE_OFFSETS = [-2.1, 0, 2.1]
   for (const lx of [170, 342]) {
     for (let y = 14; y < 512; y += 84) {
-      ctx.fillStyle = '#182235';
-      ctx.fillRect(lx - 10, y - 3, 20, 54);
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(lx - 7, y, 14, 48);
-      ctx.fillStyle = '#fef3c7';
-      ctx.fillRect(lx - 3, y + 3, 6, 42);
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(lx - 9, y - 3, 18, 52);
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(lx - 6, y, 12, 46);
+      ctx.fillStyle = '#fde68a';
+      ctx.fillRect(lx - 2, y + 3, 4, 40);
     }
   }
 
@@ -2291,49 +2559,111 @@ export function createAlpsSkywayTexture(): THREE.CanvasTexture {
   if (alpsSkywayTex) return alpsSkywayTex;
   const [canvas, ctx] = makeCanvas(512, 512);
 
-  // Alternating icy-slate & warm golden alpine timber ski-lift skyway deck
-  ctx.fillStyle = '#4b6b94';
+  // Glossy translucent-style glacier cyan-blue ice bridge
+  ctx.fillStyle = '#38bdf8';
   ctx.fillRect(0, 0, 512, 512);
 
-  const plankH = 64;
-  for (let row = 0; row < 8; row++) {
-    const y = row * plankH;
-    const isWarm = row % 2 === 0;
-    ctx.fillStyle = isWarm ? '#a47148' : '#4b6b94';
-    ctx.fillRect(0, y, 512, plankH);
-    ctx.fillStyle = isWarm ? 'rgba(255, 237, 213, 0.25)' : 'rgba(224, 242, 254, 0.26)';
-    ctx.fillRect(0, y, 512, 6);
-    ctx.fillStyle = '#182235';
-    ctx.fillRect(0, y + plankH - 6, 512, 6);
-
-    // Subtle snow dusting along timber plank corners
-    if (isWarm) {
-      ctx.fillStyle = 'rgba(240, 249, 255, 0.52)';
-      ctx.fillRect(28, y + 6, 62, 10);
-      ctx.fillRect(422, y + 6, 62, 10);
-    }
+  // Alternating glacier ice slab tones
+  for (let row = 0; row < 4; row++) {
+    const y = row * 128;
+    ctx.fillStyle = row % 2 === 0 ? '#7dd3fc' : '#52c5f8';
+    ctx.fillRect(0, y, 512, 128);
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.35)';
+    ctx.fillRect(0, y, 512, 8);
+    ctx.fillStyle = 'rgba(2, 132, 199, 0.45)';
+    ctx.fillRect(0, y + 122, 512, 6);
   }
 
-  // Snowy timber side rails with dark-ink outline
-  ctx.fillStyle = '#e0f2fe';
-  ctx.fillRect(0, 0, 28, 512);
-  ctx.fillRect(484, 0, 28, 512);
-  ctx.fillStyle = '#182235';
-  ctx.fillRect(28, 0, 8, 512);
-  ctx.fillRect(476, 0, 8, 512);
+  // Bright diagonal cartoon ice-gleam streaks
+  ctx.save();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+  const gleamXs = [-60, 120, 290, 440];
+  for (const gx of gleamXs) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx + 34, 0);
+    ctx.lineTo(gx - 86, 512);
+    ctx.lineTo(gx - 120, 512);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
 
-  // Bright yellow-cream lane guides matching 3-lane width
+  // Crisp subtle cartoon frost cracks
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.75)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(64, 88);
+  ctx.lineTo(118, 122);
+  ctx.lineTo(104, 174);
+  ctx.moveTo(392, 260);
+  ctx.lineTo(356, 312);
+  ctx.lineTo(418, 348);
+  ctx.moveTo(222, 390);
+  ctx.lineTo(264, 422);
+  ctx.lineTo(252, 464);
+  ctx.stroke();
+
+  // Frosted white side rails with thick #18181b outer ink border
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fillRect(0, 0, 26, 512);
+  ctx.fillRect(486, 0, 26, 512);
+  ctx.fillStyle = '#18181b';
+  ctx.fillRect(26, 0, 8, 512);
+  ctx.fillRect(478, 0, 8, 512);
+
+  // Bold snow-white + gold 3-lane guide stripes so Sky Bones pop sharply
   for (const lx of [170, 342]) {
-    ctx.fillStyle = '#182235';
+    ctx.fillStyle = '#18181b';
     ctx.fillRect(lx - 11, 0, 22, 512);
-    ctx.fillStyle = '#fef08a';
+    ctx.fillStyle = '#f8fafc';
     ctx.fillRect(lx - 7, 0, 14, 512);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(lx - 3, 0, 6, 512);
   }
 
   const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   alpsSkywayTex = tex;
+  return tex;
+}
+
+let snowPawPrintTex: THREE.CanvasTexture | null = null;
+export function createSnowPawPrintTexture(): THREE.CanvasTexture {
+  if (snowPawPrintTex) return snowPawPrintTex;
+  const [canvas, ctx] = makeCanvas(128, 128);
+  ctx.clearRect(0, 0, 128, 128);
+
+  // Soft cool snow-shadow blue dachshund paw print (central pad + 4 toe beans)
+  const drawPad = (x: number, y: number, rx: number, ry: number, rot = 0): void => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    // Subtle darker rim for depth inside bright snow
+    ctx.fillStyle = '#3b5d85';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, rx + 3, ry + 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Main recessed shadow pad
+    ctx.fillStyle = '#5b7ea6';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  // 4 little toe beans pointing forward (-Y in texture space -> forward along track)
+  drawPad(28, 42, 11, 14, -0.35);
+  drawPad(51, 27, 11, 15, -0.12);
+  drawPad(77, 27, 11, 15, 0.12);
+  drawPad(100, 42, 11, 14, 0.35);
+
+  // Plump central metacarpal pad
+  drawPad(64, 78, 28, 22, 0);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  snowPawPrintTex = tex;
   return tex;
 }
 

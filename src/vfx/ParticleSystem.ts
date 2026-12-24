@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  createSnowPawPrintTexture,
+  getSharedGeometry,
+} from '../rendering/ToonMaterials';
 
 interface Particle {
   mesh: THREE.Mesh;
@@ -23,15 +27,32 @@ interface SonicWave {
   active: boolean;
 }
 
+interface SnowPawPrint {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  life: number;
+  maxLife: number;
+  active: boolean;
+}
+
 export const SONIC_WAVE_POOL_SIZE = 12;
+export const PAW_PRINT_POOL_SIZE = 30;
+const PAW_PRINT_BASE_OPACITY = 0.72;
+const PAW_PRINT_LIFETIME_SEC = 1.4;
 
 export class ParticleSystem {
   private readonly particles: Particle[] = [];
   private readonly sonicWaves: SonicWave[] = [];
+  private readonly pawPrints: SnowPawPrint[] = [];
+  private readonly ownedGeometries: THREE.BufferGeometry[] = [];
+  private readonly scene: THREE.Scene;
+  private pawPrintCursor = 0;
   private readonly tmpDir = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, poolSize = 116) {
+    this.scene = scene;
     const sphereGeo = new THREE.SphereGeometry(0.18, 6, 6);
+    this.ownedGeometries.push(sphereGeo);
     for (let i = 0; i < poolSize; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
       const mesh = new THREE.Mesh(sphereGeo, mat);
@@ -53,6 +74,7 @@ export class ParticleSystem {
     const outerGeo = new THREE.TorusGeometry(0.95, 0.13, 8, 28);
     const innerGeo = new THREE.TorusGeometry(0.68, 0.085, 8, 24);
     const inkGeo = new THREE.TorusGeometry(0.95, 0.175, 8, 28);
+    this.ownedGeometries.push(outerGeo, innerGeo, inkGeo);
 
     for (let i = 0; i < SONIC_WAVE_POOL_SIZE; i++) {
       const outerMat = new THREE.MeshBasicMaterial({
@@ -95,6 +117,61 @@ export class ParticleSystem {
         active: false,
       });
     }
+
+    // Pre-allocated pooled snow paw-print decals (shared geometry + shared cached texture, per-slot fade material)
+    const pawGeo = getSharedGeometry('vfx:paw_print', () => {
+      const g = new THREE.PlaneGeometry(0.38, 0.44);
+      g.rotateX(-Math.PI / 2);
+      return g;
+    });
+    const pawTex = createSnowPawPrintTexture();
+    for (let i = 0; i < PAW_PRINT_POOL_SIZE; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: pawTex,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      });
+      const mesh = new THREE.Mesh(pawGeo, mat);
+      mesh.rotation.order = 'YXZ';
+      mesh.visible = false;
+      scene.add(mesh);
+      this.pawPrints.push({
+        mesh,
+        mat,
+        life: 0,
+        maxLife: PAW_PRINT_LIFETIME_SEC,
+        active: false,
+      });
+    }
+  }
+
+  public spawnSnowPawPrint(
+    pos: THREE.Vector3,
+    yaw: number,
+    pitch: number,
+    side: -1 | 1
+  ): void {
+    const slot = this.pawPrints[this.pawPrintCursor];
+    this.pawPrintCursor = (this.pawPrintCursor + 1) % PAW_PRINT_POOL_SIZE;
+    slot.active = true;
+    slot.life = PAW_PRINT_LIFETIME_SEC;
+    slot.maxLife = PAW_PRINT_LIFETIME_SEC;
+    slot.mesh.position.copy(pos);
+    slot.mesh.rotation.order = 'YXZ';
+    slot.mesh.rotation.set(pitch, yaw + side * 0.08, 0);
+    slot.mat.opacity = PAW_PRINT_BASE_OPACITY;
+    slot.mesh.visible = true;
+  }
+
+  public getPawPrintStats(): { poolSize: number; activeCount: number } {
+    let activeCount = 0;
+    for (const p of this.pawPrints) {
+      if (p.active) activeCount += 1;
+    }
+    return { poolSize: this.pawPrints.length, activeCount };
   }
 
   public spawnSonicWave(
@@ -427,6 +504,29 @@ export class ParticleSystem {
       w.innerMat.opacity = 0.92 * fade;
       w.inkMat.opacity = 0.88 * fade;
     }
+
+    for (const pp of this.pawPrints) {
+      if (!pp.active) continue;
+      pp.life -= dt;
+      if (pp.life <= 0) {
+        pp.active = false;
+        pp.life = 0;
+        pp.mat.opacity = 0;
+        pp.mesh.visible = false;
+        continue;
+      }
+      pp.mat.opacity = PAW_PRINT_BASE_OPACITY * Math.max(0, pp.life / pp.maxLife);
+    }
+  }
+
+  public clearPawPrints(): void {
+    this.pawPrintCursor = 0;
+    for (const pp of this.pawPrints) {
+      pp.active = false;
+      pp.life = 0;
+      pp.mat.opacity = 0;
+      pp.mesh.visible = false;
+    }
   }
 
   public clear(): void {
@@ -438,6 +538,29 @@ export class ParticleSystem {
       w.active = false;
       w.group.visible = false;
     }
+    this.clearPawPrints();
+  }
+
+  public dispose(): void {
+    for (const p of this.particles) {
+      this.scene.remove(p.mesh);
+      (p.mesh.material as THREE.Material).dispose();
+    }
+    for (const w of this.sonicWaves) {
+      this.scene.remove(w.group);
+      w.outerMat.dispose();
+      w.innerMat.dispose();
+      w.inkMat.dispose();
+    }
+    for (const pp of this.pawPrints) {
+      this.scene.remove(pp.mesh);
+      // Do NOT dispose pp.mat.map — createSnowPawPrintTexture() is shared & cached
+      pp.mat.dispose();
+    }
+    for (const geo of this.ownedGeometries) {
+      geo.dispose();
+    }
+    this.ownedGeometries.length = 0;
   }
 
   private spawnOne(

@@ -978,10 +978,10 @@ function getLayer3Materials(): Layer3MaterialSet {
   const parkTrim = makeLayer3Toon(0x7c441c);
   const canyonTrim = makeLayer3Toon(0x562f18);
   const alleyTrim = makeLayer3Toon(0x475569);
-  const alpsTimber = makeLayer3Toon(0x8d5524);
+  const alpsTimber = makeLayer3Toon(0x0284c7);
   const alpsSnowTrim = makeLayer3Toon(0xe0f2fe);
-  const alpsCable = makeLayer3Toon(0x334155);
-  const alpsChairRed = makeLayer3Toon(0xe63946);
+  const alpsCable = makeLayer3Toon(0x38bdf8);
+  const alpsChairRed = makeLayer3Toon(0xbae6fd);
   const parkRail = makeLayer3Toon(0xfacc15);
   const canyonRail = makeLayer3Toon(0x9a5c32);
   const alleyParapet = makeLayer3Toon(0xffffff, createAlleyBrickTexture());
@@ -1389,7 +1389,7 @@ export function createLayer3SkywayChunk(
   const pillarX = 4.35;
   const pillarH = LAYER3_SKYWAY_Y - 0.20;
   const groundPillarMat = getToonMaterial(
-    isPark ? 0x6b3e1b : isAlley ? 0x475569 : isAlps ? 0x334155 : 0x4b2814
+    isPark ? 0x6b3e1b : isAlley ? 0x475569 : isAlps ? 0x0369a1 : 0x4b2814
   );
   const groundCollarMat = getToonMaterial(
     isPark ? 0x7c441c : isAlley ? 0x64748b : isAlps ? 0xe0f2fe : 0x334155
@@ -1403,29 +1403,32 @@ export function createLayer3SkywayChunk(
   );
   const braceGeo = getSharedGeometry('l3:canyon_brace', () => new THREE.BoxGeometry(0.16, 5.4, 0.20));
 
-  // Shared Alps ski-lift silhouette geometries (placed strictly outside |x| >= 4.8)
-  const liftArmGeo = getSharedGeometry('l3:alps_arm', () => new THREE.BoxGeometry(1.70, 0.18, 0.22));
-  const liftCableGeo = getSharedGeometry('l3:alps_cable', () => new THREE.BoxGeometry(0.08, 0.08, 1));
-  const liftChairHangerGeo = getSharedGeometry(
-    'l3:alps_ch_hang',
-    () => new THREE.BoxGeometry(0.08, 1.35, 0.08)
+  // Shared Alps Frozen Glacier crystal spire & hanging icicle geometries (strictly outside |x| >= 4.3)
+  const glacierSpireGeo = getSharedGeometry(
+    'l3:alps_glacier_spire',
+    () => new THREE.ConeGeometry(0.48, 2.35, 5)
   );
-  const liftChairBackGeo = getSharedGeometry(
-    'l3:alps_ch_back',
-    () => new THREE.BoxGeometry(0.95, 0.68, 0.18)
+  const glacierSubSpireGeo = getSharedGeometry(
+    'l3:alps_glacier_subspire',
+    () => new THREE.ConeGeometry(0.30, 1.35, 5)
   );
-  const liftChairSeatGeo = getSharedGeometry(
-    'l3:alps_ch_seat',
-    () => new THREE.BoxGeometry(0.95, 0.16, 0.46)
+  const icicleGeo = getSharedGeometry(
+    'l3:alps_icicle',
+    () => new THREE.ConeGeometry(0.18, 1.15, 5)
+  );
+  const iceRailBeamGeo = getSharedGeometry(
+    'l3:alps_ice_rail',
+    () => new THREE.BoxGeometry(0.24, 0.26, 1)
   );
 
-  // Continuous outer ski-lift haul cables along both sides strictly outside the deck
+  // Continuous frosted crystal handrail bar along outer edges of the glacier bridge
   if (isAlps) {
     for (const side of [-1, 1]) {
-      const cable = new THREE.Mesh(liftCableGeo, mats.alpsCable);
-      cable.position.set(side * 5.65, LAYER3_SKYWAY_Y + 3.05, 0);
-      cable.scale.z = chunkLen;
-      group.add(cable);
+      const iceRail = new THREE.Mesh(iceRailBeamGeo, mats.alpsSnowTrim);
+      iceRail.position.set(side * (TRACK_WIDTH / 2 + 0.42), LAYER3_SKYWAY_Y + 0.46, 0);
+      iceRail.scale.z = chunkLen;
+      addLayer3Outline(iceRail, 1.04, mats.outline);
+      group.add(iceRail);
     }
   }
 
@@ -1484,35 +1487,35 @@ export function createLayer3SkywayChunk(
         addLayer3Outline(sconce, 1.06, mats.outline);
         group.add(sconce);
       } else if (isAlps) {
-        // Tall outer steel ski-lift mast + crossarm + hanging red chairlift silhouette (|x| >= 4.35)
-        const mast = new THREE.Mesh(railPostGeo, mats.alpsCable);
-        mast.position.set(side * 4.55, LAYER3_SKYWAY_Y + 1.55, zLocal);
-        mast.scale.set(1.0, 5.5, 1.0);
-        addLayer3Outline(mast, 1.05, mats.outline);
-        group.add(mast);
+        // Frosted glacier-crystal spires & hanging cartoon icicles strictly outside |x| >= 4.35
+        const spire = new THREE.Mesh(glacierSpireGeo, mats.alpsCable);
+        spire.position.set(side * 4.65, LAYER3_SKYWAY_Y + 0.92, zLocal);
+        spire.rotation.z = side * -0.16;
+        addLayer3Outline(spire, 1.06, mats.outline);
+        group.add(spire);
 
-        const arm = new THREE.Mesh(liftArmGeo, mats.alpsCable);
-        arm.position.set(side * 5.25, LAYER3_SKYWAY_Y + 3.05, zLocal);
-        addLayer3Outline(arm, 1.04, mats.outline);
-        group.add(arm);
+        const subSpire = new THREE.Mesh(glacierSubSpireGeo, mats.alpsChairRed);
+        subSpire.position.set(side * 4.98, LAYER3_SKYWAY_Y + 0.56, zLocal + 0.35);
+        subSpire.rotation.z = side * -0.34;
+        addLayer3Outline(subSpire, 1.07, mats.outline);
+        group.add(subSpire);
 
-        // Hanging empty red chairlift silhouette suspended outside the deck
-        if (i < bayCount && (i + (side > 0 ? 1 : 0)) % 2 === 0) {
+        // Hanging icicle cluster beneath outer glacier edge
+        const icicleA = new THREE.Mesh(icicleGeo, mats.alpsSnowTrim);
+        icicleA.position.set(side * 4.38, LAYER3_SKYWAY_Y - 0.88, zLocal);
+        icicleA.rotation.x = Math.PI;
+        addLayer3Outline(icicleA, 1.07, mats.outline);
+        group.add(icicleA);
+
+        if (i < bayCount) {
           const nextZ = -chunkLen / 2 + 1.2 + ((i + 1) * (chunkLen - 2.4)) / bayCount;
           const midZ = (zLocal + nextZ) * 0.5;
-          const hanger = new THREE.Mesh(liftChairHangerGeo, mats.alpsCable);
-          hanger.position.set(side * 5.65, LAYER3_SKYWAY_Y + 2.35, midZ);
-          group.add(hanger);
-
-          const back = new THREE.Mesh(liftChairBackGeo, mats.alpsChairRed);
-          back.position.set(side * 5.65, LAYER3_SKYWAY_Y + 1.52, midZ);
-          addLayer3Outline(back, 1.05, mats.outline);
-          group.add(back);
-
-          const seat = new THREE.Mesh(liftChairSeatGeo, mats.alpsChairRed);
-          seat.position.set(side * 5.65, LAYER3_SKYWAY_Y + 1.22, midZ + 0.16);
-          addLayer3Outline(seat, 1.05, mats.outline);
-          group.add(seat);
+          const icicleB = new THREE.Mesh(icicleGeo, mats.alpsChairRed);
+          icicleB.position.set(side * 4.38, LAYER3_SKYWAY_Y - 0.72, midZ);
+          icicleB.rotation.x = Math.PI;
+          icicleB.scale.set(0.85, 0.78, 0.85);
+          addLayer3Outline(icicleB, 1.07, mats.outline);
+          group.add(icicleB);
         }
       } else if (i < bayCount) {
         // Outer Canyon X-braces kept strictly outside |x| = 4.5

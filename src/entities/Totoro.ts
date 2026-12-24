@@ -64,6 +64,8 @@ export class Totoro {
   private sniffPhase = 0;
   private glideFlapPhase = 0;
   private burrowPhase = 0;
+  private iceSkatePhase = 0;
+  private isIceSkatingVisual = false;
   private squashScale = new THREE.Vector3(1, 1, 1);
 
   constructor() {
@@ -884,7 +886,20 @@ export class Totoro {
     this.noseGlint.position.set(-0.022, 0.022, -0.525);
   }
 
+  public getIceSkatingVisualState(): {
+    active: boolean;
+    bodyRollZ: number;
+    bodyYawY: number;
+  } {
+    return {
+      active: this.isIceSkatingVisual,
+      bodyRollZ: this.bodyGroup.rotation.z,
+      bodyYawY: this.bodyGroup.rotation.y,
+    };
+  }
+
   public setPoseReady(t: number): void {
+    this.isIceSkatingVisual = false;
     this.applyFacialExpression('happy', t);
     this.resetNosePose();
     this.squashPivot.visible = true;
@@ -1014,12 +1029,14 @@ export class Totoro {
     slowmoActive = false,
     glideActive = false,
     glideFlapBoost = 0,
-    burrowActive = false
+    burrowActive = false,
+    iceSkating = false
   ): void {
     this.exclamationGroup.visible = false;
     this.squashPivot.rotation.set(0, 0, 0);
 
     if (burrowActive) {
+      this.isIceSkatingVisual = false;
       this.squashPivot.visible = false;
       this.burrowMoundGroup.visible = true;
       this.burrowPhase += dt * (14 + speed * 0.45);
@@ -1091,6 +1108,7 @@ export class Totoro {
     this.squashPivot.scale.copy(this.squashScale);
 
     if (isSliding) {
+      this.isIceSkatingVisual = false;
       this.bodyGroup.position.set(0, -0.05, 0);
       this.bodyGroup.rotation.set(0.02, 0, -laneVelocity * 0.025);
       this.headGroup.position.set(0, 0.58, -0.60);
@@ -1107,6 +1125,7 @@ export class Totoro {
       this.tailPivot.rotation.set(-0.35, wag, 0);
       this.tailTipPivot.rotation.set(0, wag * 0.4, 0);
     } else if (isJumping) {
+      this.isIceSkatingVisual = false;
       if (glideActive) {
         this.glideFlapPhase += dt * (11 + glideFlapBoost * 16);
         const flap = Math.sin(this.glideFlapPhase);
@@ -1147,7 +1166,55 @@ export class Totoro {
         this.tailPivot.rotation.set(-0.2, wag, 0);
         this.tailTipPivot.rotation.set(0, wag * 0.5, 0);
       }
+    } else if (iceSkating) {
+      // Goofy Looney Tunes slipping/ice-skating comedy pose on Alps Frozen Glacier bridge!
+      this.isIceSkatingVisual = true;
+      this.iceSkatePhase += dt * (9.5 + speed * 0.22);
+      const skate = this.iceSkatePhase;
+      const sway = Math.sin(skate);
+      const windmill = Math.sin(skate * 2.1);
+
+      this.bodyGroup.position.set(sway * 0.14, 0.04 + Math.abs(Math.cos(skate)) * 0.09, 0);
+      this.bodyGroup.rotation.set(
+        -0.06 + Math.cos(skate * 2.0) * 0.06,
+        sway * 0.18,
+        sway * 0.26 - laneVelocity * 0.045
+      );
+      this.headGroup.position.set(sway * 0.05, 0.72, -0.54);
+      this.headGroup.rotation.set(
+        0.10 + Math.sin(skate * 2.2) * 0.06,
+        -sway * 0.22,
+        -sway * 0.20 - laneVelocity * 0.03
+      );
+
+      // Wide splayed slipping paws windmill-kicking furiously for balance
+      this.frontLeftLeg.rotation.set(windmill * 1.15 - 0.35, 0, 0.58 + Math.abs(sway) * 0.24);
+      this.frontRightLeg.rotation.set(-windmill * 1.15 - 0.35, 0, -0.58 - Math.abs(sway) * 0.24);
+      this.backLeftLeg.rotation.set(-windmill * 1.05 + 0.32, 0, 0.52 + Math.abs(sway) * 0.20);
+      this.backRightLeg.rotation.set(windmill * 1.05 + 0.32, 0, -0.52 - Math.abs(sway) * 0.20);
+
+      // Asymmetrical flopping ears whipping out sideways with each slide
+      this.leftEarPivot.rotation.set(
+        0.35 + Math.abs(sway) * 0.38,
+        0,
+        -0.78 - Math.max(0, sway) * 0.65
+      );
+      this.rightEarPivot.rotation.set(
+        0.35 + Math.abs(sway) * 0.38,
+        0,
+        0.78 + Math.max(0, -sway) * 0.65
+      );
+
+      // Helicopter balance spin on the tapered dachshund rat tail!
+      const tailSpin = skate * 2.6;
+      this.tailPivot.rotation.set(
+        -0.18 + Math.sin(tailSpin) * 0.36,
+        Math.cos(tailSpin) * 0.85,
+        Math.sin(tailSpin) * 0.68
+      );
+      this.tailTipPivot.rotation.set(0, Math.sin(tailSpin) * 0.55, Math.cos(tailSpin) * 0.45);
     } else {
+      this.isIceSkatingVisual = false;
       const gallop = Math.sin(this.runPhase);
       const gallopOpp = Math.sin(this.runPhase + 0.55);
       const bounce = Math.abs(Math.cos(this.runPhase)) * 0.105;
@@ -1263,6 +1330,7 @@ export class Totoro {
   }
 
   public setPosePinnedOnFloor(t: number): void {
+    this.isIceSkatingVisual = false;
     this.applyFacialExpression('panicked', t);
     this.resetNosePose();
     this.squashPivot.visible = true;
@@ -1313,6 +1381,7 @@ export class Totoro {
   }
 
   public resetPose(): void {
+    this.isIceSkatingVisual = false;
     this.resetNosePose();
     this.squashPivot.visible = true;
     this.squashPivot.rotation.set(0, 0, 0);
@@ -1342,6 +1411,7 @@ export class Totoro {
    * then smoothly snaps straight forward (0°) right before "GO!".
    */
   public setPoseWetDogShake(progress01: number, dt: number): void {
+    this.isIceSkatingVisual = false;
     const p = Math.max(0, Math.min(1, progress01));
     this.applyFacialExpression(p > 0.35 ? 'excited' : 'nervous', p * 10);
     this.resetNosePose();
@@ -1427,6 +1497,7 @@ export class Totoro {
    * then pivots smoothly back to 0° for the final shake/hop into "GO!".
    */
   public setPoseEarScratch(progress01: number, dt: number): void {
+    this.isIceSkatingVisual = false;
     const p = Math.max(0, Math.min(1, progress01));
     this.applyFacialExpression(p >= 0.7 ? 'excited' : 'happy', p * 12);
     this.resetNosePose();
@@ -1520,6 +1591,7 @@ export class Totoro {
    * Respects airborne posture without snapping Totoro to ground y=0.
    */
   public setPoseReadyBounce(progress01: number, dt: number, isAirborne: boolean): void {
+    this.isIceSkatingVisual = false;
     const p = Math.max(0, Math.min(1, progress01));
     const beatOsc = Math.abs(Math.sin(p * Math.PI * 3));
     this.applyFacialExpression('happy', p * 6);

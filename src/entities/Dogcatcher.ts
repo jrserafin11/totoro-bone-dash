@@ -349,7 +349,8 @@ export class Dogcatcher {
   public updateFloorSlam(
     t: number,
     floorTargetPos: THREE.Vector3,
-    yaw: number
+    yaw: number,
+    surfacePitch = 0
   ): boolean {
     let slammedJustNow = false;
 
@@ -388,8 +389,13 @@ export class Dogcatcher {
       const impactSq = Math.max(0, 1 - dtAfterSlam / 0.24);
       this.floorNetGroup.visible = true;
       this.netAssembly.visible = false;
-      this.floorNetGroup.position.set(floorTargetPos.x, 0, floorTargetPos.z);
-      this.floorNetGroup.rotation.set(0, yaw, 0);
+      this.floorNetGroup.rotation.order = 'YXZ';
+      this.floorNetGroup.position.set(
+        floorTargetPos.x,
+        floorTargetPos.y + 0.03,
+        floorTargetPos.z
+      );
+      this.floorNetGroup.rotation.set(surfacePitch, yaw, 0);
 
       this.floorDome.scale.set(
         1 + impactSq * 0.14 + Math.sin(dtAfterSlam * 16) * 0.04,

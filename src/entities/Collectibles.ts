@@ -8,13 +8,13 @@ import {
 
 export function createBoneMesh(): THREE.Group {
   const group = new THREE.Group();
-  const boneMat = getToonMaterial(0xfff7e2, { emissive: 0xffe4a0, emissiveIntensity: 0.18 });
+  const boneMat = getToonMaterial(0xfff3d1, { emissive: 0xffdfa0, emissiveIntensity: 0.15 });
 
   const shaftGeo = getSharedGeometry('col:bone_shaft', () => new THREE.CylinderGeometry(0.11, 0.11, 0.68, 10));
   const shaft = new THREE.Mesh(shaftGeo, boneMat);
   shaft.rotation.z = Math.PI / 2;
   shaft.castShadow = true;
-  addCartoonOutline(shaft, 1.1);
+  addCartoonOutline(shaft, 1.14);
   group.add(shaft);
 
   const knobGeo = getSharedGeometry('col:bone_knob', () => new THREE.SphereGeometry(0.145, 10, 10));
@@ -28,7 +28,7 @@ export function createBoneMesh(): THREE.Group {
     const knob = new THREE.Mesh(knobGeo, boneMat);
     knob.position.set(x, y, 0);
     knob.castShadow = true;
-    addCartoonOutline(knob, 1.1);
+    addCartoonOutline(knob, 1.14);
     group.add(knob);
   }
 

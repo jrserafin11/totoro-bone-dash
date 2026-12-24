@@ -319,6 +319,7 @@ export interface CollectibleInstance {
   id: number;
   kind: CollectibleKind;
   mesh: THREE.Group;
+  shadowMesh?: THREE.Mesh;
   s: number;
   lane: number;
   x: number;

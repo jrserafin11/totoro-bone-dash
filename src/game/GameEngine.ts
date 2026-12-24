@@ -422,6 +422,12 @@ export class GameEngine {
   private dogYaw = 0;
   private dogGap = 14.0;
   private captureAnchorPos = new THREE.Vector3();
+  private captureSafeS = 0;
+  private captureAnchorLaneX = 0;
+  private captureSurfacePitch = 0;
+  private pawPrintAccum = 0;
+  private pawPrintSide: -1 | 1 = -1;
+  private iceSkateSparkleAccum = 0;
   private hiddenCaptureObstacles: THREE.Object3D[] = [];
 
   // Score & stats
@@ -748,7 +754,12 @@ export class GameEngine {
     this.totoroWorldPos.copy(this.segmentPointToWorld(this.activeSegment, this.totoroS, 0, 0));
     this.enterCapturedState();
     this.capturedTimer = 2.35;
-    this.dogcatcher.updateFloorSlam(this.capturedTimer, this.captureAnchorPos, this.targetYaw);
+    this.dogcatcher.updateFloorSlam(
+      this.capturedTimer,
+      this.captureAnchorPos,
+      this.targetYaw,
+      this.captureSurfacePitch
+    );
     this.totoro.root.position.copy(this.captureAnchorPos);
     this.totoro.setPosePinnedOnFloor(this.capturedTimer);
     this.updateCaptured(0.016);
@@ -854,6 +865,7 @@ export class GameEngine {
     this.music.dispose();
     this.minigameHost.dispose();
     this.trackManager.clearAll();
+    this.particles.dispose();
     if (this.snowPoints) {
       this.scene.remove(this.snowPoints);
       this.snowPoints.geometry.dispose();
@@ -1422,6 +1434,7 @@ export class GameEngine {
     if (this.state === 'READY') {
       this.activeSegment = this.trackManager.reset(this.pace, stage);
       this.applyBiomeAtmosphere(this.activeSegment.biome, true);
+      this.particles.clear();
     }
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
@@ -1678,6 +1691,12 @@ export class GameEngine {
     this.resumePendingMinigamePopup = null;
     this.runFinalized = false;
     this.cameraShake = 0;
+    this.captureSafeS = 0;
+    this.captureAnchorLaneX = 0;
+    this.captureSurfacePitch = 0;
+    this.pawPrintAccum = 0;
+    this.pawPrintSide = -1;
+    this.iceSkateSparkleAccum = 0;
 
     this.particles.clear();
     this.hud.clearPopups();
@@ -2037,6 +2056,20 @@ export class GameEngine {
     if (!beat.done && beat.num !== this.resumeCountdownLastBeat) {
       this.resumeCountdownLastBeat = beat.num;
       this.sound.playCountdownTick(beat.num);
+    }
+
+    // Keep Totoro strictly grounded on Alpine hills during Pause/Continue/Minigame countdowns
+    const surfY = getSegmentSurfaceY(this.activeSegment.slopeProfile, this.totoroS);
+    if (this.posY < surfY) {
+      this.posY = surfY;
+    }
+    this.currentSupportY = Math.max(this.currentSupportY, surfY);
+    this.totoroWorldPos.y = this.posY;
+    this.totoro.root.position.y = this.posY;
+    if (this.posY <= surfY + 0.14 && this.burrowTimer <= 0) {
+      this.totoroPitch = getSegmentSurfacePitch(this.activeSegment.slopeProfile, this.totoroS);
+      this.totoro.root.rotation.order = 'YXZ';
+      this.totoro.root.rotation.set(this.totoroPitch, this.currentYaw, 0);
     }
 
     // Animate expressive Totoro countdown pose while keeping world, timers, physics, and powers frozen
@@ -2703,6 +2736,40 @@ export class GameEngine {
     const isJumping = this.posY > supportY + 0.05;
     const isSliding = this.slideTimer > 0 && !isJumping;
 
+    // Pooled alternating dachshund paw prints in fresh Snowy Alps snow
+    if (
+      this.currentBiome === 'alps' &&
+      this.posY <= surfaceY + 0.18 &&
+      this.burrowTimer <= 0 &&
+      !isSliding &&
+      layerSupportY <= 0
+    ) {
+      this.pawPrintAccum += ds;
+      if (this.pawPrintAccum >= 1.35) {
+        this.pawPrintAccum %= 1.35;
+        const pawS = Math.max(0, this.totoroS - 0.15);
+        const pawSurfY = getSegmentSurfaceY(this.activeSegment.slopeProfile, pawS);
+        const pawPitch = getSegmentSurfacePitch(this.activeSegment.slopeProfile, pawS);
+        const pawPos = this.segmentPointToWorld(
+          this.activeSegment,
+          pawS,
+          this.lateralX + this.pawPrintSide * 0.24,
+          pawSurfY + 0.035
+        );
+        this.particles.spawnSnowPawPrint(pawPos, this.targetYaw, pawPitch, this.pawPrintSide);
+        this.pawPrintSide = this.pawPrintSide === -1 ? 1 : -1;
+      }
+    }
+
+    const isAlpsIceSkating =
+      this.currentBiome === 'alps' &&
+      this.currentSupportY >= LAYER3_SKYWAY_Y - 0.1 &&
+      this.posY <= LAYER3_SKYWAY_Y + 0.25 &&
+      this.burrowTimer <= 0 &&
+      !(this.glideTimer > 0 && this.glideHovering) &&
+      !isSliding &&
+      !isJumping;
+
     const mood: TotoroMood =
       this.tripShockTimer > 0 || this.dangerLevel === 2
         ? 'panicked'
@@ -2739,13 +2806,24 @@ export class GameEngine {
       (this.glideTimer > 0 && this.glideHovering) ||
         (this.glideLandingGraceTimer > 0 && isJumping),
       clamp(this.glideFlapVisualTimer / 0.36, 0, 1),
-      this.burrowTimer > 0
+      this.burrowTimer > 0,
+      isAlpsIceSkating
     );
     this.totoro.setBubbleShieldVisual(
       this.isBubbleActive() ? this.bubbleHitsLeft : 0,
       this.elapsed,
       this.bubbleIFrames
     );
+
+    if (isAlpsIceSkating) {
+      this.iceSkateSparkleAccum += realDt;
+      if (this.iceSkateSparkleAccum >= 0.11) {
+        this.iceSkateSparkleAccum %= 0.11;
+        this.particles.spawnIceSparkle(this.totoroWorldPos, 3);
+      }
+    } else {
+      this.iceSkateSparkleAccum = 0;
+    }
 
     if (this.zoomiesTimer > 0) {
       this.zoomiesTrailAccum += realDt;
@@ -4313,6 +4391,7 @@ export class GameEngine {
         const distSq = ds * ds + dx * dx;
         if (distSq < pullDistSq) {
           col.magnetized = true;
+          if (col.shadowMesh) col.shadowMesh.visible = false;
           const pullRate = Math.min(1, dt * (superMagnetActive ? 16 : 14));
           col.s = lerp(col.s, this.totoroS, pullRate);
           col.x = lerp(col.x, this.lateralX, pullRate);
@@ -4328,6 +4407,7 @@ export class GameEngine {
       ) {
         col.collected = true;
         col.mesh.visible = false;
+        if (col.shadowMesh) col.shadowMesh.visible = false;
         const worldPos = this.segmentPointToWorld(this.activeSegment, col.s, col.x, col.y);
         const rewards = computeTreatRewards(col.kind, mult, bankMult);
 
@@ -4438,6 +4518,12 @@ export class GameEngine {
     // Keep capture showcase inside open junction/boardwalk so brick wall never blocks camera
     const safeCaptureS = Math.min(this.totoroS, this.activeSegment.length + 1.0);
     const captureSurfY = getSegmentSurfaceY(this.activeSegment.slopeProfile, safeCaptureS);
+    this.captureSafeS = safeCaptureS;
+    this.captureAnchorLaneX = this.lateralX;
+    this.captureSurfacePitch = getSegmentSurfacePitch(
+      this.activeSegment.slopeProfile,
+      safeCaptureS
+    );
     this.captureAnchorPos.copy(
       this.segmentPointToWorld(this.activeSegment, safeCaptureS, this.lateralX, captureSurfY)
     );
@@ -4477,22 +4563,33 @@ export class GameEngine {
     // Totoro stays ON THE FLOOR inside the net dome facing 3/4 toward the showcase camera
     this.totoro.root.position.copy(this.captureAnchorPos);
     this.totoro.root.scale.setScalar(1.0);
+    this.totoro.root.rotation.order = 'YXZ';
     this.totoro.root.rotation.set(
-      0,
+      this.captureSurfacePitch,
       this.targetYaw - Math.min(0.28, this.capturedTimer * 0.65),
       0
     );
     this.totoro.setPosePinnedOnFloor(this.capturedTimer);
 
-    // Mean Dogcatcher lunges behind Totoro and slams the net straight down onto the floor!
-    const dogCaptureSpot = this.captureAnchorPos.clone().addScaledVector(fwd, -2.15);
+    // Mean Dogcatcher lunges behind Totoro aligned to the hill slope and slams the net onto the floor!
+    const dogS = Math.max(0, this.captureSafeS - 2.15);
+    const dogSurfY = getSegmentSurfaceY(this.activeSegment.slopeProfile, dogS);
+    const dogPitch = getSegmentSurfacePitch(this.activeSegment.slopeProfile, dogS);
+    const dogCaptureSpot = this.segmentPointToWorld(
+      this.activeSegment,
+      dogS,
+      this.captureAnchorLaneX,
+      dogSurfY
+    );
     this.dogcatcher.root.position.lerp(dogCaptureSpot, Math.min(1, dt * 14));
-    this.dogcatcher.root.rotation.set(0, this.targetYaw, 0);
+    this.dogcatcher.root.rotation.order = 'YXZ';
+    this.dogcatcher.root.rotation.set(dogPitch, this.targetYaw, 0);
 
     const slammed = this.dogcatcher.updateFloorSlam(
       this.capturedTimer,
       this.captureAnchorPos,
-      this.targetYaw
+      this.targetYaw,
+      this.captureSurfacePitch
     );
     if (slammed) {
       this.cameraShake = 0.55;
@@ -4540,7 +4637,12 @@ export class GameEngine {
     this.capturedTimer += dt;
     this.particles.update(dt);
     this.totoro.setPosePinnedOnFloor(this.capturedTimer);
-    this.dogcatcher.updateFloorSlam(this.capturedTimer, this.captureAnchorPos, this.targetYaw);
+    this.dogcatcher.updateFloorSlam(
+      this.capturedTimer,
+      this.captureAnchorPos,
+      this.targetYaw,
+      this.captureSurfacePitch
+    );
   }
 
   private updateContinuePrompt(dt: number): void {
@@ -4690,9 +4792,12 @@ export class GameEngine {
     this.dogYaw = this.targetYaw;
     this.dogcatcher.resetNetMode();
 
-    this.posY = 0;
+    const reviveSurfY = getSegmentSurfaceY(this.activeSegment.slopeProfile, this.totoroS);
+    const revivePitch = getSegmentSurfacePitch(this.activeSegment.slopeProfile, this.totoroS);
+    this.posY = reviveSurfY;
     this.velY = 0;
-    this.currentSupportY = 0;
+    this.currentSupportY = reviveSurfY;
+    this.totoroPitch = revivePitch;
     this.slideTimer = 0;
     this.jumpBufferTimer = 0;
     this.trampolineLaunchActive = false;
@@ -4712,21 +4817,28 @@ export class GameEngine {
     this.excitedTimer = Math.max(this.excitedTimer, 2.2);
     this.cameraShake = 0.22;
 
-    const fwd = dirForward(this.activeSegment.dirIndex);
     this.totoroWorldPos.copy(
-      this.segmentPointToWorld(this.activeSegment, this.totoroS, this.lateralX, 0)
+      this.segmentPointToWorld(this.activeSegment, this.totoroS, this.lateralX, reviveSurfY)
     );
-    this.totoro.root.rotation.order = 'XYZ';
+    this.totoro.root.rotation.order = 'YXZ';
     this.totoro.root.position.copy(this.totoroWorldPos);
-    this.totoro.root.rotation.set(0, this.targetYaw, 0);
+    this.totoro.root.rotation.set(revivePitch, this.targetYaw, 0);
     this.totoro.root.scale.setScalar(1);
     this.totoro.setJumpHeight(0);
     this.totoro.setPoseWetDogShake(0, 0.016);
 
-    const dogPos = this.totoroWorldPos.clone().addScaledVector(fwd, -this.dogGap);
-    dogPos.y = 0;
+    const dogS = Math.max(0, this.totoroS - this.dogGap);
+    const dogSurfY = getSegmentSurfaceY(this.activeSegment.slopeProfile, dogS);
+    const dogPitch = getSegmentSurfacePitch(this.activeSegment.slopeProfile, dogS);
+    const dogPos = this.segmentPointToWorld(
+      this.activeSegment,
+      dogS,
+      this.lateralX,
+      dogSurfY
+    );
+    this.dogcatcher.root.rotation.order = 'YXZ';
     this.dogcatcher.root.position.copy(dogPos);
-    this.dogcatcher.root.rotation.set(0, this.targetYaw, 0);
+    this.dogcatcher.root.rotation.set(dogPitch, this.targetYaw, 0);
 
     this.applyChaseCamera(0, true);
     this.updateLightsAround(this.totoroWorldPos);
