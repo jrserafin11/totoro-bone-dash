@@ -1788,6 +1788,13 @@ export class GameEngine {
       this.detourSwipeDir = dir;
       this.detourSwipeBufferTimer = DETOUR_EARLY_SWIPE_BUFFER_SEC;
       if (this.tryTriggerBufferedDetour()) return;
+      if (distToJunction <= this.getEarlyBufferDist() && this.isValidTurnForActive(dir)) {
+        this.detourSwipeDir = 0;
+        this.detourSwipeBufferTimer = 0;
+        this.bufferedTurn = dir;
+        this.zoomiesAutoBuffered = false;
+        return;
+      }
     } else {
       this.detourSwipeDir = 0;
       this.detourSwipeBufferTimer = 0;

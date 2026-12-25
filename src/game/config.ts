@@ -353,6 +353,18 @@ export const QUICK_TURN_REACTION_SEC: Record<PaceMode, number> = {
   turbo: 1.34,
 };
 
+export const POST_TURN_SAFE_RUNWAY_MIN_M = 22;
+export const POST_TURN_SAFE_RUNWAY_MAX_M = 30;
+export const POST_TURN_REACTION_SEC = 0.95;
+
+export const QUICK_TURN_COMBO_UNLOCK_DIST_2 = 450;
+export const QUICK_TURN_COMBO_UNLOCK_DIST_3 = 1050;
+export const QUICK_TURN_COMBO_UNLOCK_DIST_4 = 1800;
+export const QUICK_TURN_SINGLE_OBSTACLE_MIN_LEN = 42;
+
+export const TURN_APPROACH_BONUS_M = 3.0;
+export const TURN_EARLY_BUFFER_BONUS_M = 3.0;
+
 export interface StraightStretchBand {
   label: 'short' | 'medium' | 'long' | 'marathon' | 'mega';
   minDist: number;
@@ -734,6 +746,15 @@ export interface TurnWindowDistances {
   earlyBufferDist: number;
 }
 
+export function computePostTurnSafeRunway(speed: number): number {
+  const safeSpeed = Math.max(0, Number.isFinite(speed) ? speed : 0);
+  return clamp(
+    safeSpeed * POST_TURN_REACTION_SEC,
+    POST_TURN_SAFE_RUNWAY_MIN_M,
+    POST_TURN_SAFE_RUNWAY_MAX_M
+  );
+}
+
 export function computeTurnWindows(
   paceId: PacePresetId,
   effectiveSpeed: number,
@@ -745,13 +766,16 @@ export function computeTurnWindows(
   const maxApproach = isQuickTurn
     ? Math.max(4, segmentLength - 8)
     : Math.min(16.0, Math.max(4, segmentLength - 8));
-  const approachFactor = isQuickTurn ? 0.45 : 0.4;
+  const approachFactor = isQuickTurn ? 0.52 : 0.48;
   const turnZoneApproach = Math.min(
-    Math.max(preset.turnZoneApproach, safeSpeed * approachFactor),
+    Math.max(preset.turnZoneApproach + TURN_APPROACH_BONUS_M, safeSpeed * approachFactor),
     maxApproach
   );
   const earlyBufferDist = Math.min(
-    Math.max(preset.earlyBufferDist, safeSpeed * 0.95),
+    Math.max(
+      preset.earlyBufferDist + TURN_EARLY_BUFFER_BONUS_M,
+      safeSpeed * 0.95 + TURN_EARLY_BUFFER_BONUS_M
+    ),
     Math.max(8, segmentLength - 4)
   );
   return { turnZoneApproach, earlyBufferDist };

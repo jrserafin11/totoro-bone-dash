@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   claimScheduledSpecialTreat,
   cloneTreatSchedule,
+  computePostTurnSafeRunway,
   createInitialTreatSchedule,
   DETOUR_EXIT_SAFE_RUNWAY_M,
   DETOUR_FIRST_MAX_M,
@@ -53,10 +54,14 @@ import {
   PARK_SETPIECE_CHUNK_MAX,
   PARK_SETPIECE_CHUNK_MIN,
   QUICK_TURN_COMBO_PATTERNS,
+  QUICK_TURN_COMBO_UNLOCK_DIST_2,
+  QUICK_TURN_COMBO_UNLOCK_DIST_3,
+  QUICK_TURN_COMBO_UNLOCK_DIST_4,
   QUICK_TURN_MAX_LEN,
   QUICK_TURN_MIN_ALT_LEN,
   QUICK_TURN_MIN_UTURN_LEN,
   QUICK_TURN_REACTION_SEC,
+  QUICK_TURN_SINGLE_OBSTACLE_MIN_LEN,
   READY_BONE_S,
   STRAIGHT_CHUNK_MAX,
   STRAIGHT_CHUNK_MIN,
@@ -255,20 +260,19 @@ function rollStraightEnding(
   endDist: number,
   currentSpeed: number,
   pace: PaceMode,
-  sectionsCompleted: number,
   rng: () => number
 ): { junctionKind: 'left' | 'right' | 'tee'; comboQueue: ('left' | 'right')[] } {
-  const isEarly = endDist < 220 && sectionsCompleted < 1 && pace !== 'turbo';
-  const isMid = !isEarly && endDist < 480 && currentSpeed < 22;
-
   const r = rng();
   let tier: 'single' | 'easy' | 'medium' | 'hard';
-  if (isEarly) {
-    tier = r < 0.75 ? 'single' : 'easy';
-  } else if (isMid) {
-    tier = r < 0.45 ? 'single' : r < 0.75 ? 'easy' : 'medium';
+  if (endDist < QUICK_TURN_COMBO_UNLOCK_DIST_2) {
+    tier = 'single';
+  } else if (endDist < QUICK_TURN_COMBO_UNLOCK_DIST_3) {
+    const easyChance = currentSpeed >= 24 || pace === 'turbo' ? 0.58 : 0.48;
+    tier = r < 1 - easyChance ? 'single' : 'easy';
+  } else if (endDist < QUICK_TURN_COMBO_UNLOCK_DIST_4) {
+    tier = r < 0.30 ? 'single' : r < 0.65 ? 'easy' : 'medium';
   } else {
-    tier = r < 0.28 ? 'single' : r < 0.48 ? 'easy' : r < 0.74 ? 'medium' : 'hard';
+    tier = r < 0.22 ? 'single' : r < 0.44 ? 'easy' : r < 0.72 ? 'medium' : 'hard';
   }
 
   if (tier === 'single') {
@@ -298,13 +302,7 @@ function splitStraightChunk(
 ): PlannedChildSpec {
   if (targetMeters <= STRAIGHT_SINGLE_MAX) {
     const length = Math.max(50, Math.round(targetMeters));
-    const ending = rollStraightEnding(
-      childDist + length,
-      currentSpeed,
-      pace,
-      sectionsCompleted,
-      rng
-    );
+    const ending = rollStraightEnding(childDist + length, currentSpeed, pace, rng);
     return {
       length,
       junctionKind: ending.junctionKind,
@@ -4745,7 +4743,7 @@ export class TrackManager {
    * Spawns 1–2 playful translucent frosty-cyan Ice-Drift bonus strips on Snowy Alps
    * segments (strictly shared geometries & materials -> 0 GPU leaks).
    */
-  private spawnIceDriftStrips(segment: TrackSegment): void {
+  private spawnIceDriftStrips(segment: TrackSegment, minStartS = 12): void {
     if (segment.biome !== 'alps' || segment.isQuickTurn || segment.length < 50) return;
 
     const iceGeo = getSharedGeometry('alps:drift_strip', () => new THREE.PlaneGeometry(1.78, 1));
@@ -4764,14 +4762,14 @@ export class TrackManager {
     });
 
     const maxEndS = segment.junctionKind === 'straight' ? segment.length - 8 : segment.length - 18;
-    const usable = maxEndS - 12;
+    const usable = maxEndS - minStartS;
     if (usable < 12) return;
 
-    const count = segment.length >= 82 && Math.random() < 0.65 ? 2 : 1;
+    const count = segment.length >= 82 && usable >= 28 && Math.random() < 0.65 ? 2 : 1;
     let nextId = 1;
     for (let i = 0; i < count; i++) {
       const stripLen = 9 + Math.random() * 4;
-      const slotStart = 12 + (i * usable) / count;
+      const slotStart = minStartS + (i * usable) / count;
       const slotEnd = Math.min(maxEndS, slotStart + usable / count - stripLen - 2);
       const startS =
         slotEnd > slotStart
@@ -4863,13 +4861,18 @@ export class TrackManager {
   private spawnLayer2Convoy(
     segment: TrackSegment,
     isStraightContinuation: boolean,
-    reservedClearZones: Array<[number, number]> = []
+    reservedClearZones: Array<[number, number]> = [],
+    postTurnSafeS = 0
   ): boolean {
-    let minStartS = isStraightContinuation ? 9 : 11;
+    const rampFloorS = isStraightContinuation ? 2.5 : Math.max(2.5, postTurnSafeS);
     let maxEndS =
       segment.junctionKind === 'straight'
         ? segment.length - 4
         : segment.length - LAYER2_TURN_END_CLEARANCE;
+    let minStartS = isStraightContinuation ? 9 : Math.max(11, postTurnSafeS);
+    if (!isStraightContinuation && postTurnSafeS > 0 && maxEndS - (postTurnSafeS + LAYER2_RAMP_LENGTH) >= 16) {
+      minStartS = postTurnSafeS + LAYER2_RAMP_LENGTH;
+    }
     for (const [z0, z1] of reservedClearZones) {
       if (z0 <= 22) {
         minStartS = Math.max(minStartS, z1 + LAYER2_RAMP_LENGTH + 2);
@@ -4894,7 +4897,7 @@ export class TrackManager {
       let curS = minStartS;
       for (let i = 0; i < desiredCount; i++) {
         const len = 15 + Math.floor(Math.random() * 8); // 15-22m
-        const hasRamp = i === 0 && Math.random() < 0.48 && curS - LAYER2_RAMP_LENGTH >= 2.5;
+        const hasRamp = i === 0 && Math.random() < 0.48 && curS - LAYER2_RAMP_LENGTH >= rampFloorS;
         const endS = Math.min(maxEndS, curS + len);
         if (endS - curS < 11) break;
         if (this.addLayer2PlatformWithBones(segment, lane, curS, endS, hasRamp, maxEndS)) {
@@ -4914,8 +4917,8 @@ export class TrackManager {
       const laneB = shuffled[1] as -1 | 0 | 1;
       const lenA = Math.min(availSpan, 16 + Math.floor(Math.random() * 7));
       const lenB = Math.min(availSpan, 15 + Math.floor(Math.random() * 7));
-      const hasRampA = Math.random() < 0.48 && minStartS - LAYER2_RAMP_LENGTH >= 2.5;
-      const hasRampB = !hasRampA && Math.random() < 0.35 && minStartS - LAYER2_RAMP_LENGTH >= 2.5;
+      const hasRampA = Math.random() < 0.48 && minStartS - LAYER2_RAMP_LENGTH >= rampFloorS;
+      const hasRampB = !hasRampA && Math.random() < 0.35 && minStartS - LAYER2_RAMP_LENGTH >= rampFloorS;
 
       const endA = Math.min(maxEndS, minStartS + lenA);
       const endB = Math.min(maxEndS, minStartS + lenB);
@@ -4937,7 +4940,7 @@ export class TrackManager {
       const shuffled = this.shuffledLanes();
       const laneA = shuffled[0] as -1 | 0 | 1;
       const lenA = Math.min(availSpan, 18 + Math.floor(Math.random() * 11));
-      const hasRampA = Math.random() < 0.42 && minStartS - LAYER2_RAMP_LENGTH >= 2.5;
+      const hasRampA = Math.random() < 0.42 && minStartS - LAYER2_RAMP_LENGTH >= rampFloorS;
       const endA = Math.min(maxEndS, minStartS + lenA);
       if (this.addLayer2PlatformWithBones(segment, laneA, minStartS, endA, hasRampA, maxEndS)) {
         placedAny = true;
@@ -4952,7 +4955,7 @@ export class TrackManager {
           laneB,
           nextStart,
           endB,
-          Math.random() < 0.35,
+          Math.random() < 0.35 && nextStart - LAYER2_RAMP_LENGTH >= rampFloorS,
           maxEndS
         );
       }
@@ -4960,7 +4963,7 @@ export class TrackManager {
       // Clean Rooftop Gap Hop (2 platforms separated by 5.5-6.5m jumpable gap)
       const laneA = (Math.floor(Math.random() * 3) - 1) as -1 | 0 | 1;
       const lenA = Math.min(availSpan, 14 + Math.floor(Math.random() * 5));
-      const hasRampA = Math.random() < 0.5 && minStartS - LAYER2_RAMP_LENGTH >= 2.5;
+      const hasRampA = Math.random() < 0.5 && minStartS - LAYER2_RAMP_LENGTH >= rampFloorS;
       const endA = Math.min(maxEndS, minStartS + lenA);
       if (this.addLayer2PlatformWithBones(segment, laneA, minStartS, endA, hasRampA, maxEndS)) {
         placedAny = true;
@@ -5145,6 +5148,94 @@ export class TrackManager {
     const isSidewalk = isPark && (segment.parkZone ?? 'sidewalk') === 'sidewalk';
     const sprinklerEndLimit =
       segment.junctionKind === 'straight' ? segment.length - 10 : segment.length - 20;
+    const isPostTurnBranch = !isFirst && !isStraightContinuation;
+    const postTurnSafeS = isPostTurnBranch ? computePostTurnSafeRunway(this.currentSpeed) : 0;
+
+    // Helper: guarantees an oncoming hazard spawned at spawnS won't reach Totoro before floorS
+    const oncomingMeetsAfter = (spawnS: number, hazardSpeed: number, floorS: number): boolean => {
+      if (floorS <= 0) return true;
+      if (spawnS < floorS + 10) return false;
+      const conservativeH = hazardSpeed * 1.06;
+      const minR = Math.max(6, this.currentSpeed);
+      const distFromTurn = Math.max(0, spawnS - 2.4);
+      const predictedMeetS = spawnS - (conservativeH / (minR + conservativeH)) * distFromTurn;
+      return predictedMeetS >= floorS;
+    };
+
+    // Quick-Turn Combo segments: 0 obstacles under 42m, at most 1 gentle single-lane jumpable obstacle at >= 42m
+    if (segment.isQuickTurn) {
+      const openBoneLane = Math.floor(Math.random() * 3) - 1;
+      const safeBoneEnd = Math.max(8, postTurnSafeS - 5.0);
+      const safeBoneCount = safeBoneEnd >= 13.4 ? 4 : safeBoneEnd >= 10.6 ? 3 : 2;
+      this.spawnBoneLine(segment, openBoneLane, 5.0, safeBoneCount, 2.8, 0.55);
+
+      const minObsS = Math.max(postTurnSafeS, 22);
+      const maxObsS = segment.length - 14;
+      if (segment.length >= QUICK_TURN_SINGLE_OBSTACLE_MIN_LEN && minObsS <= maxObsS) {
+        const obsS = (minObsS + maxObsS) * 0.5;
+        const lane = Math.floor(Math.random() * 3) - 1;
+        const centerX = LANE_OFFSETS[lane + 1];
+        const r = Math.random();
+        let obs: ObstacleInstance;
+        if (segment.biome === 'canyon') {
+          obs =
+            r < 0.38
+              ? createCactusObstacle(obsS, lane, centerX, 1)
+              : r < 0.70
+                ? createWagonWheelObstacle(obsS, lane, centerX)
+                : createDesertRockObstacle(obsS, lane, centerX, 1);
+        } else if (segment.biome === 'alley') {
+          obs =
+            r < 0.36
+              ? createTrashbagsObstacle(obsS, lane, centerX)
+              : r < 0.70
+                ? createMilkCratesObstacle(obsS, lane, centerX, 1)
+                : createSawhorseObstacle(obsS, lane, centerX, 1);
+        } else if (segment.biome === 'alps') {
+          obs =
+            r < 0.36
+              ? createSnowmanObstacle(obsS, lane, centerX)
+              : r < 0.70
+                ? createSkiRackObstacle(obsS, lane, centerX, 1)
+                : createIceBlockObstacle(obsS, lane, centerX);
+        } else {
+          obs =
+            r < 0.28
+              ? createHydrantObstacle(obsS, lane, centerX)
+              : r < 0.56
+                ? createParkBenchObstacle(obsS, lane, centerX)
+                : r < 0.80
+                  ? createParkConesObstacle(obsS, lane, centerX, 1)
+                  : createHurdleObstacle(obsS, lane, centerX, 1);
+        }
+        this.addObstacle(segment, obs);
+        const altLane = this.shuffledLanes().find((l) => l !== lane) ?? 0;
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          obsS,
+          altLane,
+          0.72,
+          lane,
+          0,
+          0,
+          0,
+          0,
+          obsS
+        );
+      } else if (segment.length - 18 >= safeBoneEnd + 5.5) {
+        const midLane = this.shuffledLanes().find((l) => l !== openBoneLane) ?? openBoneLane;
+        this.spawnBoneLine(segment, midLane, safeBoneEnd + 4.5, 3, 2.8, 0.55);
+      }
+
+      if (segment.junctionKind !== 'straight') {
+        const turnHintLane =
+          segment.junctionKind === 'left' ? -1 : segment.junctionKind === 'right' ? 1 : 0;
+        this.spawnBoneLine(segment, turnHintLane, segment.length - 8.5, 3, 2.6, 0.55);
+      }
+      return { treatSchedule, layer3Carryover, nextDetourEligibleDist };
+    }
 
     let cursor: number;
     let openingAnvilRowIdx = 0;
@@ -5156,12 +5247,15 @@ export class TrackManager {
       this.spawnRandomizedOpeningBones(segment, firstObstacleStartS);
       cursor = firstObstacleStartS;
       openingAnvilRowIdx = Math.random() < 0.5 ? 1 : 2;
+    } else if (isPostTurnBranch) {
+      cursor = postTurnSafeS;
     } else {
       cursor = startSafeS + 2;
     }
 
     let rowIdx = 0;
     const baseAllowIncoming = !segment.isQuickTurn && segment.length >= INCOMING_HAZARD_MIN_SEG_LEN;
+    const eventStart = Math.max(24, postTurnSafeS);
 
     // 400m+ surface-matched Park set-piece events: Sprinklers on grass lawn, Ice Cream Rush on sidewalk
     const hasIncomingLayer3 =
@@ -5173,14 +5267,24 @@ export class TrackManager {
       !segment.isQuickTurn &&
       pathDist >= 385 &&
       baseAllowIncoming &&
-      sprinklerEndLimit >= 26;
+      sprinklerEndLimit >= eventStart + 4;
+    const isStraightSegForRush = segment.junctionKind === 'straight';
+    const rushS2Candidate = segment.length - (isStraightSegForRush ? 4 : 8);
+    const rushS1Candidate = rushS2Candidate - 12;
     const hasIceCreamRush =
       !isFirst &&
       !hasIncomingLayer3 &&
       isSidewalk &&
       !segment.isQuickTurn &&
       pathDist >= 385 &&
-      segment.length >= 60;
+      segment.length >= 60 &&
+      (!isPostTurnBranch ||
+        (rushS1Candidate >= 34 &&
+          oncomingMeetsAfter(
+            rushS1Candidate,
+            getOncomingHazardSpeed('icecream_rush', pathDist + rushS1Candidate, this.pace),
+            postTurnSafeS
+          )));
     const isCanyonBiome = segment.biome === 'canyon';
     const isAlleyBiome = segment.biome === 'alley';
     const isAlpsBiome = segment.biome === 'alps';
@@ -5191,7 +5295,14 @@ export class TrackManager {
       isCanyonBiome &&
       !segment.isQuickTurn &&
       pathDist >= Math.max(385, this.nextMineCartRushDist) &&
-      segment.length >= 60;
+      segment.length >= 60 &&
+      (!isPostTurnBranch ||
+        (rushS1Candidate >= 34 &&
+          oncomingMeetsAfter(
+            rushS1Candidate,
+            getOncomingHazardSpeed('minecart', pathDist + rushS1Candidate, this.pace),
+            postTurnSafeS
+          )));
     if (hasMineCartRush) {
       this.nextMineCartRushDist = pathDist + 165;
     }
@@ -5201,7 +5312,14 @@ export class TrackManager {
       isAlpsBiome &&
       !segment.isQuickTurn &&
       pathDist >= Math.max(385, this.nextPenguinRushDist) &&
-      segment.length >= INCOMING_HAZARD_MIN_SEG_LEN;
+      segment.length >= INCOMING_HAZARD_MIN_SEG_LEN &&
+      (!isPostTurnBranch ||
+        (rushS1Candidate >= 34 &&
+          oncomingMeetsAfter(
+            rushS1Candidate,
+            getOncomingHazardSpeed('penguin', pathDist + rushS1Candidate, this.pace),
+            postTurnSafeS
+          )));
     if (hasPenguinRush) {
       this.nextPenguinRushDist = pathDist + 165;
     }
@@ -5212,7 +5330,7 @@ export class TrackManager {
       !segment.isQuickTurn &&
       pathDist >= Math.max(385, this.nextSteamVentGauntletDist) &&
       baseAllowIncoming &&
-      sprinklerEndLimit >= 26;
+      sprinklerEndLimit >= eventStart + 4;
     if (hasSteamVentGauntlet) {
       this.nextSteamVentGauntletDist = pathDist + 165;
     }
@@ -5224,7 +5342,7 @@ export class TrackManager {
       hasPenguinRush;
 
     if (isAlpsBiome && !isFirst && !segment.isQuickTurn) {
-      this.spawnIceDriftStrips(segment);
+      this.spawnIceDriftStrips(segment, Math.max(12, postTurnSafeS));
     }
 
     // Layer 3: Rare Long Elevated High Skyway Deck (y = 5.6, 140-260m across chained straights)
@@ -5319,7 +5437,7 @@ export class TrackManager {
       pathDist >= layer3Carryover.nextEligibleDist &&
       segment.junctionKind === 'straight'
     ) {
-      const trampS = 12;
+      const trampS = isPostTurnBranch ? Math.max(12, Math.round(postTurnSafeS)) : 12;
       const startS = trampS + LAYER3_TRAMPOLINE_LEAD;
       const maxUsableSpan =
         segment.length + remainingStraightAfterSeg - startS - LAYER3_TURN_END_CLEARANCE;
@@ -5439,14 +5557,25 @@ export class TrackManager {
       canHostLayer2 &&
       (this.layer2ConvoyCountThisRun === 0 || Math.random() < 0.75)
     ) {
-      spawnedLayer2 = this.spawnLayer2Convoy(segment, isStraightContinuation, reservedClearZones);
+      spawnedLayer2 = this.spawnLayer2Convoy(
+        segment,
+        isStraightContinuation,
+        reservedClearZones,
+        postTurnSafeS
+      );
     }
 
     if (!isFirst && !spawnedLayer2) {
       const enterLane = Math.floor(Math.random() * 3) - 1;
-      const startBoneS = segment.isQuickTurn ? 5.0 : 4.5;
-      if (!isInReservedZone(startBoneS, 1, 4)) {
-        this.spawnBoneLine(segment, enterLane, startBoneS, 2, 2.8, 0.55);
+      if (isPostTurnBranch) {
+        if (!isInReservedZone(5.5, 1, 10)) {
+          this.spawnBoneLine(segment, enterLane, 5.5, 4, 3.0, 0.55);
+        }
+      } else {
+        const startBoneS = segment.isQuickTurn ? 5.0 : 4.5;
+        if (!isInReservedZone(startBoneS, 1, 4)) {
+          this.spawnBoneLine(segment, enterLane, startBoneS, 2, 2.8, 0.55);
+        }
       }
     }
 
@@ -5486,7 +5615,6 @@ export class TrackManager {
         hasSteamVentGauntlet
           ? createSteamVentObstacle(gS, gLane, gX, span)
           : createSprinklerObstacle(gS, gLane, gX, span);
-      const eventStart = 24;
       while (cursor < eventStart - 12) {
         cursor = this.spawnObstaclePatternRow(
           segment,
@@ -5569,9 +5697,13 @@ export class TrackManager {
           : isRushPenguin
             ? createPenguinObstacle(rushS1, lane1, LANE_OFFSETS[lane1 + 1], speed1)
             : createIceCreamRushObstacle(rushS1, lane1, LANE_OFFSETS[lane1 + 1], speed1);
-        rush1.oncomingMinMeetS = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S : 6;
+        rush1.oncomingMinMeetS = isStraightContinuation
+          ? ONCOMING_LOOKAHEAD_MIN_MEET_S
+          : Math.max(6, postTurnSafeS);
         this.addObstacle(segment, rush1);
-        const expectedMeet1 = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 2 : 16;
+        const expectedMeet1 = isStraightContinuation
+          ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 2
+          : Math.max(16, postTurnSafeS + 2);
         const safeLane1 = otherLanes1[Math.floor(Math.random() * otherLanes1.length)];
         const slot1S = Math.max(12, expectedMeet1 - 2);
         this.spawnScheduledOrBones(
@@ -5596,7 +5728,9 @@ export class TrackManager {
           : isRushPenguin
             ? createPenguinObstacle(rushS2, lane2, LANE_OFFSETS[lane2 + 1], speed2)
             : createIceCreamRushObstacle(rushS2, lane2, LANE_OFFSETS[lane2 + 1], speed2);
-        rush2.oncomingMinMeetS = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 12 : 14;
+        rush2.oncomingMinMeetS = isStraightContinuation
+          ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 12
+          : Math.max(14, postTurnSafeS + 8);
         this.addObstacle(segment, rush2);
         const safeFinal = this.shuffledLanes().find((l) => l !== lane2) ?? 0;
         const expectedMeet2 = isStraightContinuation ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 14 : 26;
@@ -5678,6 +5812,13 @@ export class TrackManager {
 
       if (chosenKind) {
         const hazardSpeed = getOncomingHazardSpeed(chosenKind, absDist, this.pace);
+        if (isPostTurnBranch && !oncomingMeetsAfter(farS, hazardSpeed, postTurnSafeS)) {
+          chosenKind = null;
+        }
+      }
+
+      if (chosenKind) {
+        const hazardSpeed = getOncomingHazardSpeed(chosenKind, absDist, this.pace);
         const expectedMeetS = isStraightContinuation
           ? ONCOMING_LOOKAHEAD_MIN_MEET_S + 4
           : farS * (this.currentSpeed / Math.max(1, this.currentSpeed + hazardSpeed));
@@ -5685,7 +5826,7 @@ export class TrackManager {
           ? ONCOMING_LOOKAHEAD_MIN_MEET_S
           : isFirst
             ? Math.max(cursor + 4, expectedMeetS * 0.55)
-            : 6;
+            : Math.max(6, postTurnSafeS);
 
         clearMinS = isStraightContinuation
           ? 0
@@ -6197,7 +6338,7 @@ export class TrackManager {
         const safeLane = shuffled[1];
         const obsX = LANE_OFFSETS[obsLane + 1];
         const r = Math.random();
-        if (!underLayer3Skyway && (forceAnvil || (hasSkyDrops && r < 0.30))) {
+        if (!underLayer3Skyway && !segment.isQuickTurn && (forceAnvil || (hasSkyDrops && r < 0.30))) {
           this.addObstacle(segment, createSkyDrop(s, obsLane, obsX, true));
         } else if (
           (safeSprinkler || safeSteamVent) &&
@@ -6252,7 +6393,11 @@ export class TrackManager {
       roll = roll < 0.5 ? 0.4 : roll < 0.8 ? 0.65 : 0.82;
     }
 
-    if (!underLayer3Skyway && (forceAnvil || (hasSkyDrops && !isGentleOpeningRow && roll < 0.28))) {
+    if (
+      !underLayer3Skyway &&
+      !segment.isQuickTurn &&
+      (forceAnvil || (hasSkyDrops && !isGentleOpeningRow && roll < 0.28))
+    ) {
       const shuffled = this.shuffledLanes();
       const openLane = shuffled[0];
       const dropCount = Math.random() < 0.45 ? 2 : 1;

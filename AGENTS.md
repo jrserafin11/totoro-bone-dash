@@ -63,6 +63,8 @@ Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult 
 - **PWA `sw.js` Navigation Cache-Bypass & Pause Build Stamp**: Keep `public/sw.js` navigation cache-bypass (`no-cache`) and `#pause-modal` build stamp intact when present.
 - **Stage 3 Moonlit Alley (`alley`) Complete**: Open 90° corners (`>= 11.5m` brownstone setback, low brick-and-iron junction parapets, `|x| = 9.2` closed dead-side courtyards), Layer 3 City Rooftops, Secret Brick Cellar Detour, Alley minigame themes, and `160 BPM` Midnight Noir Jazz soundtrack.
 - **Full 35-Obstacle Zero-Overlap 3-Stage Identity**: Strictly disjoint obstacle rosters across Sunny Park (13), Red Rock Canyon (11), and Moonlit Alley (11) with zero cross-stage recycling.
+- **Stage 4 Snowy Alps (`alps`) Complete**: Bright fresh packed-snow road + cream-ivory bones + 30-decal pooled snow paw prints, uphill→ridge→downhill alpine slopes with pitch-aligned capture/revive, 11 unique Alpine hazards (incl. belly-sliding penguins & falling icicles), Frozen Glacier Layer 3 Skyway + goofy ice-skating pose, unlabelled Secret Glacier Ice Cave Detour, Winter Minigame themes, and `162 BPM` Alpine Polka soundtrack.
+- **Full 46-Obstacle Zero-Overlap Identity & Stage-Matched Painted Tunnel Turn Walls**: Strictly disjoint obstacle rosters across Sunny Park (13), Red Rock Canyon (11), Moonlit Alley (11), and Snowy Alps (11) with stage-matched painted tunnel walls across all 4 stages.
 
 ---
 
