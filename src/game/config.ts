@@ -128,7 +128,7 @@ export function claimScheduledSpecialTreat(
 }
 
 // Bone-Charged Superpowers tuning
-export const DEFAULT_POWER_CHARGE_BONES = 24;
+export const DEFAULT_POWER_CHARGE_BONES = 30;
 export const SLOT_2_UNLOCK_COST = 60;
 export const SUPER_MAGNET_DURATION = 9.0;
 export const SUPER_MAGNET_PULL_DIST_SQ = 180;
@@ -144,7 +144,7 @@ export const BARK_BLAST_RANGE = 54;
 export const BARK_BLAST_SCORE_BONUS = 80;
 export const BARK_BLAST_COMBO_STEP = 20;
 export const BARK_BLAST_SCORE_CAP = 180;
-export const BARK_BLAST_BONUS_BONES = 2;
+export const BARK_BLAST_BONUS_BONES = 1;
 export const BUBBLE_UNLOCK_COST = 60;
 export const BUBBLE_DURATION = 14.0;
 export const BUBBLE_MAX_HITS = 2;
@@ -167,10 +167,16 @@ export const GLIDE_DESCEND_SPEED = 32.0;
 export const GLIDE_EXPIRY_GRACE_SEC = 0.85;
 export const GLIDE_SKY_HOP_SCORE_BONUS = 60;
 export const BURROW_UNLOCK_COST = 100;
-export const BURROW_DURATION = 7.5;
+export const BURROW_DURATION = 8.5;
 export const BURROW_TUNNEL_SCORE_BONUS = 45;
 export const BURROW_TUNNEL_BONUS_BONES = 1;
 export const BURROW_POPUP_GRACE_SEC = 0.85;
+export const BURROW_TREASURE_INTERVAL_SEC = 1.15;
+export const BURROW_TREASURE_BONES = 3;
+export const BURROW_BURIED_SALMON_CHANCE = 0.25;
+export const BURROW_BURIED_SALMON_SCORE_BONUS = 100;
+export const BURROW_POPUP_BLAST_RANGE = 20;
+export const BURROW_POPUP_BONUS_BONES = 5;
 export const SALMON_MULT_DURATION = 7.0;
 
 // Layer 2: Jumpable 1- and 2-Lane Rooftop Platforms (Subway Surfers-style)
@@ -244,7 +250,7 @@ export const POWER_UPS: PowerUpDef[] = [
     name: 'Sonic WOOF!',
     shortName: 'WOOF!',
     icon: '🔊',
-    desc: '6.5s continuous sonic wave clears hazards far ahead into bonus 🦴 & combo score!',
+    desc: '6.5s continuous 54u sonic wave blasts hazards into +80→+180× combo score & +1 🦴 each!',
     chargeBones: DEFAULT_POWER_CHARGE_BONES,
     duration: BARK_DURATION,
     unlockCost: BARK_UNLOCK_COST,
@@ -277,7 +283,7 @@ export const POWER_UPS: PowerUpDef[] = [
     name: 'Dachshund Burrow',
     shortName: 'Burrow',
     icon: '🐾',
-    desc: '7.5s underground tunnel under ALL hazards & anvils, collecting lane treats & digging up buried 🦴!',
+    desc: '8.5s underground Buried Treasure hunt — immune to ALL hazards, digs up golden 🦴, surprise buried 🐟 & 20u Pop-Up Blast!',
     chargeBones: DEFAULT_POWER_CHARGE_BONES,
     duration: BURROW_DURATION,
     unlockCost: BURROW_UNLOCK_COST,
@@ -969,6 +975,32 @@ export function computeBarkBlastReward(
     scoreGain: baseScoreBonus * scoreMultiplier,
     runBoneGain: BARK_BLAST_BONUS_BONES,
     bankBoneGain: BARK_BLAST_BONUS_BONES * bankMultiplier,
+  };
+}
+
+export interface BurrowTreasureDigResult {
+  runBoneGain: number;
+  bankBoneGain: number;
+  salmonFound: boolean;
+  salmonScoreGain: number;
+}
+
+export function rollBurrowTreasureDig(input: {
+  salmonAlreadyFoundThisCast: boolean;
+  scoreMultiplier: number;
+  bankMultiplier: number;
+  rng?: () => number;
+}): BurrowTreasureDigResult {
+  const roll = (input.rng ?? Math.random)();
+  const salmonFound =
+    !input.salmonAlreadyFoundThisCast && roll < BURROW_BURIED_SALMON_CHANCE;
+  return {
+    runBoneGain: BURROW_TREASURE_BONES,
+    bankBoneGain: BURROW_TREASURE_BONES * input.bankMultiplier,
+    salmonFound,
+    salmonScoreGain: salmonFound
+      ? BURROW_BURIED_SALMON_SCORE_BONUS * input.scoreMultiplier
+      : 0,
   };
 }
 

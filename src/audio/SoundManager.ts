@@ -479,12 +479,21 @@ export class SoundManager {
     setTimeout(() => this.playTone(180, 120, 0.1, 'square', 0.08), 110);
   }
 
+  public playBurrowTreasureDig(): void {
+    if (this.muted || !this.getReadyContext()) return;
+    // Quick earthy dig scratch + bright golden treasure chime
+    this.playNoise(0.06, 820, 0.10);
+    this.playTone(660, 990, 0.09, 'triangle', 0.13);
+    setTimeout(() => this.playTone(880, 1320, 0.11, 'sine', 0.11), 55);
+  }
+
   public playBurrowPopUp(): void {
     if (this.muted || !this.getReadyContext()) return;
-    // Joyful cartoon springy pop-up eruption + soil puff
+    // Joyful cartoon springy pop-up eruption + soil puff + golden flourish
     this.playNoise(0.14, 760, 0.16);
     this.playTone(170, 740, 0.19, 'triangle', 0.18);
     setTimeout(() => this.playTone(587, 988, 0.14, 'sine', 0.12), 70);
+    setTimeout(() => this.playTone(880, 1318, 0.12, 'sine', 0.11), 120);
   }
 
   public playTrampolineBoing(): void {

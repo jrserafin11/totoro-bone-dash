@@ -31,7 +31,10 @@ import {
   BUBBLE_DURATION,
   BUBBLE_MAX_HITS,
   BURROW_DURATION,
+  BURROW_POPUP_BLAST_RANGE,
+  BURROW_POPUP_BONUS_BONES,
   BURROW_POPUP_GRACE_SEC,
+  BURROW_TREASURE_INTERVAL_SEC,
   BURROW_TUNNEL_BONUS_BONES,
   BURROW_TUNNEL_SCORE_BONUS,
   CAMERA_FAR,
@@ -106,6 +109,7 @@ import {
   resolveSupportGroundY,
   resolveWebGLQualityBudget,
   RESUME_COUNTDOWN_GO_FLASH_SEC,
+  rollBurrowTreasureDig,
   SALMON_MULT_DURATION,
   SCENE_FOG_FAR,
   SCENE_FOG_NEAR,
@@ -386,6 +390,8 @@ export class GameEngine {
   private burrowTimer = 0;
   private burrowPopupGraceTimer = 0;
   private burrowTrailAccum = 0;
+  private burrowTreasureAccum = 0;
+  private burrowSalmonFoundThisCast = false;
   // Secret Detour & pluggable MINIGAME transition state
   private detourPhase: 'none' | 'entering' | 'fading_in' | 'active' | 'fading_out' = 'none';
   private detourPhaseTimer = 0;
@@ -1309,6 +1315,8 @@ export class GameEngine {
       this.burrowTimer = def.duration;
       this.burrowPopupGraceTimer = 0;
       this.burrowTrailAccum = 0;
+      this.burrowTreasureAccum = 0;
+      this.burrowSalmonFoundThisCast = false;
       this.posY = 0;
       this.velY = 0;
       this.slideTimer = 0;
@@ -1619,6 +1627,8 @@ export class GameEngine {
     this.burrowTimer = 0;
     this.burrowPopupGraceTimer = 0;
     this.burrowTrailAccum = 0;
+    this.burrowTreasureAccum = 0;
+    this.burrowSalmonFoundThisCast = false;
     this.detourPhase = 'none';
     this.detourPhaseTimer = 0;
     this.activeDetour = null;
@@ -2346,8 +2356,63 @@ export class GameEngine {
         this.velY = 0;
         this.slideTimer = 0;
         this.jumpBufferTimer = 0;
+        this.burrowTreasureAccum += realDt;
+        if (this.burrowTreasureAccum >= BURROW_TREASURE_INTERVAL_SEC) {
+          let bankDirty = false;
+          while (this.burrowTreasureAccum >= BURROW_TREASURE_INTERVAL_SEC) {
+            this.burrowTreasureAccum -= BURROW_TREASURE_INTERVAL_SEC;
+            const mult = this.getScoreMultiplier();
+            const bankMult = this.getTreatBankMultiplier();
+            const dig = rollBurrowTreasureDig({
+              salmonAlreadyFoundThisCast: this.burrowSalmonFoundThisCast,
+              scoreMultiplier: mult,
+              bankMultiplier: bankMult,
+            });
+            // Keep powerCharge strictly paused while Burrow is active (do NOT call chargePower)
+            this.bones += dig.runBoneGain;
+            this.bank.bones += dig.bankBoneGain;
+            this.recordMissionProgress('grab_bones', dig.runBoneGain);
+            bankDirty = true;
+
+            if (dig.salmonFound) {
+              this.burrowSalmonFoundThisCast = true;
+              this.salmon += 1;
+              this.bank.salmon += 1;
+              this.score += dig.salmonScoreGain;
+              if (this.score > this.bestScore) {
+                this.bestScore = Math.floor(this.score);
+                this.isNewBest = true;
+              }
+              this.multiplierTimer = SALMON_MULT_DURATION;
+              this.recordMissionProgress('grab_salmon', 1);
+              this.sound.playCollectSalmon();
+              this.particles.spawnBurrowTreasureBurst(this.totoroWorldPos, false);
+              this.particles.spawnTreatBurst(this.totoroWorldPos, 0xff6b5b);
+              this.hud.spawnPopup(
+                'BURIED SALMON! 🐟',
+                '#ff6b5b',
+                this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
+                1.2
+              );
+            } else {
+              this.sound.playBurrowTreasureDig();
+              this.particles.spawnBurrowTreasureBurst(this.totoroWorldPos, false);
+              this.hud.spawnPopup(
+                `+${dig.runBoneGain} GOLDEN 🦴!`,
+                '#ffd43b',
+                this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.9, 0)),
+                1.12
+              );
+            }
+          }
+          if (bankDirty) {
+            this.saveBank();
+          }
+        }
       } else {
         this.burrowTrailAccum = 0;
+        this.burrowTreasureAccum = 0;
+        this.burrowSalmonFoundThisCast = false;
         this.burrowPopupGraceTimer = BURROW_POPUP_GRACE_SEC;
         const overheadPlat = this.activeSegment.lanePlatforms.find(
           (p) =>
@@ -2363,15 +2428,44 @@ export class GameEngine {
           this.velY = 12.0;
           this.posY = 0.05;
         }
+        // Pop-Up Eruption 20u forward blast (ignores perpendicular turns, Layer 2, trampolines, Secret Detours)
+        const eruptionTargets = collectForwardBlastTargets(
+          this.activeSegment,
+          this.totoroS,
+          BURROW_POPUP_BLAST_RANGE
+        );
+        for (const { segment, obstacle } of eruptionTargets) {
+          obstacle.hit = true;
+          obstacle.cleared = true;
+          obstacle.activated = false;
+          obstacle.mesh.visible = false;
+          if (isSkyDropObstacleKind(obstacle.kind)) {
+            obstacle.anvilState = 'landed';
+          }
+          const obsSurfY = getSegmentSurfaceY(segment.slopeProfile, obstacle.s);
+          const obsWorld = this.segmentPointToWorld(
+            segment,
+            obstacle.s,
+            obstacle.centerX,
+            obsSurfY + 0.65
+          );
+          this.particles.spawnBurrowTreasureBurst(obsWorld, false);
+        }
+        const bankMult = this.getTreatBankMultiplier();
+        this.bones += BURROW_POPUP_BONUS_BONES;
+        this.bank.bones += BURROW_POPUP_BONUS_BONES * bankMult;
+        this.recordMissionProgress('grab_bones', BURROW_POPUP_BONUS_BONES);
+        this.saveBank();
         this.totoro.triggerSquash(0.84, 1.32, 0.9);
-        this.cameraShake = Math.max(this.cameraShake, 0.22);
+        this.cameraShake = Math.max(this.cameraShake, 0.28);
         this.sound.playBurrowPopUp();
-        this.particles.spawnDirtBurst(this.totoroWorldPos, 16, 1.35);
+        this.particles.spawnDirtBurst(this.totoroWorldPos, 12, 1.25);
+        this.particles.spawnBurrowTreasureBurst(this.totoroWorldPos, true);
         this.hud.spawnPopup(
-          '🐾 POP-UP!',
-          '#f59e0b',
-          this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.0, 0)),
-          1.22
+          `TREASURE ERUPTION! +${BURROW_POPUP_BONUS_BONES} 🦴`,
+          '#ffd43b',
+          this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
+          1.24
         );
       }
     }
@@ -4514,6 +4608,8 @@ export class GameEngine {
     this.burrowTimer = 0;
     this.burrowPopupGraceTimer = 0;
     this.burrowTrailAccum = 0;
+    this.burrowTreasureAccum = 0;
+    this.burrowSalmonFoundThisCast = false;
     this.continueGraceTimer = 0;
     this.continueRampTimer = 0;
     this.totoroPitch = 0;

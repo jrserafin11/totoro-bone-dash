@@ -312,6 +312,34 @@ export class ParticleSystem {
     }
   }
 
+  public spawnBurrowTreasureBurst(pos: THREE.Vector3, isEruption = false): void {
+    const dirtPalette = [0x6b3e1b, 0x8b5a2b] as const;
+    const goldPalette = [0xffd43b, 0xfbbf24, 0xfff3b0] as const;
+    const count = isEruption ? 18 : 10;
+    const power = isEruption ? 1.45 : 1.0;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const isGold = i % 2 === 0;
+      const spd = (isGold ? 2.6 + Math.random() * 3.0 : 2.2 + Math.random() * 2.5) * power;
+      const color = isGold
+        ? goldPalette[i % goldPalette.length]
+        : dirtPalette[i % dirtPalette.length];
+      this.spawnOne(
+        pos.x + Math.cos(a) * (isEruption ? 0.46 : 0.34),
+        pos.y + 0.16 + Math.random() * 0.22,
+        pos.z + Math.sin(a) * (isEruption ? 0.46 : 0.34),
+        Math.cos(a) * spd,
+        (isGold ? 4.4 + Math.random() * 4.4 : 3.0 + Math.random() * 3.2) * power,
+        Math.sin(a) * spd,
+        color,
+        isEruption ? 0.56 + Math.random() * 0.24 : 0.46 + Math.random() * 0.2,
+        isGold ? 1.08 + Math.random() * 0.35 : 0.95 + Math.random() * 0.3,
+        isGold ? 0.08 : 0.06,
+        isGold ? -13.5 : -16.5
+      );
+    }
+  }
+
   public spawnWaterSpray(pos: THREE.Vector3): void {
     for (let i = 0; i < 18; i++) {
       this.spawnOne(
