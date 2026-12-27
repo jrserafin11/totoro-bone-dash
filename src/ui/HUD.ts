@@ -531,6 +531,7 @@ export class HUD {
           <div class="loadout-slots-grid" id="power-loadout-slots"></div>
         </div>
         <div class="picker-list power-picker-list" id="power-picker-list"></div>
+        <div class="power-tier-note" id="power-tier-note">Deep runs scale charge: 40 at 5km · 45 at 8km · 50 at 10km</div>
         <button type="button" class="comic-btn primary" id="btn-power-done">DONE</button>
       </div>
     `;
@@ -1377,7 +1378,15 @@ export class HUD {
         isBurrowActive;
       const displayDockPower: PowerUpId = isGlideActive ? 'glide' : activeSlotPower;
       const activeDef = getPowerUpDef(displayDockPower);
-      const chargeState = getPowerChargeDisplay(snapshot.powerCharge, activeSlotPower);
+      const liveChargeMax = Math.max(
+        1,
+        snapshot.currentPowerChargeMax || snapshot.powerChargeMax || activeDef.chargeBones
+      );
+      const chargeState = getPowerChargeDisplay(
+        snapshot.powerCharge,
+        activeSlotPower,
+        liveChargeMax
+      );
       const isPowerReady = !isAnySuperActive && chargeState.ready;
       const powerPct = isZoomActive
         ? clamp((snapshot.zoomiesTimer / Math.max(0.01, snapshot.zoomiesMax)) * 100, 0, 100)
@@ -1403,7 +1412,7 @@ export class HUD {
         ? snapshot.glideHovering
           ? 'Tap or press F / Swipe Down to swoop down for treats'
           : 'Tap or press F / Swipe Up to fly back up'
-        : `${activeDef.name} (${activeDef.chargeBones} bones) — ${activeDef.desc}`;
+        : `${activeDef.name} (${liveChargeMax} bones) — ${activeDef.desc}`;
       if (this.renderedDockPowerId !== displayDockPower) {
         this.renderedDockPowerId = displayDockPower;
         this.powerActivateIcon.innerHTML = renderPowerIcon(displayDockPower, 'power-badge-dock');

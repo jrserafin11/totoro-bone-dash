@@ -130,6 +130,18 @@ export function claimScheduledSpecialTreat(
 
 // Bone-Charged Superpowers tuning
 export const DEFAULT_POWER_CHARGE_BONES = 35;
+
+export interface PowerChargeTier {
+  minDistM: number;
+  bones: number;
+}
+
+export const POWER_CHARGE_TIERS: readonly PowerChargeTier[] = [
+  { minDistM: 0, bones: 35 },
+  { minDistM: 5000, bones: 40 },
+  { minDistM: 8000, bones: 45 },
+  { minDistM: 10000, bones: 50 },
+];
 export const POWER_MAX_LEVEL = 5;
 export const POWER_UPGRADE_COSTS: readonly [number, number, number, number] = [75, 150, 300, 500];
 export const SLOT_2_UNLOCK_COST = 60;
@@ -1106,6 +1118,30 @@ export function getPowerStatsForLevel(id: PowerUpId, level: number): PowerLevelS
   }
 }
 
+export function getPowerChargeTargetForDistance(distanceM: number): number {
+  const d = Number.isFinite(distanceM) ? Math.max(0, distanceM) : 0;
+  let target = POWER_CHARGE_TIERS[0].bones;
+  for (const tier of POWER_CHARGE_TIERS) {
+    if (d >= tier.minDistM) {
+      target = tier.bones;
+    }
+  }
+  return target;
+}
+
+export function syncPowerChargeGoalForDistance(
+  currentCharge: number,
+  currentGoal: number,
+  distanceM: number
+): number {
+  const safeGoal = Math.max(DEFAULT_POWER_CHARGE_BONES, Math.floor(currentGoal));
+  // CRITICAL FAIRNESS RULE: never un-ready an already full power bar when crossing a tier threshold
+  if (currentCharge >= safeGoal) {
+    return safeGoal;
+  }
+  return Math.max(safeGoal, getPowerChargeTargetForDistance(distanceM));
+}
+
 export interface PowerChargeDisplay {
   current: number;
   max: number;
@@ -1113,8 +1149,12 @@ export interface PowerChargeDisplay {
   pct: number;
 }
 
-export function getPowerChargeDisplay(charge: number, powerId: PowerUpId): PowerChargeDisplay {
-  const max = Math.max(1, getPowerUpDef(powerId).chargeBones);
+export function getPowerChargeDisplay(
+  charge: number,
+  powerId: PowerUpId,
+  chargeMaxOverride?: number
+): PowerChargeDisplay {
+  const max = Math.max(1, chargeMaxOverride ?? getPowerUpDef(powerId).chargeBones);
   const current = Math.max(0, Math.min(max, Math.floor(charge)));
   const ready = charge >= max;
   return {
@@ -1129,9 +1169,10 @@ export function accumulatePowerCharge(
   currentCharge: number,
   amount: number,
   powerId: PowerUpId,
-  anySuperpowerActive: boolean
+  anySuperpowerActive: boolean,
+  chargeMaxOverride?: number
 ): { nextCharge: number; becameReady: boolean; max: number } {
-  const max = Math.max(1, getPowerUpDef(powerId).chargeBones);
+  const max = Math.max(1, chargeMaxOverride ?? getPowerUpDef(powerId).chargeBones);
   if (anySuperpowerActive || amount <= 0 || currentCharge >= max) {
     return { nextCharge: currentCharge, becameReady: false, max };
   }

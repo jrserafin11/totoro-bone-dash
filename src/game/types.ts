@@ -542,6 +542,7 @@ export interface HudSnapshot {
   selectedPower: PowerUpId;
   powerCharge: number;
   powerChargeMax: number;
+  currentPowerChargeMax: number;
   zoomiesTimer: number;
   zoomiesMax: number;
   barkTimer: number;

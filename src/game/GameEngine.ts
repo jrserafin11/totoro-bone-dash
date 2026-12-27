@@ -58,6 +58,7 @@ import {
   CONTINUE_RAMP_SEC,
   CONTINUE_SAFE_RUNWAY_M,
   DANGER_DECAY_DURATION,
+  DEFAULT_POWER_CHARGE_BONES,
   DETOUR_EARLY_SWIPE_BUFFER_SEC,
   DETOUR_EXIT_GRACE_SEC,
   DETOUR_EXIT_RAMP_SEC,
@@ -70,6 +71,7 @@ import {
   evaluateDetourSpline,
   FAST_DROP_VELOCITY,
   getContinueBoneCost,
+  getPowerChargeTargetForDistance,
   getPowerStatsForLevel,
   getPowerUpDef,
   getResumeCountdownBeat,
@@ -118,6 +120,7 @@ import {
   SLIDE_DURATION,
   STAGES,
   stepContinueCountdown,
+  syncPowerChargeGoalForDistance,
   stepGlideVerticalPhysics,
   STORAGE_KEYS,
   testSweptRelativeS,
@@ -353,6 +356,7 @@ export class GameEngine {
   private powerProfile: PowerLoadoutProfile;
   private activePowerIndex: 0 | 1 = 0;
   private powerCharge = 0;
+  private activePowerChargeGoal = DEFAULT_POWER_CHARGE_BONES;
   private zoomiesTimer = 0;
   private zoomiesTrailAccum = 0;
   private zoomiesTurnGrace = false;
@@ -1129,7 +1133,7 @@ export class GameEngine {
 
     const wasReady =
       !this.isAnySuperpowerActive() &&
-      this.powerCharge >= getPowerUpDef(this.getSelectedPowerId()).chargeBones;
+      this.powerCharge >= this.activePowerChargeGoal;
     this.activePowerIndex = slotIndex;
     this.sound.unlock();
     this.sound.playLaneSwitch();
@@ -1139,7 +1143,7 @@ export class GameEngine {
       this.state === 'PLAYING' &&
       !this.isAnySuperpowerActive() &&
       !wasReady &&
-      this.powerCharge >= newDef.chargeBones
+      this.powerCharge >= this.activePowerChargeGoal
     ) {
       this.sound.playPowerReady();
       this.hud.spawnPopup(
@@ -1222,7 +1226,8 @@ export class GameEngine {
       this.powerCharge,
       amount,
       selectedId,
-      this.isAnySuperpowerActive()
+      this.isAnySuperpowerActive(),
+      this.activePowerChargeGoal
     );
     this.powerCharge = result.nextCharge;
     if (result.becameReady) {
@@ -1266,17 +1271,17 @@ export class GameEngine {
       return;
     }
     const selectedId = this.getSelectedPowerId();
-    const def = getPowerUpDef(selectedId);
     const stats = this.getPowerStats(selectedId);
     if (
       this.state !== 'PLAYING' ||
       this.isAnySuperpowerActive() ||
-      this.powerCharge < def.chargeBones
+      this.powerCharge < this.activePowerChargeGoal
     ) {
       return;
     }
     this.sound.unlock();
     this.powerCharge = 0;
+    this.activePowerChargeGoal = getPowerChargeTargetForDistance(this.distance);
     this.sound.playPowerActivate(selectedId);
 
     if (selectedId === 'magnet') {
@@ -1648,6 +1653,7 @@ export class GameEngine {
     this.multiplierTimer = 0;
     this.activePowerIndex = 0;
     this.powerCharge = 0;
+    this.activePowerChargeGoal = getPowerChargeTargetForDistance(0);
     this.zoomiesTimer = 0;
     this.zoomiesTrailAccum = 0;
     this.zoomiesTurnGrace = false;
@@ -2592,6 +2598,11 @@ export class GameEngine {
     const prevPosY = this.posY;
     this.totoroS += ds;
     this.distance += ds;
+    this.activePowerChargeGoal = syncPowerChargeGoalForDistance(
+      this.powerCharge,
+      this.activePowerChargeGoal,
+      this.distance
+    );
 
     this.distanceMissionAccum += ds;
     if (this.distanceMissionAccum >= 1) {
@@ -3508,8 +3519,6 @@ export class GameEngine {
   private handleMinigameComplete(result: MinigameResult): void {
     if (this.state !== 'MINIGAME') return;
 
-    const selectedPower = this.getSelectedPowerId();
-    const selectedDef = getPowerUpDef(selectedPower);
     const rewarded = applyMinigameRewards({
       score: this.score,
       bestScore: this.bestScore,
@@ -3517,7 +3526,7 @@ export class GameEngine {
       bankBones: this.bank.bones,
       bankMult: this.getTreatBankMultiplier(),
       powerCharge: this.powerCharge,
-      selectedPowerChargeMax: selectedDef.chargeBones,
+      selectedPowerChargeMax: this.activePowerChargeGoal,
       result,
     });
 
@@ -5354,7 +5363,8 @@ export class GameEngine {
       activePowerIndex: this.powerProfile.slot2Unlocked ? this.activePowerIndex : 0,
       selectedPower: this.getSelectedPowerId(),
       powerCharge: this.powerCharge,
-      powerChargeMax: getPowerUpDef(this.getSelectedPowerId()).chargeBones,
+      powerChargeMax: this.activePowerChargeGoal,
+      currentPowerChargeMax: this.activePowerChargeGoal,
       zoomiesTimer: this.zoomiesTimer,
       zoomiesMax: this.getPowerStats('zoomies').duration,
       barkTimer: this.barkTimer,
