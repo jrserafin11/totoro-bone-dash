@@ -14,7 +14,7 @@ export type GameState =
 
 export type ResumeCountdownMode = 'pause' | 'continue' | 'minigame';
 
-export type PaceMode = 'chill' | 'classic' | 'turbo';
+export type PaceMode = 'classic' | 'turbo';
 export type PacePresetId = PaceMode;
 
 export type BiomeId = 'park' | 'canyon' | 'alley' | 'alps';

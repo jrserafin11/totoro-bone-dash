@@ -557,7 +557,6 @@ export class HUD {
     `;
     const paceList = this.paceModal.querySelector('#pace-picker-list')!;
     const paceDefs: [PaceMode, string][] = [
-      ['chill', '🐢'],
       ['classic', '🐾'],
       ['turbo', '🚀'],
     ];
@@ -567,12 +566,17 @@ export class HUD {
       btn.type = 'button';
       btn.className = 'picker-option';
       btn.dataset.pace = mode;
+      const bonusPill =
+        mode === 'turbo' ? '<span class="pace-bonus-pill">+15% SCORE</span>' : '';
       btn.innerHTML = `
         <span class="po-icon">${icon}</span>
         <div class="po-body">
           <div class="po-head">
             <span class="po-name">${preset.label}</span>
-            <span class="po-pill">${preset.startSpeed.toFixed(0)} → ${preset.maxSpeed.toFixed(0)}</span>
+            <span class="pace-pill-group">
+              ${bonusPill}
+              <span class="po-pill">${preset.startSpeed.toFixed(1)} → ${preset.endgameMaxSpeed.toFixed(0)}</span>
+            </span>
           </div>
           <div class="po-desc">${preset.tagline}</div>
         </div>
@@ -1158,8 +1162,7 @@ export class HUD {
         !canAffordAnyPowerAction(snapshot.powerProfile, snapshot.bank.bones)
       );
 
-      this.paceRailBadge.textContent =
-        snapshot.pace === 'turbo' ? 'Turbo' : snapshot.pace === 'chill' ? 'Chill' : 'Classic';
+      this.paceRailBadge.textContent = snapshot.pace === 'turbo' ? 'Turbo' : 'Classic';
 
       if (snapshot.boneScreenPos.visible && !this.isAnyModalOpen()) {
         const sidePad = window.innerWidth <= 720 ? 84 : 130;

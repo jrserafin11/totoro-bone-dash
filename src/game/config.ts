@@ -137,7 +137,7 @@ export const SUPER_MAGNET_DURATION = 9.0;
 export const SUPER_MAGNET_PULL_DIST_SQ = 180;
 export const ZOOMIES_DURATION = 6.0;
 export const ZOOMIES_SPEED_MULT = 1.32;
-export const ZOOMIES_MAX_EFFECTIVE_SPEED = 46.0;
+export const ZOOMIES_MAX_EFFECTIVE_SPEED = 56.0;
 export const ZOOMIES_SMASH_SCORE_BONUS = 15;
 export const BARK_UNLOCK_COST = 40;
 export const BARK_DURATION = 6.5;
@@ -337,14 +337,17 @@ export const ONCOMING_BASE_SPEEDS: Record<OncomingObstacleKind, number> = {
 
 export const ONCOMING_SPEED_CURVE = {
   rampStartDist: 140,
-  rampEndDist: 1600,
-  maxMultiplier: 1.9,
+  rampEndDist: 4000,
+  maxMultiplier: 2.1,
   paceScale: {
-    chill: 0.9,
     classic: 1.0,
     turbo: 1.12,
   } as Record<PaceMode, number>,
 };
+
+export const TURBO_SCORE_MULT = 1.15;
+export const OBSTACLE_SPACING_TIGHTEN_START_M = 1500;
+export const OBSTACLE_SPACING_TIGHTEN_END_M = 5000;
 
 export const STRAIGHT_CHUNK_MIN = 58;
 export const STRAIGHT_CHUNK_MAX = 72;
@@ -354,16 +357,15 @@ export const STRAIGHT_SINGLE_MAX = 108; // Rem <= 108 stays 1 chunk; > 108 split
 
 export const QUICK_TURN_MIN_ALT_LEN = 30;
 export const QUICK_TURN_MIN_UTURN_LEN = 36; // 36 + 7.2 = 43.2m centerline clearance prevents U-turn prop/cliff overlap
-export const QUICK_TURN_MAX_LEN = 56; // Scaled for 35-40+ u/s endgame fairness; isQuickTurn explicitly skips incoming moving hazards
+export const QUICK_TURN_MAX_LEN = 64; // Scaled for 46-52+ u/s endgame fairness; isQuickTurn explicitly skips incoming moving hazards
 
 export const QUICK_TURN_REACTION_SEC: Record<PaceMode, number> = {
-  chill: 1.7,
   classic: 1.5,
   turbo: 1.34,
 };
 
 export const POST_TURN_SAFE_RUNWAY_MIN_M = 22;
-export const POST_TURN_SAFE_RUNWAY_MAX_M = 30;
+export const POST_TURN_SAFE_RUNWAY_MAX_M = 36;
 export const POST_TURN_REACTION_SEC = 0.95;
 
 export const QUICK_TURN_COMBO_UNLOCK_DIST_2 = 450;
@@ -416,70 +418,65 @@ export interface PacePreset {
   tagline: string;
   startSpeed: number;
   midSpeed: number;
+  lateSpeed: number;
   endgameMaxSpeed: number;
   maxSpeed: number;
   phase1Dist: number;
   phase1TimeSec: number;
-  phase2ScaleDist: number;
+  phase2Dist: number;
+  phase3ScaleDist: number;
   firstTurnDist: number;
   ballStartDist: number;
   turnZoneApproach: number;
   earlyBufferDist: number;
   obstacleSpacingMin: number;
   obstacleSpacingMax: number;
+  endgameSpacingMin: number;
+  endgameSpacingMax: number;
 }
 
 export const PACE_PRESETS: Record<PaceMode, PacePreset> = {
-  chill: {
-    label: 'Chill',
-    tagline: 'Relaxed start with a steady marathon climb',
-    startSpeed: 12.0,
-    midSpeed: 23.0,
-    endgameMaxSpeed: 27.0,
-    maxSpeed: 27.0,
-    phase1Dist: 1100,
-    phase1TimeSec: 60,
-    phase2ScaleDist: 1850,
-    firstTurnDist: 165,
-    ballStartDist: 420,
-    turnZoneApproach: 9.5,
-    earlyBufferDist: 17.5,
-    obstacleSpacingMin: 20,
-    obstacleSpacingMax: 27,
-  },
   classic: {
     label: 'Classic',
-    tagline: 'Snappy start that climbs past old Turbo on deep runs',
-    startSpeed: 15.0,
-    midSpeed: 27.5,
-    endgameMaxSpeed: 35.0,
-    maxSpeed: 35.0,
-    phase1Dist: 1100,
+    tagline: 'Approachable start that ramps relentlessly into marathon endgame speed',
+    startSpeed: 14.5,
+    midSpeed: 26.5,
+    lateSpeed: 38.0,
+    endgameMaxSpeed: 46.0,
+    maxSpeed: 46.0,
+    phase1Dist: 1200,
     phase1TimeSec: 55,
-    phase2ScaleDist: 1850,
+    phase2Dist: 4000,
+    phase3ScaleDist: 4200,
     firstTurnDist: 155,
     ballStartDist: 340,
     turnZoneApproach: 9.5,
     earlyBufferDist: 17.0,
-    obstacleSpacingMin: 17,
-    obstacleSpacingMax: 24,
+    obstacleSpacingMin: 18.0,
+    obstacleSpacingMax: 24.0,
+    endgameSpacingMin: 14.0,
+    endgameSpacingMax: 18.5,
   },
   turbo: {
     label: 'Turbo',
-    tagline: 'High-energy start building to white-knuckle endgame speed',
-    startSpeed: 19.0,
-    midSpeed: 34.0,
-    endgameMaxSpeed: 40.0,
-    maxSpeed: 40.0,
-    phase1Dist: 1100,
-    phase1TimeSec: 48,
-    phase2ScaleDist: 1850,
+    tagline: 'Fierce high-speed chase from step one with +15% score bonus!',
+    startSpeed: 18.5,
+    midSpeed: 33.0,
+    lateSpeed: 44.0,
+    endgameMaxSpeed: 52.0,
+    maxSpeed: 52.0,
+    phase1Dist: 1200,
+    phase1TimeSec: 46,
+    phase2Dist: 4000,
+    phase3ScaleDist: 4200,
     firstTurnDist: 125,
     ballStartDist: 165,
     turnZoneApproach: 9.5,
     earlyBufferDist: 18.0,
-    obstacleSpacingMin: 13.5,
-    obstacleSpacingMax: 19,
+    obstacleSpacingMin: 15.0,
+    obstacleSpacingMax: 20.0,
+    endgameSpacingMin: 12.0,
+    endgameSpacingMax: 15.5,
   },
 };
 
@@ -719,6 +716,11 @@ export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+export function normalizePaceMode(saved: string | null | undefined): PaceMode {
+  if (saved === 'turbo') return 'turbo';
+  return 'classic';
+}
+
 export function computeRunSpeed(
   paceId: PacePresetId,
   runTimeSec: number,
@@ -728,20 +730,40 @@ export function computeRunSpeed(
   const t = Math.max(0, Number.isFinite(runTimeSec) ? runTimeSec : 0);
   const d = Math.max(0, Number.isFinite(distanceM) ? distanceM : 0);
 
-  // Phase 1 (0 -> ~1,100m / ~48-60s): brisk hybrid time+distance ramp from startSpeed to midSpeed
+  // Phase 1 (0 -> 1,200m): approachable hybrid time+distance ramp from startSpeed to midSpeed
   const p1 = clamp(0.6 * (d / preset.phase1Dist) + 0.4 * (t / preset.phase1TimeSec), 0, 1);
   const phase1Gain = (preset.midSpeed - preset.startSpeed) * (p1 * (1.35 - 0.35 * p1));
 
-  // Phase 2 (1,100m -> 5,000m+): smooth diminishing asymptotic climb toward endgameMaxSpeed
-  const excessDist = Math.max(0, d - preset.phase1Dist);
-  const phase2Gain =
-    (preset.endgameMaxSpeed - preset.midSpeed) * (1 - Math.exp(-excessDist / preset.phase2ScaleDist));
+  // Phase 2 (1,200m -> 4,000m): brisk distance climb from midSpeed to lateSpeed
+  const phase2Span = Math.max(1, preset.phase2Dist - preset.phase1Dist);
+  const p2 = clamp((d - preset.phase1Dist) / phase2Span, 0, 1);
+  const phase2Gain = (preset.lateSpeed - preset.midSpeed) * (p2 * (1.2 - 0.2 * p2));
+
+  // Phase 3 (4,000m -> 10,000m+): relentless asymptotic climb toward endgameMaxSpeed
+  const excess3 = Math.max(0, d - preset.phase2Dist);
+  const phase3Gain =
+    (preset.endgameMaxSpeed - preset.lateSpeed) * (1 - Math.exp(-excess3 / preset.phase3ScaleDist));
 
   return clamp(
-    preset.startSpeed + phase1Gain + phase2Gain,
+    preset.startSpeed + phase1Gain + phase2Gain + phase3Gain,
     preset.startSpeed,
     preset.endgameMaxSpeed
   );
+}
+
+export function computeObstacleRowSpacing(
+  paceId: PacePresetId,
+  distanceM: number
+): { min: number; max: number } {
+  const preset = PACE_PRESETS[paceId];
+  const d = Math.max(0, Number.isFinite(distanceM) ? distanceM : 0);
+  const span = Math.max(1, OBSTACLE_SPACING_TIGHTEN_END_M - OBSTACLE_SPACING_TIGHTEN_START_M);
+  const t = clamp((d - OBSTACLE_SPACING_TIGHTEN_START_M) / span, 0, 1);
+  const eased = t * (2 - t);
+  return {
+    min: lerp(preset.obstacleSpacingMin, preset.endgameSpacingMin, eased),
+    max: lerp(preset.obstacleSpacingMax, preset.endgameSpacingMax, eased),
+  };
 }
 
 export function computeEffectiveRunSpeed(baseSpeed: number, isZoomiesActive: boolean): number {
@@ -774,7 +796,7 @@ export function computeTurnWindows(
   const safeSpeed = Math.max(0, Number.isFinite(effectiveSpeed) ? effectiveSpeed : 0);
   const maxApproach = isQuickTurn
     ? Math.max(4, segmentLength - 8)
-    : Math.min(16.0, Math.max(4, segmentLength - 8));
+    : Math.min(24.0, Math.max(4, segmentLength - 8));
   const approachFactor = isQuickTurn ? 0.52 : 0.48;
   const turnZoneApproach = Math.min(
     Math.max(preset.turnZoneApproach + TURN_APPROACH_BONUS_M, safeSpeed * approachFactor),
@@ -1126,14 +1148,15 @@ export function computeScoreMultiplier(
   grandSweepUnlocked: boolean,
   salmonActive: boolean,
   bubbleActive: boolean,
-  slowmoActive = false
+  slowmoActive = false,
+  pace: PaceMode = 'classic'
 ): number {
-  return (
+  const base =
     (grandSweepUnlocked ? 2 : 1) +
     (salmonActive ? 1 : 0) +
     (bubbleActive ? BUBBLE_SCORE_MULT_BONUS : 0) +
-    (slowmoActive ? SLOWMO_SCORE_MULT_BONUS : 0)
-  );
+    (slowmoActive ? SLOWMO_SCORE_MULT_BONUS : 0);
+  return pace === 'turbo' ? Math.round(base * TURBO_SCORE_MULT * 100) / 100 : base;
 }
 
 export function computeSlowmoTimeScale(

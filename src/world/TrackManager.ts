@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   claimScheduledSpecialTreat,
   cloneTreatSchedule,
+  computeObstacleRowSpacing,
   computePostTurnSafeRunway,
   createInitialTreatSchedule,
   DETOUR_EXIT_SAFE_RUNWAY_M,
@@ -6119,7 +6120,6 @@ export class TrackManager {
     forceSprinkler = false,
     isGentleOpeningRow = false
   ): number {
-    const preset = PACE_PRESETS[this.pace];
     const absDist = pathDist + s;
     const isPark = segment.biome === 'park';
     const isCanyon = segment.biome === 'canyon';
@@ -6267,9 +6267,9 @@ export class TrackManager {
       isAlley
         ? createSteamVentObstacle(vS, vLane, vX, span)
         : createSprinklerObstacle(vS, vLane, vX, span);
+    const rowSpacing = computeObstacleRowSpacing(this.pace, absDist);
     const spacing =
-      preset.obstacleSpacingMin +
-      Math.random() * (preset.obstacleSpacingMax - preset.obstacleSpacingMin);
+      rowSpacing.min + Math.random() * (rowSpacing.max - rowSpacing.min);
 
     // Strictly keep all ground obstacles, sprinklers/steamvents, and sky-drop anvils/pianos outside Layer 2 footprints
     if (segment.lanePlatforms.length > 0) {

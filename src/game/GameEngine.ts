@@ -92,6 +92,7 @@ import {
   LAYER3_TRAMPOLINE_BONUS,
   LAYER3_TRAMPOLINE_LAUNCH_VEL,
   lerp,
+  normalizePaceMode,
   PACE_PRESETS,
   pickAcmeMockAdTagline,
   pickSafeReviveLane,
@@ -917,11 +918,7 @@ export class GameEngine {
   }
 
   private loadSavedPace(): PaceMode {
-    const saved = localStorage.getItem(STORAGE_KEYS.pace);
-    if (saved === 'chill' || saved === 'classic' || saved === 'turbo') {
-      return saved;
-    }
-    return 'classic';
+    return normalizePaceMode(localStorage.getItem(STORAGE_KEYS.pace));
   }
 
   private loadSavedBank(): TreatBank {
@@ -964,7 +961,8 @@ export class GameEngine {
       this.stampProfile.grandSweepUnlocked,
       this.multiplierTimer > 0,
       this.isBubbleActive(),
-      this.slowmoTimer > 0
+      this.slowmoTimer > 0,
+      this.pace
     );
   }
 
