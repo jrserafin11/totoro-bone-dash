@@ -12,6 +12,7 @@ import type {
   OncomingObstacleKind,
   PaceMode,
   PacePresetId,
+  PowerLevelStats,
   PowerUpDef,
   PowerUpId,
   SkyPlatformInstance,
@@ -128,7 +129,9 @@ export function claimScheduledSpecialTreat(
 }
 
 // Bone-Charged Superpowers tuning
-export const DEFAULT_POWER_CHARGE_BONES = 30;
+export const DEFAULT_POWER_CHARGE_BONES = 35;
+export const POWER_MAX_LEVEL = 5;
+export const POWER_UPGRADE_COSTS: readonly [number, number, number, number] = [75, 150, 300, 500];
 export const SLOT_2_UNLOCK_COST = 60;
 export const SUPER_MAGNET_DURATION = 9.0;
 export const SUPER_MAGNET_PULL_DIST_SQ = 180;
@@ -899,6 +902,80 @@ export function getPowerUpDef(id: PowerUpId): PowerUpDef {
   return POWER_UPS.find((p) => p.id === id) ?? POWER_UPS[0];
 }
 
+export function getPowerUpgradeCost(level: number): number | null {
+  if (!Number.isFinite(level)) return null;
+  const lvl = Math.floor(level);
+  if (lvl < 1 || lvl >= POWER_MAX_LEVEL) return null;
+  return POWER_UPGRADE_COSTS[lvl - 1] ?? null;
+}
+
+function roundPowerStat1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+export function getPowerStatsForLevel(id: PowerUpId, level: number): PowerLevelStats {
+  const lvl = clamp(Math.floor(Number.isFinite(level) ? level : 1), 1, POWER_MAX_LEVEL);
+  const step = lvl - 1;
+  switch (id) {
+    case 'magnet':
+      return {
+        level: lvl,
+        duration: roundPowerStat1(SUPER_MAGNET_DURATION + step * 1.5),
+        pullDistSq: SUPER_MAGNET_PULL_DIST_SQ + step * 12.5,
+        maxHits: BUBBLE_MAX_HITS,
+        treasureBones: BURROW_TREASURE_BONES,
+      };
+    case 'zoomies':
+      return {
+        level: lvl,
+        duration: roundPowerStat1(ZOOMIES_DURATION + step * 0.8),
+        pullDistSq: SUPER_MAGNET_PULL_DIST_SQ,
+        maxHits: BUBBLE_MAX_HITS,
+        treasureBones: BURROW_TREASURE_BONES,
+      };
+    case 'bark':
+      return {
+        level: lvl,
+        duration: roundPowerStat1(BARK_DURATION + step * 0.8),
+        pullDistSq: SUPER_MAGNET_PULL_DIST_SQ,
+        maxHits: BUBBLE_MAX_HITS,
+        treasureBones: BURROW_TREASURE_BONES,
+      };
+    case 'bubble':
+      return {
+        level: lvl,
+        duration: roundPowerStat1(BUBBLE_DURATION + step * 2.0),
+        pullDistSq: SUPER_MAGNET_PULL_DIST_SQ,
+        maxHits: lvl >= 5 ? 3 : 2,
+        treasureBones: BURROW_TREASURE_BONES,
+      };
+    case 'slowmo':
+      return {
+        level: lvl,
+        duration: roundPowerStat1(SLOWMO_DURATION + step * 1.0),
+        pullDistSq: SUPER_MAGNET_PULL_DIST_SQ,
+        maxHits: BUBBLE_MAX_HITS,
+        treasureBones: BURROW_TREASURE_BONES,
+      };
+    case 'burrow':
+      return {
+        level: lvl,
+        duration: roundPowerStat1(BURROW_DURATION + step * 1.0),
+        pullDistSq: SUPER_MAGNET_PULL_DIST_SQ,
+        maxHits: BUBBLE_MAX_HITS,
+        treasureBones: lvl >= 4 ? 4 : 3,
+      };
+    case 'glide':
+      return {
+        level: lvl,
+        duration: roundPowerStat1(GLIDE_DURATION + step * 1.2),
+        pullDistSq: SUPER_MAGNET_PULL_DIST_SQ,
+        maxHits: BUBBLE_MAX_HITS,
+        treasureBones: BURROW_TREASURE_BONES,
+      };
+  }
+}
+
 export interface PowerChargeDisplay {
   current: number;
   max: number;
@@ -989,14 +1066,19 @@ export function rollBurrowTreasureDig(input: {
   salmonAlreadyFoundThisCast: boolean;
   scoreMultiplier: number;
   bankMultiplier: number;
+  treasureBones?: number;
   rng?: () => number;
 }): BurrowTreasureDigResult {
   const roll = (input.rng ?? Math.random)();
+  const bones =
+    input.treasureBones !== undefined && Number.isFinite(input.treasureBones)
+      ? Math.max(1, Math.floor(input.treasureBones))
+      : BURROW_TREASURE_BONES;
   const salmonFound =
     !input.salmonAlreadyFoundThisCast && roll < BURROW_BURIED_SALMON_CHANCE;
   return {
-    runBoneGain: BURROW_TREASURE_BONES,
-    bankBoneGain: BURROW_TREASURE_BONES * input.bankMultiplier,
+    runBoneGain: bones,
+    bankBoneGain: bones * input.bankMultiplier,
     salmonFound,
     salmonScoreGain: salmonFound
       ? BURROW_BURIED_SALMON_SCORE_BONUS * input.scoreMultiplier

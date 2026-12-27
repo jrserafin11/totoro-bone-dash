@@ -24,13 +24,9 @@ import {
   applyMinigameRewards,
   BARK_BLAST_RANGE,
   BARK_BLAST_SFX_COOLDOWN,
-  BARK_DURATION,
   BARK_VISUAL_RING_INTERVAL,
   bindWebGLLifecycle,
   BIOME_LABELS,
-  BUBBLE_DURATION,
-  BUBBLE_MAX_HITS,
-  BURROW_DURATION,
   BURROW_POPUP_BLAST_RANGE,
   BURROW_POPUP_BONUS_BONES,
   BURROW_POPUP_GRACE_SEC,
@@ -74,13 +70,13 @@ import {
   evaluateDetourSpline,
   FAST_DROP_VELOCITY,
   getContinueBoneCost,
+  getPowerStatsForLevel,
   getPowerUpDef,
   getResumeCountdownBeat,
   getSegmentSurfacePitch,
   getSegmentSurfaceY,
   GLIDE_ASCEND_SPEED,
   GLIDE_DESCEND_SPEED,
-  GLIDE_DURATION,
   GLIDE_EXPIRY_GRACE_SEC,
   GLIDE_SKY_HOP_SCORE_BONUS,
   isCollectibleVerticallyReachable,
@@ -119,18 +115,14 @@ import {
   SKY_PLATFORM_DROPOFF_GRACE_SEC,
   SKYDOME_RADIUS,
   SLIDE_DURATION,
-  SLOWMO_DURATION,
   STAGES,
   stepContinueCountdown,
   stepGlideVerticalPhysics,
   STORAGE_KEYS,
-  SUPER_MAGNET_DURATION,
-  SUPER_MAGNET_PULL_DIST_SQ,
   testSweptRelativeS,
   TRACK_WIDTH,
   type WebGLQualityBudget,
   ZONE_LENGTH,
-  ZOOMIES_DURATION,
   ZOOMIES_SMASH_SCORE_BONUS,
 } from './config';
 import {
@@ -151,6 +143,7 @@ import {
   saveStampProfile,
   unlockPowerInProfile,
   unlockSlot2InProfile,
+  upgradePowerInProfile,
 } from './Progression';
 import type {
   AccessoryDef,
@@ -163,6 +156,7 @@ import type {
   MissionKind,
   MissionProgressState,
   PaceMode,
+  PowerLevelStats,
   PowerLoadoutProfile,
   PowerUpId,
   ResumeCountdownMode,
@@ -604,6 +598,7 @@ export class GameEngine {
       onEquipPowerSlot: (slotIndex, power) => this.equipPowerToSlot(slotIndex, power),
       onUnlockSlot2: (instantTest) => this.unlockSlot2(instantTest),
       onUnlockPower: (power, instantTest) => this.unlockPower(power, instantTest),
+      onUpgradePower: (power) => this.upgradePower(power),
       onSwapPowerSlot: () => this.swapActivePowerSlot(),
       onActivatePower: () => this.activatePowerUp(),
       onSelectStage: (stage) => this.selectStage(stage),
@@ -845,6 +840,12 @@ export class GameEngine {
     this.devFreezeMotion = freeze;
     this.applyChaseCamera(0, true);
     this.updateLightsAround(this.totoroWorldPos);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  public triggerDevSeedBank(bones: number): void {
+    this.bank.bones = Math.max(0, Math.floor(bones));
+    this.saveBank();
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
@@ -1194,6 +1195,29 @@ export class GameEngine {
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
+  private getPowerLevel(id: PowerUpId): number {
+    return this.powerProfile.powerLevels[id] ?? 1;
+  }
+
+  private getPowerStats(id: PowerUpId): PowerLevelStats {
+    return getPowerStatsForLevel(id, this.getPowerLevel(id));
+  }
+
+  private upgradePower(powerId: PowerUpId): void {
+    const res = upgradePowerInProfile(this.powerProfile, powerId, this.bank.bones);
+    if (!res.upgraded) return;
+    this.powerProfile = res.profile;
+    this.bank.bones = res.remainingBones;
+    this.saveBank();
+    savePowerLoadoutProfile(this.powerProfile);
+    this.sound.unlock();
+    this.sound.playUpgradeLevelUp();
+    if (this.state === 'READY') {
+      this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
+    }
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
   private chargePower(amount: number): void {
     const selectedId = this.getSelectedPowerId();
     const result = accumulatePowerCharge(
@@ -1245,6 +1269,7 @@ export class GameEngine {
     }
     const selectedId = this.getSelectedPowerId();
     const def = getPowerUpDef(selectedId);
+    const stats = this.getPowerStats(selectedId);
     if (
       this.state !== 'PLAYING' ||
       this.isAnySuperpowerActive() ||
@@ -1257,7 +1282,7 @@ export class GameEngine {
     this.sound.playPowerActivate(selectedId);
 
     if (selectedId === 'magnet') {
-      this.superMagnetTimer = def.duration;
+      this.superMagnetTimer = stats.duration;
       this.excitedTimer = Math.max(this.excitedTimer, 2.5);
       this.particles.spawnTreatBurst(this.totoroWorldPos, 0xff8a3d);
       this.hud.spawnPopup(
@@ -1267,12 +1292,12 @@ export class GameEngine {
         1.22
       );
     } else if (selectedId === 'bark') {
-      this.barkTimer = def.duration;
+      this.barkTimer = stats.duration;
       this.barkRingAccum = 0;
       this.barkPoseTimer = 0.42;
       this.barkBlastComboCount = 0;
       this.barkBlastSfxCooldown = BARK_BLAST_SFX_COOLDOWN;
-      this.excitedTimer = Math.max(this.excitedTimer, def.duration);
+      this.excitedTimer = Math.max(this.excitedTimer, stats.duration);
       this.dangerLevel = 0;
       this.dangerTimer = 0;
       this.tripShockTimer = 0;
@@ -1288,8 +1313,8 @@ export class GameEngine {
         1.25
       );
     } else if (selectedId === 'bubble') {
-      this.bubbleTimer = def.duration;
-      this.bubbleHitsLeft = BUBBLE_MAX_HITS;
+      this.bubbleTimer = stats.duration;
+      this.bubbleHitsLeft = stats.maxHits;
       this.bubbleIFrames = 0;
       this.excitedTimer = Math.max(this.excitedTimer, 2.5);
       this.dangerLevel = 0;
@@ -1300,15 +1325,15 @@ export class GameEngine {
       this.totoro.setBubbleShieldVisual(this.bubbleHitsLeft, this.elapsed, 0);
       this.particles.spawnBubbleBurst(this.totoroWorldPos, false);
       this.hud.spawnPopup(
-        '🫧 BUBBLE GUARD! +1×',
+        stats.maxHits >= 3 ? '🫧 3-HIT BUBBLE! +1×' : '🫧 BUBBLE GUARD! +1×',
         '#22d3ee',
         this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
         1.22
       );
     } else if (selectedId === 'slowmo') {
-      this.slowmoTimer = def.duration;
+      this.slowmoTimer = stats.duration;
       this.slowmoTrailAccum = 0;
-      this.timeScale = computeSlowmoTimeScale(this.slowmoTimer, SLOWMO_DURATION);
+      this.timeScale = computeSlowmoTimeScale(this.slowmoTimer, stats.duration);
       this.excitedTimer = Math.max(this.excitedTimer, 2.0);
       this.cameraShake = Math.max(this.cameraShake, 0.16);
       this.totoro.triggerSquash(1.12, 0.88, 1.08);
@@ -1322,7 +1347,7 @@ export class GameEngine {
         1.22
       );
     } else if (selectedId === 'glide') {
-      this.glideTimer = def.duration;
+      this.glideTimer = stats.duration;
       this.glideHovering = true;
       this.glideDiveSlidePending = false;
       this.glideLandingGraceTimer = 0;
@@ -1344,7 +1369,7 @@ export class GameEngine {
         1.22
       );
     } else if (selectedId === 'burrow') {
-      this.burrowTimer = def.duration;
+      this.burrowTimer = stats.duration;
       this.burrowPopupGraceTimer = 0;
       this.burrowTrailAccum = 0;
       this.burrowTreasureAccum = 0;
@@ -1353,7 +1378,7 @@ export class GameEngine {
       this.velY = 0;
       this.slideTimer = 0;
       this.jumpBufferTimer = 0;
-      this.excitedTimer = Math.max(this.excitedTimer, def.duration);
+      this.excitedTimer = Math.max(this.excitedTimer, stats.duration);
       this.dangerLevel = 0;
       this.dangerTimer = 0;
       this.tripShockTimer = 0;
@@ -1368,8 +1393,8 @@ export class GameEngine {
         1.22
       );
     } else {
-      this.zoomiesTimer = def.duration;
-      this.excitedTimer = Math.max(this.excitedTimer, def.duration);
+      this.zoomiesTimer = stats.duration;
+      this.excitedTimer = Math.max(this.excitedTimer, stats.duration);
       this.dangerLevel = 0;
       this.dangerTimer = 0;
       this.tripShockTimer = 0;
@@ -2415,6 +2440,7 @@ export class GameEngine {
               salmonAlreadyFoundThisCast: this.burrowSalmonFoundThisCast,
               scoreMultiplier: mult,
               bankMultiplier: bankMult,
+              treasureBones: this.getPowerStats('burrow').treasureBones,
             });
             // Keep powerCharge strictly paused while Burrow is active (do NOT call chargePower)
             this.bones += dig.runBoneGain;
@@ -2517,7 +2543,10 @@ export class GameEngine {
         );
       }
     }
-    this.timeScale = computeSlowmoTimeScale(this.slowmoTimer, SLOWMO_DURATION);
+    this.timeScale = computeSlowmoTimeScale(
+      this.slowmoTimer,
+      this.getPowerStats('slowmo').duration
+    );
     const worldDt = realDt * this.timeScale;
     this.worldElapsed += worldDt;
     this.runTime += worldDt;
@@ -4521,7 +4550,7 @@ export class GameEngine {
     const bankMult = this.getTreatBankMultiplier();
     const superMagnetActive = this.superMagnetTimer > 0;
     const pullDistSq = superMagnetActive
-      ? SUPER_MAGNET_PULL_DIST_SQ
+      ? this.getPowerStats('magnet').pullDistSq
       : this.magnetTimer > 0
         ? CHICKEN_MAGNET_PULL_DIST_SQ
         : 0;
@@ -5322,25 +5351,26 @@ export class GameEngine {
         slot2Unlocked: this.powerProfile.slot2Unlocked,
         equippedLoadout: [...this.powerProfile.equippedLoadout] as [PowerUpId, PowerUpId],
         unlockedPowers: [...this.powerProfile.unlockedPowers],
+        powerLevels: { ...this.powerProfile.powerLevels },
       },
       activePowerIndex: this.powerProfile.slot2Unlocked ? this.activePowerIndex : 0,
       selectedPower: this.getSelectedPowerId(),
       powerCharge: this.powerCharge,
       powerChargeMax: getPowerUpDef(this.getSelectedPowerId()).chargeBones,
       zoomiesTimer: this.zoomiesTimer,
-      zoomiesMax: ZOOMIES_DURATION,
+      zoomiesMax: this.getPowerStats('zoomies').duration,
       barkTimer: this.barkTimer,
-      barkMax: BARK_DURATION,
+      barkMax: this.getPowerStats('bark').duration,
       bubbleTimer: this.bubbleTimer,
-      bubbleMax: BUBBLE_DURATION,
+      bubbleMax: this.getPowerStats('bubble').duration,
       bubbleHitsLeft: this.isBubbleActive() ? this.bubbleHitsLeft : 0,
       slowmoTimer: this.slowmoTimer,
-      slowmoMax: SLOWMO_DURATION,
+      slowmoMax: this.getPowerStats('slowmo').duration,
       glideTimer: this.glideTimer,
-      glideMax: GLIDE_DURATION,
+      glideMax: this.getPowerStats('glide').duration,
       glideHovering: this.glideTimer > 0 && this.glideHovering,
       burrowTimer: this.burrowTimer,
-      burrowMax: BURROW_DURATION,
+      burrowMax: this.getPowerStats('burrow').duration,
       score: this.score,
       bestScore: this.bestScore,
       distance: this.distance,
@@ -5353,7 +5383,7 @@ export class GameEngine {
       magnetTimer: this.magnetTimer,
       magnetMax: CHICKEN_MAGNET_DURATION,
       superMagnetTimer: this.superMagnetTimer,
-      superMagnetMax: SUPER_MAGNET_DURATION,
+      superMagnetMax: this.getPowerStats('magnet').duration,
       multiplierTimer: this.multiplierTimer,
       multiplierMax: SALMON_MULT_DURATION,
       junctionPrompt: {

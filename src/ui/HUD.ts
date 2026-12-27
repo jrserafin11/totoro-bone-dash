@@ -3,15 +3,18 @@ import {
   ACCESSORIES,
   PACE_PRESETS,
   PLAYABLE_BIOMES,
+  POWER_MAX_LEVEL,
   POWER_UPS,
   SLOT_2_UNLOCK_COST,
   STAGES,
   STAMP_CARD_SLOTS,
   clamp,
   getPowerChargeDisplay,
+  getPowerStatsForLevel,
   getPowerUpDef,
+  getPowerUpgradeCost,
 } from '../game/config';
-import { formatMissionReward } from '../game/Progression';
+import { canAffordAnyPowerAction, formatMissionReward } from '../game/Progression';
 import type {
   AccessoryDef,
   AccessoryId,
@@ -20,6 +23,8 @@ import type {
   CaptureReason,
   HudSnapshot,
   PaceMode,
+  PowerLevelStats,
+  PowerUpDef,
   PowerUpId,
   StageDef,
   StageId,
@@ -31,6 +36,7 @@ export interface HudCallbacks {
   onEquipPowerSlot: (slotIndex: 0 | 1, power: PowerUpId) => void;
   onUnlockSlot2: (instantTest: boolean) => void;
   onUnlockPower: (power: PowerUpId, instantTest: boolean) => void;
+  onUpgradePower: (power: PowerUpId) => void;
   onSwapPowerSlot: () => void;
   onActivatePower: () => void;
   onSelectStage: (stage: StageId) => void;
@@ -79,6 +85,7 @@ export class HUD {
   private readonly stagesRailBadge: HTMLSpanElement;
   private readonly powerRailBtn: HTMLButtonElement;
   private readonly powerRailIcon: HTMLSpanElement;
+  private readonly powerRailDot: HTMLSpanElement;
   private readonly paceRailBadge: HTMLSpanElement;
 
   private activeReadyModal: ReadyModalId | null = null;
@@ -376,10 +383,12 @@ export class HUD {
     this.powerRailBtn.innerHTML = `
       <div class="rail-tile rail-power">
         <span class="rail-icon" id="rail-power-icon">${renderPowerIcon('magnet', 'power-badge-rail')}</span>
+        <span class="rail-power-dot hidden" id="rail-power-dot" aria-hidden="true"></span>
       </div>
       <span class="rail-label">Power</span>
     `;
     this.powerRailIcon = this.powerRailBtn.querySelector('#rail-power-icon')!;
+    this.powerRailDot = this.powerRailBtn.querySelector('#rail-power-dot')!;
     this.powerRailBtn.addEventListener('click', () => this.openReadyModal('power'));
 
     const paceBtn = document.createElement('button');
@@ -1144,6 +1153,10 @@ export class HUD {
       this.powerRailBtn.classList.toggle('is-slowmo', slot1Power === 'slowmo');
       this.powerRailBtn.classList.toggle('is-glide', slot1Power === 'glide');
       this.powerRailBtn.classList.toggle('is-burrow', slot1Power === 'burrow');
+      this.powerRailDot.classList.toggle(
+        'hidden',
+        !canAffordAnyPowerAction(snapshot.powerProfile, snapshot.bank.bones)
+      );
 
       this.paceRailBadge.textContent =
         snapshot.pace === 'turbo' ? 'Turbo' : snapshot.pace === 'chill' ? 'Chill' : 'Classic';
@@ -1967,7 +1980,8 @@ export class HUD {
       this.editingPowerSlot = 0;
     }
 
-    const key = `${bank.bones}:${prof.slot2Unlocked ? 1 : 0}:${prof.equippedLoadout.join(',')}:${prof.unlockedPowers.join(',')}:${this.editingPowerSlot}`;
+    const levelsKey = POWER_UPS.map((p) => prof.powerLevels[p.id] ?? 1).join(',');
+    const key = `${bank.bones}:${prof.slot2Unlocked ? 1 : 0}:${prof.equippedLoadout.join(',')}:${prof.unlockedPowers.join(',')}:${levelsKey}:${this.editingPowerSlot}`;
     if (key === this.lastPowerModalKey) return;
     this.lastPowerModalKey = key;
 
@@ -2066,11 +2080,24 @@ export class HUD {
           : '';
 
       if (isPowerUnlocked) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `picker-option power-card${isEquippedEditingSlot ? ' is-active' : ''}${isEquippedOtherSlot ? ' is-equipped-other' : ''}`;
-        btn.dataset.power = def.id;
-        btn.innerHTML = `
+        const level = Math.max(1, Math.min(POWER_MAX_LEVEL, prof.powerLevels[def.id] ?? 1));
+        const isMax = level >= POWER_MAX_LEVEL;
+        const stats = getPowerStatsForLevel(def.id, level);
+        const upgradeCost = getPowerUpgradeCost(level);
+        const canAffordUpgrade = upgradeCost !== null && bank.bones >= upgradeCost;
+        const liveDesc = this.formatLivePowerDesc(def, stats, level);
+        const pillExtra = def.id === 'bubble' && stats.maxHits >= 3 ? ' • 3 HITS' : '';
+        const pipsHtml = Array.from({ length: POWER_MAX_LEVEL }, (_, idx) => {
+          const filled = idx < level;
+          return `<span class="power-pip${filled ? ' is-filled' : ''}${isMax ? ' is-max' : ''}"></span>`;
+        }).join('');
+
+        const card = document.createElement('div');
+        card.setAttribute('role', 'button');
+        card.tabIndex = 0;
+        card.className = `picker-option power-card${isEquippedEditingSlot ? ' is-active' : ''}${isEquippedOtherSlot ? ' is-equipped-other' : ''}${isMax ? ' is-maxed' : ''}`;
+        card.dataset.power = def.id;
+        card.innerHTML = `
           <span class="po-icon po-icon-badge">${renderPowerIcon(def.id, 'power-badge-modal')}</span>
           <div class="po-body">
             <div class="po-head">
@@ -2078,15 +2105,56 @@ export class HUD {
                 <span class="po-name">${def.name}</span>
                 ${slotBadge}
               </div>
-              <span class="po-pill">🦴 ${def.chargeBones} • ${def.duration.toFixed(1)}s</span>
+              <span class="po-pill">🦴 ${def.chargeBones} • ${stats.duration.toFixed(1)}s${pillExtra}</span>
             </div>
-            <div class="po-desc">${def.desc}</div>
+            <div class="power-level-row">
+              <div class="power-pips" aria-label="Level ${level} of ${POWER_MAX_LEVEL}">${pipsHtml}</div>
+              <span class="power-level-tag${isMax ? ' is-max' : ''}">${isMax ? '★ MAX' : `LV ${level}/${POWER_MAX_LEVEL}`}</span>
+            </div>
+            <div class="po-desc">${liveDesc}</div>
           </div>
         `;
-        btn.addEventListener('click', () => {
+        card.addEventListener('click', () => {
           this.callbacks.onEquipPowerSlot(this.editingPowerSlot, def.id);
         });
-        this.powerList.appendChild(btn);
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            this.callbacks.onEquipPowerSlot(this.editingPowerSlot, def.id);
+          }
+        });
+
+        const strip = document.createElement('div');
+        strip.className = 'power-upgrade-strip';
+        if (isMax || upgradeCost === null) {
+          const maxedBadge = document.createElement('span');
+          maxedBadge.className = 'power-max-badge';
+          maxedBadge.textContent = '★ MAXED OUT!';
+          strip.appendChild(maxedBadge);
+        } else {
+          const preview = document.createElement('span');
+          preview.className = 'power-next-preview';
+          preview.textContent = this.formatPowerNextPreview(def.id, level + 1);
+
+          const upgBtn = document.createElement('button');
+          upgBtn.type = 'button';
+          upgBtn.id = `btn-upgrade-power-${def.id}`;
+          upgBtn.className = `power-upgrade-btn ${canAffordUpgrade ? 'can-buy' : 'is-disabled'}`;
+          upgBtn.disabled = !canAffordUpgrade;
+          upgBtn.textContent = `⬆ LV ${level + 1} · ${upgradeCost} 🦴`;
+          upgBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.lastPowerModalKey = '';
+            this.callbacks.onUpgradePower(def.id);
+          });
+          upgBtn.addEventListener('keydown', (e) => {
+            e.stopPropagation();
+          });
+
+          strip.append(preview, upgBtn);
+        }
+        card.querySelector('.po-body')!.appendChild(strip);
+        this.powerList.appendChild(card);
       } else {
         const cost = Math.max(0, def.unlockCost ?? 0);
         const canAffordPower = bank.bones >= cost;
@@ -2135,6 +2203,35 @@ export class HUD {
         this.powerList.appendChild(card);
       }
     }
+  }
+
+  private formatPowerNextPreview(id: PowerUpId, nextLevel: number): string {
+    const nextStats = getPowerStatsForLevel(id, nextLevel);
+    const curStats = getPowerStatsForLevel(id, nextLevel - 1);
+    if (id === 'magnet') {
+      return `Next: ${nextStats.duration.toFixed(1)}s · wider pull`;
+    }
+    if (id === 'bubble' && nextStats.maxHits > curStats.maxHits) {
+      return `Next: 3 HITS · ${nextStats.duration.toFixed(1)}s!`;
+    }
+    if (id === 'burrow' && nextStats.treasureBones > curStats.treasureBones) {
+      return `Next: +${nextStats.treasureBones} 🦴/dig · ${nextStats.duration.toFixed(1)}s!`;
+    }
+    return `Next: ${nextStats.duration.toFixed(1)}s`;
+  }
+
+  private formatLivePowerDesc(def: PowerUpDef, stats: PowerLevelStats, level: number): string {
+    let text = def.desc.replace(`${def.duration.toFixed(1)}s`, `${stats.duration.toFixed(1)}s`);
+    if (def.id === 'bubble' && stats.maxHits >= 3) {
+      text = text.replace('2-hit', `${stats.maxHits}-hit`);
+    }
+    if (def.id === 'burrow' && stats.treasureBones >= 4) {
+      text = text.replace('golden 🦴', `+${stats.treasureBones} golden 🦴`);
+    }
+    if (def.id === 'magnet' && level > 1) {
+      text = `${stats.duration.toFixed(1)}s wider vacuum pulls nearby bones, chickens & salmon!`;
+    }
+    return text;
   }
 
   private formatCost(acc: AccessoryDef): string {

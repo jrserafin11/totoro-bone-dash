@@ -81,10 +81,19 @@ export interface PowerUpDef {
   accentColor: string;
 }
 
+export interface PowerLevelStats {
+  level: number;
+  duration: number;
+  pullDistSq: number;
+  maxHits: number;
+  treasureBones: number;
+}
+
 export interface PowerLoadoutProfile {
   slot2Unlocked: boolean;
   equippedLoadout: [PowerUpId, PowerUpId];
   unlockedPowers: PowerUpId[];
+  powerLevels: Record<PowerUpId, number>;
 }
 
 export type ObstacleKind =

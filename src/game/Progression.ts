@@ -1,4 +1,12 @@
-import { getPowerUpDef, PLAYABLE_BIOMES, POWER_UPS, SLOT_2_UNLOCK_COST, STORAGE_KEYS } from './config';
+import {
+  getPowerUpDef,
+  getPowerUpgradeCost,
+  PLAYABLE_BIOMES,
+  POWER_MAX_LEVEL,
+  POWER_UPS,
+  SLOT_2_UNLOCK_COST,
+  STORAGE_KEYS,
+} from './config';
 import type {
   ActiveMission,
   BiomeId,
@@ -509,12 +517,33 @@ function normalizeDistinctLoadout(
   return [s1, s2];
 }
 
+export function createDefaultPowerLevels(): Record<PowerUpId, number> {
+  const levels = {} as Record<PowerUpId, number>;
+  for (const def of POWER_UPS) {
+    levels[def.id] = 1;
+  }
+  return levels;
+}
+
+function normalizePowerLevels(raw?: Partial<Record<PowerUpId, unknown>>): Record<PowerUpId, number> {
+  const levels = createDefaultPowerLevels();
+  if (!raw || typeof raw !== 'object') return levels;
+  for (const def of POWER_UPS) {
+    const value = Number(raw[def.id]);
+    if (Number.isFinite(value)) {
+      levels[def.id] = Math.max(1, Math.min(POWER_MAX_LEVEL, Math.floor(value)));
+    }
+  }
+  return levels;
+}
+
 export function loadPowerLoadoutProfile(): PowerLoadoutProfile {
   const defaultUnlocked = getDefaultUnlockedPowers();
   const fallback: PowerLoadoutProfile = {
     slot2Unlocked: false,
     equippedLoadout: ['magnet', 'zoomies'],
     unlockedPowers: [...defaultUnlocked],
+    powerLevels: createDefaultPowerLevels(),
   };
 
   if (!hasLocalStorage()) return fallback;
@@ -549,6 +578,7 @@ export function loadPowerLoadoutProfile(): PowerLoadoutProfile {
       slot2Unlocked: Boolean(parsed.slot2Unlocked),
       equippedLoadout,
       unlockedPowers,
+      powerLevels: normalizePowerLevels(parsed.powerLevels),
     };
   } catch {
     return fallback;
@@ -615,6 +645,75 @@ export function unlockPowerInProfile(
     bank.bones -= cost;
   }
   profile.unlockedPowers.push(powerId);
+  profile.powerLevels = normalizePowerLevels(profile.powerLevels);
   return true;
+}
+
+export interface PowerUpgradeResult {
+  upgraded: boolean;
+  profile: PowerLoadoutProfile;
+  remainingBones: number;
+  newLevel: number;
+  costPaid: number;
+}
+
+export function upgradePowerInProfile(
+  profile: PowerLoadoutProfile,
+  id: PowerUpId,
+  bankedBones: number
+): PowerUpgradeResult {
+  const levels = normalizePowerLevels(profile.powerLevels);
+  const currentLevel = levels[id] ?? 1;
+  const cost = getPowerUpgradeCost(currentLevel);
+
+  if (!profile.unlockedPowers.includes(id) || currentLevel >= POWER_MAX_LEVEL || cost === null || bankedBones < cost) {
+    return {
+      upgraded: false,
+      profile,
+      remainingBones: bankedBones,
+      newLevel: currentLevel,
+      costPaid: 0,
+    };
+  }
+
+  const nextLevel = currentLevel + 1;
+  const nextProfile: PowerLoadoutProfile = {
+    slot2Unlocked: profile.slot2Unlocked,
+    equippedLoadout: [profile.equippedLoadout[0], profile.equippedLoadout[1]],
+    unlockedPowers: [...profile.unlockedPowers],
+    powerLevels: {
+      ...levels,
+      [id]: nextLevel,
+    },
+  };
+
+  return {
+    upgraded: true,
+    profile: nextProfile,
+    remainingBones: bankedBones - cost,
+    newLevel: nextLevel,
+    costPaid: cost,
+  };
+}
+
+export function canAffordAnyPowerAction(profile: PowerLoadoutProfile, bankedBones: number): boolean {
+  if (!profile.slot2Unlocked && bankedBones >= SLOT_2_UNLOCK_COST) {
+    return true;
+  }
+  const levels = normalizePowerLevels(profile.powerLevels);
+  for (const def of POWER_UPS) {
+    if (!profile.unlockedPowers.includes(def.id)) {
+      const unlockCost = Math.max(0, def.unlockCost ?? 0);
+      if (unlockCost > 0 && bankedBones >= unlockCost) {
+        return true;
+      }
+      continue;
+    }
+    const upgradeCost = getPowerUpgradeCost(levels[def.id] ?? 1);
+    if (upgradeCost !== null && bankedBones >= upgradeCost) {
+      return true;
+    }
+  }
+  return false;
 }
 

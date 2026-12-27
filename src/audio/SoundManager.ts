@@ -1048,6 +1048,49 @@ export class SoundManager {
     osc.stop(now + duration + 0.02);
   }
 
+  public playUpgradeLevelUp(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dest = this.getSfxDestination(ctx);
+    // Joyful ascending cartoon arpeggio (C5 -> E5 -> G5 -> C6)
+    const notes = [
+      { freq: 523.25, offset: 0.0, dur: 0.14, vol: 0.13 },
+      { freq: 659.25, offset: 0.065, dur: 0.15, vol: 0.14 },
+      { freq: 783.99, offset: 0.13, dur: 0.18, vol: 0.15 },
+      { freq: 1046.5, offset: 0.2, dur: 0.34, vol: 0.17 },
+    ];
+    for (const note of notes) {
+      const start = now + note.offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(note.freq * 0.98, start);
+      osc.frequency.exponentialRampToValueAtTime(note.freq, start + 0.03);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(note.vol, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + note.dur);
+      osc.connect(gain).connect(dest);
+      osc.start(start);
+      osc.stop(start + note.dur + 0.03);
+    }
+
+    // Crisp sparkle sine overtone on the top note
+    const sparkStart = now + 0.2;
+    const sparkOsc = ctx.createOscillator();
+    const sparkGain = ctx.createGain();
+    sparkOsc.type = 'sine';
+    sparkOsc.frequency.setValueAtTime(1567.98, sparkStart);
+    sparkOsc.frequency.exponentialRampToValueAtTime(2093.0, sparkStart + 0.28);
+    sparkGain.gain.setValueAtTime(0.001, sparkStart);
+    sparkGain.gain.linearRampToValueAtTime(0.08, sparkStart + 0.02);
+    sparkGain.gain.exponentialRampToValueAtTime(0.001, sparkStart + 0.32);
+    sparkOsc.connect(sparkGain).connect(dest);
+    sparkOsc.start(sparkStart);
+    sparkOsc.stop(sparkStart + 0.35);
+  }
+
   private playNoise(duration: number, filterFreq: number, volume: number): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;

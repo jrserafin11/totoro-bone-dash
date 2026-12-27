@@ -67,6 +67,11 @@ if (import.meta.env.DEV) {
     const play = params.get('play') === '1';
     window.setTimeout(() => engine.triggerDevDetour(devDetour, side, !play), 120);
   }
+  const devPowerBonesRaw = params.get('devPowerBones');
+  if (devPowerBonesRaw !== null && Number.isFinite(Number(devPowerBonesRaw))) {
+    const seededBones = Number(devPowerBonesRaw);
+    window.setTimeout(() => engine.triggerDevSeedBank(seededBones), 120);
+  }
 }
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
