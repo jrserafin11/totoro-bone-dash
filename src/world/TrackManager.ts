@@ -2,8 +2,14 @@ import * as THREE from 'three';
 import {
   claimScheduledSpecialTreat,
   cloneTreatSchedule,
+  computeEndgameIntensity,
   computeObstacleRowSpacing,
   computePostTurnSafeRunway,
+  computeRowPatternWeights,
+  ENDGAME_THREE_LANE_MIN_INTENSITY,
+  isObstacleRowSolvable,
+  type PrevRowSolvabilityContext,
+  type RowLaneSlot,
   createInitialTreatSchedule,
   DETOUR_EXIT_SAFE_RUNWAY_M,
   DETOUR_FIRST_MAX_M,
@@ -5650,16 +5656,21 @@ export class TrackManager {
         hasSteamVentGauntlet
           ? createSteamVentObstacle(gS, gLane, gX, span)
           : createSprinklerObstacle(gS, gLane, gX, span);
+      let gauntletPrevRow: { lanes: [RowLaneSlot, RowLaneSlot, RowLaneSlot]; s: number } | null = null;
       while (cursor < eventStart - 12) {
-        cursor = this.spawnObstaclePatternRow(
+        const rowS = cursor;
+        const res = this.spawnObstaclePatternRow(
           segment,
           cursor,
           pathDist,
           treatSchedule,
           false,
           false,
-          false
+          false,
+          gauntletPrevRow
         );
+        cursor = res.nextS;
+        gauntletPrevRow = { lanes: res.rowLanes, s: rowS };
         rowIdx++;
       }
 
@@ -5805,6 +5816,7 @@ export class TrackManager {
     if (reservedClearZones.length === 0 && !hasParkSetPiece && allowIncoming && !segment.isQuickTurn) {
       const farS = segment.junctionKind === 'straight' ? segment.length - 6 : segment.length - 10;
       const absDist = pathDist + farS;
+      const segIntensity = computeEndgameIntensity(absDist, this.pace);
       const allowBallHere = !isFirst && absDist >= preset.ballStartDist;
 
       const isAlley = segment.biome === 'alley';
@@ -5825,22 +5837,22 @@ export class TrackManager {
             const previewSpeed = getOncomingHazardSpeed('rccar', absDist, this.pace);
             const previewMeetS =
               farS * (this.currentSpeed / Math.max(1, this.currentSpeed + previewSpeed));
-            if (previewMeetS - ONCOMING_CLEARANCE_PAD > 22 && Math.random() < 0.34) {
+            if (previewMeetS - ONCOMING_CLEARANCE_PAD > 22 && Math.random() < 0.34 + 0.16 * segIntensity) {
               chosenKind = allowBallHere && Math.random() < 0.38 ? 'tennisball' : 'rccar';
             }
           }
-        } else if (Math.random() < 0.54) {
+        } else if (Math.random() < 0.54 + 0.16 * segIntensity) {
           chosenKind = allowBallHere && Math.random() < 0.42 ? 'tennisball' : 'rccar';
         }
       } else if (isAlley) {
-        if (Math.random() < 0.56) {
+        if (Math.random() < 0.56 + 0.16 * segIntensity) {
           chosenKind = 'trashcan';
         }
       } else if (isAlps) {
-        if (Math.random() < 0.56) {
+        if (Math.random() < 0.56 + 0.16 * segIntensity) {
           chosenKind = Math.random() < 0.60 ? 'penguin' : 'snowball';
         }
-      } else if (allowBallHere && Math.random() < 0.46) {
+      } else if (allowBallHere && Math.random() < 0.46 + 0.18 * segIntensity) {
         // Pure Wild West Canyon oncoming hazards (zero suburban tennis balls!)
         chosenKind = Math.random() < 0.60 ? 'rollingboulder' : 'minecart';
       }
@@ -5988,6 +6000,7 @@ export class TrackManager {
     const hasSkyDrops =
       segment.biome === 'canyon' || segment.biome === 'alley' || segment.biome === 'alps';
     let deferredAnvil = false;
+    let prevRowState: { lanes: [RowLaneSlot, RowLaneSlot, RowLaneSlot]; s: number } | null = null;
     while (cursor < endSafeS - 4) {
       if (pendingOncomingReward && cursor >= pendingOncomingReward.treatS) {
         const rewardLaneFree = !this.isLaneBlockedByLayer2(
@@ -6027,6 +6040,7 @@ export class TrackManager {
           ([z0, z1]) => cursor >= z0 - 2.5 && cursor <= z1 + 2.5
         );
         cursor = hitZone ? hitZone[1] + 4.5 : cursor + 6;
+        prevRowState = null;
         continue;
       }
 
@@ -6035,6 +6049,7 @@ export class TrackManager {
           deferredAnvil = true;
         }
         cursor = Math.max(cursor + 8, clearMaxS + 6);
+        prevRowState = null;
         rowIdx++;
         continue;
       }
@@ -6057,15 +6072,19 @@ export class TrackManager {
         !hasParkSetPiece &&
         rowIdx === 0 &&
         cursor <= sprinklerEndLimit;
-      cursor = this.spawnObstaclePatternRow(
+      const rowS = cursor;
+      const rowRes = this.spawnObstaclePatternRow(
         segment,
         cursor,
         pathDist,
         treatSchedule,
         forceAnvil,
         forceSprinkler,
-        isGentleOpeningRow
+        isGentleOpeningRow,
+        prevRowState
       );
+      cursor = rowRes.nextS;
+      prevRowState = { lanes: rowRes.rowLanes, s: rowS };
       rowIdx++;
     }
 
@@ -6118,10 +6137,10 @@ export class TrackManager {
     treatSchedule: TreatScheduleState,
     forceAnvil = false,
     forceSprinkler = false,
-    isGentleOpeningRow = false
-  ): number {
+    isGentleOpeningRow = false,
+    prevRow: { lanes: [RowLaneSlot, RowLaneSlot, RowLaneSlot]; s: number } | null = null
+  ): { nextS: number; rowLanes: [RowLaneSlot, RowLaneSlot, RowLaneSlot] } {
     const absDist = pathDist + s;
-    const isPark = segment.biome === 'park';
     const isCanyon = segment.biome === 'canyon';
     const isAlley = segment.biome === 'alley';
     const isAlps = segment.biome === 'alps';
@@ -6270,21 +6289,106 @@ export class TrackManager {
     const rowSpacing = computeObstacleRowSpacing(this.pace, absDist);
     const spacing =
       rowSpacing.min + Math.random() * (rowSpacing.max - rowSpacing.min);
+    const intensity = isGentleOpeningRow ? 0 : computeEndgameIntensity(absDist, this.pace);
+    const weights = computeRowPatternWeights(intensity);
+    const prevCtx: PrevRowSolvabilityContext | undefined = prevRow
+      ? {
+          lanes: prevRow.lanes,
+          gapMeters: s - prevRow.s,
+          runnerSpeed: this.currentSpeed,
+        }
+      : undefined;
+
+    const createStageJump = (
+      jS: number,
+      jLane: number,
+      jX: number,
+      spanLanes: 1 | 2
+    ): ObstacleInstance => {
+      if (isCanyon) return createCanyonJump(jS, jLane, jX, spanLanes);
+      if (isAlley) return createAlleyJump(jS, jLane, jX, spanLanes);
+      if (isAlps) return createAlpsJump(jS, jLane, jX, spanLanes);
+      if (spanLanes === 2) {
+        return Math.random() < 0.55
+          ? createParkConesObstacle(jS, jLane, jX, 2)
+          : createHurdleObstacle(jS, jLane, jX, 2);
+      }
+      const r = Math.random();
+      if (parkZone === 'meadow') {
+        return r < 0.45
+          ? createParkBenchObstacle(jS, jLane, jX)
+          : r < 0.75
+            ? createHydrantObstacle(jS, jLane, jX)
+            : createParkConesObstacle(jS, jLane, jX, 1);
+      }
+      if (parkZone === 'fitness') {
+        return r < 0.4
+          ? createHurdleObstacle(jS, jLane, jX, 1)
+          : r < 0.72
+            ? createParkConesObstacle(jS, jLane, jX, 1)
+            : createParkBenchObstacle(jS, jLane, jX);
+      }
+      return r < 0.35
+        ? createHydrantObstacle(jS, jLane, jX)
+        : r < 0.68
+          ? createParkBenchObstacle(jS, jLane, jX)
+          : createParkConesObstacle(jS, jLane, jX, 1);
+    };
+
+    const createStageSlide = (
+      oS: number,
+      oLane: number,
+      oX: number,
+      spanLanes: 1 | 2
+    ): ObstacleInstance => {
+      if (isCanyon) return createCanyonSlide(oS, oLane, oX, spanLanes);
+      if (isAlley) return createAlleySlide(oS, oLane, oX, spanLanes);
+      if (isAlps) return createAlpsSlide(oS, oLane, oX, spanLanes);
+      return createParkSlide(oS, oLane, oX, spanLanes);
+    };
+
+    const enforceSolvableSlots = (
+      slots: [RowLaneSlot, RowLaneSlot, RowLaneSlot]
+    ): [RowLaneSlot, RowLaneSlot, RowLaneSlot] => {
+      if (isObstacleRowSolvable(slots, prevCtx)) return slots;
+      const fixed: [RowLaneSlot, RowLaneSlot, RowLaneSlot] = [slots[0], slots[1], slots[2]];
+      for (let i = 0; i < 3; i++) {
+        if (fixed[i] === 'slide') {
+          fixed[i] = 'jump';
+        }
+      }
+      if (isObstacleRowSolvable(fixed, prevCtx)) return fixed;
+      for (let i = 0; i < 3; i++) {
+        if (fixed[i] !== 'layer2') {
+          fixed[i] = 'open';
+          break;
+        }
+      }
+      return fixed;
+    };
+
+    const rowSlots: [RowLaneSlot, RowLaneSlot, RowLaneSlot] = ['open', 'open', 'open'];
 
     // Strictly keep all ground obstacles, sprinklers/steamvents, and sky-drop anvils/pianos outside Layer 2 footprints
     if (segment.lanePlatforms.length > 0) {
       const freeLanes = [-1, 0, 1].filter(
         (l) => !this.isLaneBlockedByLayer2(segment.lanePlatforms, l, s, 4.5, 4.5)
       );
+      for (const l of [-1, 0, 1]) {
+        if (!freeLanes.includes(l)) {
+          rowSlots[l + 1] = 'layer2';
+        }
+      }
       if (freeLanes.length === 0) {
-        return s + Math.min(spacing, 12);
+        return { nextS: s + Math.min(spacing, 12), rowLanes: rowSlots };
       }
       if (freeLanes.length < 3) {
         if (freeLanes.length === 1) {
           const openLane = freeLanes[0];
           const centerX = LANE_OFFSETS[openLane + 1];
           const r = Math.random();
-          if (r < 0.35) {
+          const boneSkipChance = Math.max(0.16, 0.35 - 0.18 * intensity);
+          if (r < boneSkipChance) {
             // Pure ground bone / scheduled treat trail in the sole open ground lane
             this.spawnScheduledOrBones(
               segment,
@@ -6299,8 +6403,9 @@ export class TrackManager {
               2.4,
               0.55
             );
-          } else if ((safeSprinkler || safeSteamVent) && r < 0.58) {
+          } else if ((safeSprinkler || safeSteamVent) && r < boneSkipChance + 0.23) {
             const obs = makeSurfaceVent(s, openLane, centerX, 1);
+            rowSlots[openLane + 1] = 'jump';
             this.addObstacle(segment, obs);
             this.spawnScheduledOrBones(
               segment,
@@ -6317,15 +6422,8 @@ export class TrackManager {
               s
             );
           } else if (r < 0.72) {
-            const obs = isCanyon
-              ? createCanyonJump(s, openLane, centerX, 1)
-              : isAlley
-                ? createAlleyJump(s, openLane, centerX, 1)
-                : isAlps
-                  ? createAlpsJump(s, openLane, centerX, 1)
-                  : Math.random() < 0.5
-                    ? createParkBenchObstacle(s, openLane, centerX)
-                    : createHydrantObstacle(s, openLane, centerX);
+            rowSlots[openLane + 1] = 'jump';
+            const obs = createStageJump(s, openLane, centerX, 1);
             this.addObstacle(segment, obs);
             this.spawnScheduledOrBones(
               segment,
@@ -6342,68 +6440,187 @@ export class TrackManager {
               s
             );
           } else {
-            const obs = isCanyon
-              ? createCanyonSlide(s, openLane, centerX, 1)
-              : isAlley
-                ? createAlleySlide(s, openLane, centerX, 1)
-                : isAlps
-                  ? createAlpsSlide(s, openLane, centerX, 1)
-                  : createParkSlide(s, openLane, centerX, 1);
-            this.addObstacle(segment, obs);
-            this.spawnScheduledOrBones(
-              segment,
-              treatSchedule,
-              pathDist,
-              s,
-              openLane,
-              0.42,
-              openLane,
-              s - 2.4,
-              3,
-              2.4,
-              0.42
-            );
+            const candidate: [RowLaneSlot, RowLaneSlot, RowLaneSlot] = [
+              rowSlots[0],
+              rowSlots[1],
+              rowSlots[2],
+            ];
+            candidate[openLane + 1] = 'slide';
+            const resolved = enforceSolvableSlots(candidate);
+            rowSlots[openLane + 1] = resolved[openLane + 1];
+            if (rowSlots[openLane + 1] === 'slide') {
+              const obs = createStageSlide(s, openLane, centerX, 1);
+              this.addObstacle(segment, obs);
+              this.spawnScheduledOrBones(
+                segment,
+                treatSchedule,
+                pathDist,
+                s,
+                openLane,
+                0.42,
+                openLane,
+                s - 2.4,
+                3,
+                2.4,
+                0.42
+              );
+            } else {
+              const obs = createStageJump(s, openLane, centerX, 1);
+              this.addObstacle(segment, obs);
+              this.spawnScheduledOrBones(
+                segment,
+                treatSchedule,
+                pathDist,
+                s,
+                openLane,
+                Math.max(1.85, obs.maxY + 0.45),
+                openLane,
+                0,
+                0,
+                0,
+                0,
+                s
+              );
+            }
           }
-          return s + spacing;
+          return { nextS: s + spacing, rowLanes: rowSlots };
         }
+
         const shuffled =
           Math.random() < 0.5 ? [freeLanes[0], freeLanes[1]] : [freeLanes[1], freeLanes[0]];
         const obsLane = shuffled[0];
         const safeLane = shuffled[1];
         const obsX = LANE_OFFSETS[obsLane + 1];
+        const safeX = LANE_OFFSETS[safeLane + 1];
         const r = Math.random();
-        if (!underLayer3Skyway && !segment.isQuickTurn && (forceAnvil || (hasSkyDrops && r < 0.30))) {
-          this.addObstacle(segment, createSkyDrop(s, obsLane, obsX, true));
-        } else if (
-          (safeSprinkler || safeSteamVent) &&
-          (forceSprinkler || r < (absDist >= 400 ? 0.44 : 0.34))
+        const skyDropChance = 0.3 + 0.12 * intensity;
+        const ventChance = (absDist >= 400 ? 0.44 : 0.34) + 0.12 * intensity;
+
+        // Endgame 2-obstacle solvable ground puzzle across both open lanes alongside Layer 2
+        if (
+          !forceAnvil &&
+          !forceSprinkler &&
+          intensity >= ENDGAME_THREE_LANE_MIN_INTENSITY &&
+          Math.random() < weights.threeLane * 0.95 + weights.twoLane * 0.32
         ) {
+          const candidate: [RowLaneSlot, RowLaneSlot, RowLaneSlot] = [
+            rowSlots[0],
+            rowSlots[1],
+            rowSlots[2],
+          ];
+          const pRoll = Math.random();
+          if (pRoll < 0.38) {
+            candidate[obsLane + 1] = 'hard';
+            candidate[safeLane + 1] = 'jump';
+          } else if (pRoll < 0.72) {
+            candidate[obsLane + 1] = 'hard';
+            candidate[safeLane + 1] = 'slide';
+          } else {
+            candidate[obsLane + 1] = 'jump';
+            candidate[safeLane + 1] = 'slide';
+          }
+          const resolved = enforceSolvableSlots(candidate);
+          rowSlots[obsLane + 1] = resolved[obsLane + 1];
+          rowSlots[safeLane + 1] = resolved[safeLane + 1];
+          let treatLane = safeLane;
+          let treatY = 0.72;
+          for (const lane of [obsLane, safeLane]) {
+            const slot = rowSlots[lane + 1];
+            const lx = LANE_OFFSETS[lane + 1];
+            if (slot === 'hard') {
+              this.addObstacle(segment, createBlocker(s, lane, lx));
+            } else if (slot === 'jump') {
+              const jo = createStageJump(s, lane, lx, 1);
+              this.addObstacle(segment, jo);
+              treatLane = lane;
+              treatY = Math.max(1.85, jo.maxY + 0.45);
+            } else if (slot === 'slide') {
+              this.addObstacle(segment, createStageSlide(s, lane, lx, 1));
+              treatLane = lane;
+              treatY = 0.42;
+            }
+          }
+          this.spawnScheduledOrBones(
+            segment,
+            treatSchedule,
+            pathDist,
+            s,
+            treatLane,
+            treatY,
+            treatLane,
+            treatY < 1 ? s - 2.4 : 0,
+            treatY < 1 ? 3 : 0,
+            treatY < 1 ? 2.4 : 0,
+            treatY < 1 ? 0.42 : 0,
+            treatY >= 1 ? s : undefined
+          );
+          return { nextS: s + spacing, rowLanes: rowSlots };
+        }
+
+        if (
+          !underLayer3Skyway &&
+          !segment.isQuickTurn &&
+          (forceAnvil || (hasSkyDrops && r < skyDropChance))
+        ) {
+          rowSlots[obsLane + 1] = 'hard';
+          this.addObstacle(segment, createSkyDrop(s, obsLane, obsX, true));
+          this.spawnScheduledOrBones(
+            segment,
+            treatSchedule,
+            pathDist,
+            s,
+            safeLane,
+            0.72,
+            safeLane,
+            s - 2.4,
+            3,
+            2.4,
+            0.55
+          );
+          return { nextS: s + spacing, rowLanes: rowSlots };
+        }
+        if ((safeSprinkler || safeSteamVent) && (forceSprinkler || r < ventChance)) {
+          rowSlots[obsLane + 1] = 'jump';
           this.addObstacle(segment, makeSurfaceVent(s, obsLane, obsX, 1));
-        } else if (r < 0.62) {
-          const obs = isCanyon
-            ? createCanyonJump(s, obsLane, obsX, 1)
-            : isAlley
-              ? createAlleyJump(s, obsLane, obsX, 1)
-              : isAlps
-                ? createAlpsJump(s, obsLane, obsX, 1)
-                : Math.random() < 0.45
-                  ? createParkBenchObstacle(s, obsLane, obsX)
-                  : Math.random() < 0.55
-                    ? createHydrantObstacle(s, obsLane, obsX)
-                    : createHurdleObstacle(s, obsLane, obsX, 1);
-          this.addObstacle(segment, obs);
-        } else if (r < 0.80) {
-          const obs = isCanyon
-            ? createCanyonSlide(s, obsLane, obsX, 1)
-            : isAlley
-              ? createAlleySlide(s, obsLane, obsX, 1)
-              : isAlps
-                ? createAlpsSlide(s, obsLane, obsX, 1)
-                : createParkSlide(s, obsLane, obsX, 1);
-          this.addObstacle(segment, obs);
+          this.spawnScheduledOrBones(
+            segment,
+            treatSchedule,
+            pathDist,
+            s,
+            safeLane,
+            0.72,
+            safeLane,
+            s - 2.4,
+            3,
+            2.4,
+            0.55
+          );
+          return { nextS: s + spacing, rowLanes: rowSlots };
+        }
+
+        if (r < 0.62) {
+          rowSlots[obsLane + 1] = 'jump';
+          this.addObstacle(segment, createStageJump(s, obsLane, obsX, 1));
+        } else if (r < 0.8) {
+          const candidate: [RowLaneSlot, RowLaneSlot, RowLaneSlot] = [
+            rowSlots[0],
+            rowSlots[1],
+            rowSlots[2],
+          ];
+          candidate[obsLane + 1] = 'slide';
+          const resolved = enforceSolvableSlots(candidate);
+          rowSlots[obsLane + 1] = resolved[obsLane + 1];
+          if (rowSlots[obsLane + 1] === 'slide') {
+            this.addObstacle(segment, createStageSlide(s, obsLane, obsX, 1));
+          } else {
+            this.addObstacle(segment, createStageJump(s, obsLane, obsX, 1));
+          }
         } else {
+          rowSlots[obsLane + 1] = 'hard';
           this.addObstacle(segment, createBlocker(s, obsLane, obsX));
         }
+        // Extra safety check against unused vars
+        void safeX;
         this.spawnScheduledOrBones(
           segment,
           treatSchedule,
@@ -6417,28 +6634,141 @@ export class TrackManager {
           2.4,
           0.55
         );
-        return s + spacing;
+        return { nextS: s + spacing, rowLanes: rowSlots };
       }
     }
 
-    let roll = Math.random();
-    if (isGentleOpeningRow) {
-      // Gentle opening row: randomized single-lane jump (50%), slide (30%), or single blocker (20%)
-      roll = roll < 0.5 ? 0.4 : roll < 0.8 ? 0.65 : 0.82;
+    const roll = Math.random();
+    const skyDropProb = 0.28 + 0.14 * intensity;
+    const ventProb = (absDist >= 400 ? 0.44 : 0.34) + 0.12 * intensity;
+
+    if (
+      !isGentleOpeningRow &&
+      !forceAnvil &&
+      !forceSprinkler &&
+      weights.threeLane > 0 &&
+      Math.random() < weights.threeLane
+    ) {
+      // 3-lane Action-Required Solvable Puzzle Row (never 3 hard blockers!)
+      const templateRoll = Math.random();
+      const candidate: [RowLaneSlot, RowLaneSlot, RowLaneSlot] = ['open', 'open', 'open'];
+      let widePair: { pair: -0.5 | 0.5; kind: 'jump' | 'slide' } | null = null;
+
+      if (templateRoll < 0.22) {
+        // Thread the Needle: Hard | Slide | Hard
+        const [a, b, c] = this.shuffledLanes();
+        candidate[a + 1] = 'hard';
+        candidate[b + 1] = 'slide';
+        candidate[c + 1] = 'hard';
+      } else if (templateRoll < 0.44) {
+        // Leap the Gap: Hard | Jump | Hard
+        const [a, b, c] = this.shuffledLanes();
+        candidate[a + 1] = 'hard';
+        candidate[b + 1] = 'jump';
+        candidate[c + 1] = 'hard';
+      } else if (templateRoll < 0.66) {
+        // Split Choice: Jump | Hard | Slide
+        const [a, b, c] = this.shuffledLanes();
+        candidate[a + 1] = 'jump';
+        candidate[b + 1] = 'hard';
+        candidate[c + 1] = 'slide';
+      } else if (templateRoll < 0.84) {
+        // Acrobat Row: Jump | Slide | Jump
+        const [a, b, c] = this.shuffledLanes();
+        candidate[a + 1] = 'jump';
+        candidate[b + 1] = 'slide';
+        candidate[c + 1] = 'jump';
+      } else {
+        // Wide 2-Lane Jump/Slide + Outer Hard Blocker
+        const pair: -0.5 | 0.5 = Math.random() < 0.5 ? -0.5 : 0.5;
+        const kind: 'jump' | 'slide' = Math.random() < 0.55 ? 'jump' : 'slide';
+        const leftIdx = pair < 0 ? 0 : 1;
+        const hardIdx = pair < 0 ? 2 : 0;
+        candidate[leftIdx] = kind;
+        candidate[leftIdx + 1] = kind;
+        candidate[hardIdx] = 'hard';
+        widePair = { pair, kind };
+      }
+
+      const resolved = enforceSolvableSlots(candidate);
+      rowSlots[0] = resolved[0];
+      rowSlots[1] = resolved[1];
+      rowSlots[2] = resolved[2];
+
+      let actionLane = 0;
+      let actionY = 2.25;
+      const canKeepWide =
+        widePair !== null &&
+        rowSlots[widePair.pair < 0 ? 0 : 1] === widePair.kind &&
+        rowSlots[widePair.pair < 0 ? 1 : 2] === widePair.kind;
+
+      if (canKeepWide && widePair) {
+        const pairX = widePair.pair * LANE_WIDTH;
+        const hardLane = widePair.pair < 0 ? 1 : -1;
+        const wideLane = widePair.pair < 0 ? -1 : 1;
+        this.addObstacle(segment, createBlocker(s, hardLane, LANE_OFFSETS[hardLane + 1]));
+        if (widePair.kind === 'jump') {
+          const jo = createStageJump(s, widePair.pair, pairX, 2);
+          this.addObstacle(segment, jo);
+          actionLane = wideLane;
+          actionY = Math.max(1.85, jo.maxY + 0.45);
+        } else {
+          this.addObstacle(segment, createStageSlide(s, widePair.pair, pairX, 2));
+          actionLane = wideLane;
+          actionY = 0.42;
+        }
+      } else {
+        for (const lane of [-1, 0, 1]) {
+          const slot = rowSlots[lane + 1];
+          const lx = LANE_OFFSETS[lane + 1];
+          if (slot === 'hard') {
+            this.addObstacle(segment, createBlocker(s, lane, lx));
+          } else if (slot === 'jump') {
+            const jo = createStageJump(s, lane, lx, 1);
+            this.addObstacle(segment, jo);
+            actionLane = lane;
+            actionY = Math.max(1.85, jo.maxY + 0.45);
+          } else if (slot === 'slide') {
+            this.addObstacle(segment, createStageSlide(s, lane, lx, 1));
+            actionLane = lane;
+            actionY = 0.42;
+          } else {
+            actionLane = lane;
+            actionY = 0.72;
+          }
+        }
+      }
+
+      this.spawnScheduledOrBones(
+        segment,
+        treatSchedule,
+        pathDist,
+        s,
+        actionLane,
+        actionY,
+        actionLane,
+        actionY < 1 ? s - 2.4 : 0,
+        actionY < 1 ? 3 : 0,
+        actionY < 1 ? 2.4 : 0,
+        actionY < 1 ? 0.42 : 0,
+        actionY >= 1 ? s : undefined
+      );
+      return { nextS: s + spacing, rowLanes: rowSlots };
     }
 
     if (
       !underLayer3Skyway &&
       !segment.isQuickTurn &&
-      (forceAnvil || (hasSkyDrops && !isGentleOpeningRow && roll < 0.28))
+      (forceAnvil || (hasSkyDrops && !isGentleOpeningRow && roll < skyDropProb))
     ) {
       const shuffled = this.shuffledLanes();
       const openLane = shuffled[0];
-      const dropCount = Math.random() < 0.45 ? 2 : 1;
+      const dropCount = Math.random() < Math.min(0.72, 0.45 + 0.25 * intensity) ? 2 : 1;
       const targetLanes = shuffled.slice(1, 1 + dropCount);
 
       for (let i = 0; i < targetLanes.length; i++) {
         const lane = targetLanes[i];
+        rowSlots[lane + 1] = 'hard';
         const obs = createSkyDrop(s, lane, LANE_OFFSETS[lane + 1], i === 0);
         this.addObstacle(segment, obs);
       }
@@ -6456,18 +6786,22 @@ export class TrackManager {
         2.6,
         0.55
       );
-      return s + spacing + 2;
+      return { nextS: s + spacing + 2, rowLanes: rowSlots };
     }
 
     if (
       (safeSprinkler || safeSteamVent) &&
-      (forceSprinkler || roll < (absDist >= 400 ? 0.44 : 0.34))
+      (forceSprinkler || roll < ventProb)
     ) {
       const twoLane =
-        !(forceSprinkler && absDist < 385) && Math.random() < (absDist >= 400 ? 0.42 : 0.24);
+        !(forceSprinkler && absDist < 385) &&
+        Math.random() < Math.min(0.68, (absDist >= 400 ? 0.42 : 0.24) + 0.2 * intensity);
       if (twoLane) {
         const pair = Math.random() < 0.5 ? -0.5 : 0.5;
         const centerX = pair * LANE_WIDTH;
+        const leftIdx = pair < 0 ? 0 : 1;
+        rowSlots[leftIdx] = 'jump';
+        rowSlots[leftIdx + 1] = 'jump';
         this.addObstacle(segment, makeSurfaceVent(s, pair, centerX, 2));
         const safeLane = pair < 0 ? 1 : -1;
         this.spawnScheduledOrBones(
@@ -6486,6 +6820,7 @@ export class TrackManager {
       } else {
         const lane = Math.floor(Math.random() * 3) - 1;
         const centerX = LANE_OFFSETS[lane + 1];
+        rowSlots[lane + 1] = 'jump';
         this.addObstacle(segment, makeSurfaceVent(s, lane, centerX, 1));
         const altLane = this.shuffledLanes().find((l) => l !== lane) ?? 0;
         this.spawnScheduledOrBones(
@@ -6503,24 +6838,22 @@ export class TrackManager {
           s
         );
       }
-      return s + spacing + 2.5;
+      return { nextS: s + spacing + 2.5, rowLanes: rowSlots };
     }
 
-    if (roll < 0.58) {
-      const twoLane = !isGentleOpeningRow && Math.random() < 0.38;
-      if (twoLane) {
-        const pair = Math.random() < 0.5 ? -0.5 : 0.5;
+    const tierRoll = isGentleOpeningRow ? 1.0 : Math.random();
+    const twoLaneShare = weights.twoLane / Math.max(0.01, weights.twoLane + weights.singleLane);
+
+    if (!isGentleOpeningRow && tierRoll < twoLaneShare) {
+      // 2-lane Combo Row (always keeps 1 lane open and passes solvability validation)
+      const comboRoll = Math.random();
+      if (comboRoll < 0.24) {
+        const pair: -0.5 | 0.5 = Math.random() < 0.5 ? -0.5 : 0.5;
         const centerX = pair * LANE_WIDTH;
-        const obs = isCanyon
-          ? createCanyonJump(s, pair, centerX, 2)
-          : isAlley
-            ? createAlleyJump(s, pair, centerX, 2)
-            : isAlps
-              ? createAlpsJump(s, pair, centerX, 2)
-              : isPark && Math.random() < 0.55
-                ? createParkConesObstacle(s, pair, centerX, 2)
-                : createHurdleObstacle(s, pair, centerX, 2);
-        this.addObstacle(segment, obs);
+        const leftIdx = pair < 0 ? 0 : 1;
+        rowSlots[leftIdx] = 'jump';
+        rowSlots[leftIdx + 1] = 'jump';
+        this.addObstacle(segment, createStageJump(s, pair, centerX, 2));
         const jumpLane = pair < 0 ? -1 : 1;
         const openLane = pair < 0 ? 1 : -1;
         this.spawnScheduledOrBones(
@@ -6537,71 +6870,13 @@ export class TrackManager {
           0,
           s
         );
-      } else {
-        const lane = Math.floor(Math.random() * 3) - 1;
-        const centerX = LANE_OFFSETS[lane + 1];
-        let obs: ObstacleInstance;
-        if (isCanyon) {
-          obs = createCanyonJump(s, lane, centerX, 1);
-        } else if (isAlley) {
-          obs = createAlleyJump(s, lane, centerX, 1);
-        } else if (isAlps) {
-          obs = createAlpsJump(s, lane, centerX, 1);
-        } else {
-          const r = Math.random();
-          if (parkZone === 'meadow') {
-            obs =
-              r < 0.45
-                ? createParkBenchObstacle(s, lane, centerX)
-                : r < 0.75
-                  ? createHydrantObstacle(s, lane, centerX)
-                  : createParkConesObstacle(s, lane, centerX, 1);
-          } else if (parkZone === 'fitness') {
-            obs =
-              r < 0.4
-                ? createHurdleObstacle(s, lane, centerX, 1)
-                : r < 0.72
-                  ? createParkConesObstacle(s, lane, centerX, 1)
-                  : createParkBenchObstacle(s, lane, centerX);
-          } else {
-            obs =
-              r < 0.35
-                ? createHydrantObstacle(s, lane, centerX)
-                : r < 0.68
-                  ? createParkBenchObstacle(s, lane, centerX)
-                  : createParkConesObstacle(s, lane, centerX, 1);
-          }
-        }
-        this.addObstacle(segment, obs);
-        const altLane = this.shuffledLanes().find((l) => l !== lane) ?? 0;
-        this.spawnScheduledOrBones(
-          segment,
-          treatSchedule,
-          pathDist,
-          s,
-          altLane,
-          0.72,
-          lane,
-          0,
-          0,
-          0,
-          0,
-          s
-        );
-      }
-    } else if (roll < 0.74) {
-      const twoLane = !isGentleOpeningRow && Math.random() < 0.48;
-      if (twoLane) {
-        const pair = Math.random() < 0.5 ? -0.5 : 0.5;
+      } else if (comboRoll < 0.42) {
+        const pair: -0.5 | 0.5 = Math.random() < 0.5 ? -0.5 : 0.5;
         const centerX = pair * LANE_WIDTH;
-        const obs = isCanyon
-          ? createCanyonSlide(s, pair, centerX, 2)
-          : isAlley
-            ? createAlleySlide(s, pair, centerX, 2)
-            : isAlps
-              ? createAlpsSlide(s, pair, centerX, 2)
-              : createParkSlide(s, pair, centerX, 2);
-        this.addObstacle(segment, obs);
+        const leftIdx = pair < 0 ? 0 : 1;
+        rowSlots[leftIdx] = 'slide';
+        rowSlots[leftIdx + 1] = 'slide';
+        this.addObstacle(segment, createStageSlide(s, pair, centerX, 2));
         const slideLane = pair < 0 ? 0 : 1;
         const openLane = pair < 0 ? 1 : -1;
         this.spawnScheduledOrBones(
@@ -6617,99 +6892,139 @@ export class TrackManager {
           2.4,
           0.42
         );
-      } else {
-        const lane = Math.floor(Math.random() * 3) - 1;
-        const centerX = LANE_OFFSETS[lane + 1];
-        const obs = isCanyon
-          ? createCanyonSlide(s, lane, centerX, 1)
-          : isAlley
-            ? createAlleySlide(s, lane, centerX, 1)
-            : isAlps
-              ? createAlpsSlide(s, lane, centerX, 1)
-              : createParkSlide(s, lane, centerX, 1);
-        this.addObstacle(segment, obs);
-        const altLane = this.shuffledLanes().find((l) => l !== lane) ?? 0;
+      } else if (comboRoll < 0.62) {
+        const [b1, b2, openLane] = this.shuffledLanes();
+        rowSlots[b1 + 1] = 'hard';
+        rowSlots[b2 + 1] = 'hard';
+        this.addObstacle(segment, createBlocker(s, b1, LANE_OFFSETS[b1 + 1]));
+        this.addObstacle(segment, createBlocker(s, b2, LANE_OFFSETS[b2 + 1]));
         this.spawnScheduledOrBones(
           segment,
           treatSchedule,
           pathDist,
           s,
-          altLane,
+          openLane,
           0.72,
-          lane,
-          s - 2.4,
+          openLane,
+          s - 2.6,
           3,
-          2.4,
-          0.42
+          2.6,
+          0.55
+        );
+      } else if (comboRoll < 0.84) {
+        const [blockLane, actionLane, freeLane] = this.shuffledLanes();
+        rowSlots[blockLane + 1] = 'hard';
+        this.addObstacle(segment, createBlocker(s, blockLane, LANE_OFFSETS[blockLane + 1]));
+        if (Math.random() < 0.5) {
+          rowSlots[actionLane + 1] = 'jump';
+          this.addObstacle(
+            segment,
+            createStageJump(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
+          );
+          this.addCollectible(segment, 'bone', actionLane, LANE_OFFSETS[actionLane + 1], s, 2.25);
+        } else {
+          rowSlots[actionLane + 1] = 'slide';
+          this.addObstacle(
+            segment,
+            createStageSlide(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
+          );
+          this.addCollectible(segment, 'bone', actionLane, LANE_OFFSETS[actionLane + 1], s, 0.42);
+        }
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          s,
+          freeLane,
+          0.72,
+          freeLane,
+          s - 2.5,
+          3,
+          2.5,
+          0.55
+        );
+      } else {
+        // Jump + Slide + Open lane
+        const [jumpLane, slideLane, freeLane] = this.shuffledLanes();
+        rowSlots[jumpLane + 1] = 'jump';
+        rowSlots[slideLane + 1] = 'slide';
+        this.addObstacle(segment, createStageJump(s, jumpLane, LANE_OFFSETS[jumpLane + 1], 1));
+        this.addObstacle(segment, createStageSlide(s, slideLane, LANE_OFFSETS[slideLane + 1], 1));
+        this.spawnScheduledOrBones(
+          segment,
+          treatSchedule,
+          pathDist,
+          s,
+          freeLane,
+          0.72,
+          freeLane,
+          s - 2.5,
+          3,
+          2.5,
+          0.55
         );
       }
-    } else if (roll < 0.9) {
-      const blockerCount = isGentleOpeningRow ? 1 : Math.random() < 0.42 ? 2 : 1;
-      const shuffled = this.shuffledLanes();
-      const openLane = shuffled[0];
-      const blockerLanes = shuffled.slice(1, 1 + blockerCount);
+      return { nextS: s + spacing, rowLanes: enforceSolvableSlots(rowSlots) };
+    }
 
-      for (const lane of blockerLanes) {
-        this.addObstacle(segment, createBlocker(s, lane, LANE_OFFSETS[lane + 1]));
-      }
+    // 1-lane row (dominant early and always used for isGentleOpeningRow)
+    const singleRoll = Math.random();
+    const lane = Math.floor(Math.random() * 3) - 1;
+    const centerX = LANE_OFFSETS[lane + 1];
+    const altLane = this.shuffledLanes().find((l) => l !== lane) ?? 0;
 
+    if (singleRoll < 0.5) {
+      rowSlots[lane + 1] = 'jump';
+      this.addObstacle(segment, createStageJump(s, lane, centerX, 1));
       this.spawnScheduledOrBones(
         segment,
         treatSchedule,
         pathDist,
         s,
-        openLane,
+        altLane,
         0.72,
-        openLane,
+        lane,
+        0,
+        0,
+        0,
+        0,
+        s
+      );
+    } else if (singleRoll < 0.8) {
+      rowSlots[lane + 1] = 'slide';
+      this.addObstacle(segment, createStageSlide(s, lane, centerX, 1));
+      this.spawnScheduledOrBones(
+        segment,
+        treatSchedule,
+        pathDist,
+        s,
+        altLane,
+        0.72,
+        lane,
+        s - 2.4,
+        3,
+        2.4,
+        0.42
+      );
+    } else {
+      rowSlots[lane + 1] = 'hard';
+      this.addObstacle(segment, createBlocker(s, lane, centerX));
+      this.spawnScheduledOrBones(
+        segment,
+        treatSchedule,
+        pathDist,
+        s,
+        altLane,
+        0.72,
+        altLane,
         s - 2.6,
         3,
         2.6,
         0.55
       );
-    } else {
-      const [blockLane, actionLane, freeLane] = this.shuffledLanes();
-      this.addObstacle(segment, createBlocker(s, blockLane, LANE_OFFSETS[blockLane + 1]));
-
-      if (Math.random() < 0.5) {
-        const jumpObs = isCanyon
-          ? createCanyonJump(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
-          : isAlley
-            ? createAlleyJump(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
-            : isAlps
-              ? createAlpsJump(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
-              : Math.random() < 0.55
-                ? createParkBenchObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1])
-                : createHydrantObstacle(s, actionLane, LANE_OFFSETS[actionLane + 1]);
-        this.addObstacle(segment, jumpObs);
-        this.addCollectible(segment, 'bone', actionLane, LANE_OFFSETS[actionLane + 1], s, 2.25);
-      } else {
-        const slideObs = isCanyon
-          ? createCanyonSlide(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
-          : isAlley
-            ? createAlleySlide(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
-            : isAlps
-              ? createAlpsSlide(s, actionLane, LANE_OFFSETS[actionLane + 1], 1)
-              : createParkSlide(s, actionLane, LANE_OFFSETS[actionLane + 1], 1);
-        this.addObstacle(segment, slideObs);
-        this.addCollectible(segment, 'bone', actionLane, LANE_OFFSETS[actionLane + 1], s, 0.42);
-      }
-
-      this.spawnScheduledOrBones(
-        segment,
-        treatSchedule,
-        pathDist,
-        s,
-        freeLane,
-        0.72,
-        freeLane,
-        s - 2.5,
-        3,
-        2.5,
-        0.55
-      );
     }
 
-    return s + spacing;
+    return { nextS: s + spacing, rowLanes: enforceSolvableSlots(rowSlots) };
   }
 
   private addObstacle(segment: TrackSegment, obs: ObstacleInstance): void {

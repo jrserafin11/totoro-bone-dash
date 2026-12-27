@@ -347,7 +347,17 @@ export const ONCOMING_SPEED_CURVE = {
 
 export const TURBO_SCORE_MULT = 1.15;
 export const OBSTACLE_SPACING_TIGHTEN_START_M = 1500;
+export const OBSTACLE_SPACING_MID_M = 4000;
 export const OBSTACLE_SPACING_TIGHTEN_END_M = 5000;
+export const OBSTACLE_SPACING_FINAL_END_M = 8000;
+
+export const ENDGAME_ESCALATION_START_M = 1500;
+export const ENDGAME_MID_DIST_CLASSIC_M = 4000;
+export const ENDGAME_MID_DIST_TURBO_M = 3500;
+export const ENDGAME_FINAL_DIST_CLASSIC_M = 7500;
+export const ENDGAME_FINAL_DIST_TURBO_M = 6800;
+export const ENDGAME_MID_INTENSITY = 0.65;
+export const ENDGAME_THREE_LANE_MIN_INTENSITY = 0.2;
 
 export const STRAIGHT_CHUNK_MIN = 58;
 export const STRAIGHT_CHUNK_MAX = 72;
@@ -433,6 +443,8 @@ export interface PacePreset {
   obstacleSpacingMax: number;
   endgameSpacingMin: number;
   endgameSpacingMax: number;
+  finalSpacingMin: number;
+  finalSpacingMax: number;
 }
 
 export const PACE_PRESETS: Record<PaceMode, PacePreset> = {
@@ -456,6 +468,8 @@ export const PACE_PRESETS: Record<PaceMode, PacePreset> = {
     obstacleSpacingMax: 24.0,
     endgameSpacingMin: 14.0,
     endgameSpacingMax: 18.5,
+    finalSpacingMin: 12.5,
+    finalSpacingMax: 16.5,
   },
   turbo: {
     label: 'Turbo',
@@ -477,6 +491,8 @@ export const PACE_PRESETS: Record<PaceMode, PacePreset> = {
     obstacleSpacingMax: 20.0,
     endgameSpacingMin: 12.0,
     endgameSpacingMax: 15.5,
+    finalSpacingMin: 11.0,
+    finalSpacingMax: 14.2,
   },
 };
 
@@ -751,19 +767,111 @@ export function computeRunSpeed(
   );
 }
 
+export function computeEndgameIntensity(distanceM: number, paceId: PaceMode): number {
+  if (!Number.isFinite(distanceM) || distanceM <= ENDGAME_ESCALATION_START_M) return 0;
+  const d = Math.max(0, distanceM);
+  const midDist = paceId === 'turbo' ? ENDGAME_MID_DIST_TURBO_M : ENDGAME_MID_DIST_CLASSIC_M;
+  const finalDist = paceId === 'turbo' ? ENDGAME_FINAL_DIST_TURBO_M : ENDGAME_FINAL_DIST_CLASSIC_M;
+
+  if (d <= midDist) {
+    const t1 = clamp(
+      (d - ENDGAME_ESCALATION_START_M) / Math.max(1, midDist - ENDGAME_ESCALATION_START_M),
+      0,
+      1
+    );
+    const e1 = t1 * (1.25 - 0.25 * t1);
+    return clamp(ENDGAME_MID_INTENSITY * e1, 0, ENDGAME_MID_INTENSITY);
+  }
+
+  const t2 = clamp((d - midDist) / Math.max(1, finalDist - midDist), 0, 1);
+  const e2 = t2 * (1.25 - 0.25 * t2);
+  return clamp(ENDGAME_MID_INTENSITY + (1 - ENDGAME_MID_INTENSITY) * e2, ENDGAME_MID_INTENSITY, 1);
+}
+
 export function computeObstacleRowSpacing(
   paceId: PacePresetId,
   distanceM: number
 ): { min: number; max: number } {
   const preset = PACE_PRESETS[paceId];
   const d = Math.max(0, Number.isFinite(distanceM) ? distanceM : 0);
-  const span = Math.max(1, OBSTACLE_SPACING_TIGHTEN_END_M - OBSTACLE_SPACING_TIGHTEN_START_M);
-  const t = clamp((d - OBSTACLE_SPACING_TIGHTEN_START_M) / span, 0, 1);
+  if (d <= OBSTACLE_SPACING_TIGHTEN_START_M) {
+    return { min: preset.obstacleSpacingMin, max: preset.obstacleSpacingMax };
+  }
+  if (d <= OBSTACLE_SPACING_MID_M) {
+    const span = Math.max(1, OBSTACLE_SPACING_MID_M - OBSTACLE_SPACING_TIGHTEN_START_M);
+    const t = clamp((d - OBSTACLE_SPACING_TIGHTEN_START_M) / span, 0, 1);
+    const eased = t * (2 - t);
+    return {
+      min: lerp(preset.obstacleSpacingMin, preset.endgameSpacingMin, eased),
+      max: lerp(preset.obstacleSpacingMax, preset.endgameSpacingMax, eased),
+    };
+  }
+  const span = Math.max(1, OBSTACLE_SPACING_FINAL_END_M - OBSTACLE_SPACING_MID_M);
+  const t = clamp((d - OBSTACLE_SPACING_MID_M) / span, 0, 1);
   const eased = t * (2 - t);
   return {
-    min: lerp(preset.obstacleSpacingMin, preset.endgameSpacingMin, eased),
-    max: lerp(preset.obstacleSpacingMax, preset.endgameSpacingMax, eased),
+    min: lerp(preset.endgameSpacingMin, preset.finalSpacingMin, eased),
+    max: lerp(preset.endgameSpacingMax, preset.finalSpacingMax, eased),
   };
+}
+
+export interface RowPatternWeights {
+  singleLane: number;
+  twoLane: number;
+  threeLane: number;
+}
+
+export function computeRowPatternWeights(intensity: number): RowPatternWeights {
+  const i = clamp(Number.isFinite(intensity) ? intensity : 0, 0, 1);
+  const threeLaneRaw =
+    i <= ENDGAME_THREE_LANE_MIN_INTENSITY
+      ? 0
+      : 0.32 * ((i - ENDGAME_THREE_LANE_MIN_INTENSITY) / (1 - ENDGAME_THREE_LANE_MIN_INTENSITY));
+  const twoLaneRaw = 0.26 + 0.24 * (i * (1.3 - 0.3 * i));
+  const singleLaneRaw = Math.max(0.15, 1 - twoLaneRaw - threeLaneRaw);
+  const sum = singleLaneRaw + twoLaneRaw + threeLaneRaw;
+  return {
+    singleLane: singleLaneRaw / sum,
+    twoLane: twoLaneRaw / sum,
+    threeLane: threeLaneRaw / sum,
+  };
+}
+
+export type RowLaneSlot = 'open' | 'jump' | 'slide' | 'hard' | 'layer2';
+
+export interface PrevRowSolvabilityContext {
+  lanes: readonly [RowLaneSlot, RowLaneSlot, RowLaneSlot];
+  gapMeters: number;
+  runnerSpeed?: number;
+}
+
+export function isObstacleRowSolvable(
+  lanes: readonly [RowLaneSlot, RowLaneSlot, RowLaneSlot],
+  prevRow?: PrevRowSolvabilityContext
+): boolean {
+  const hasTraversableGround = lanes.some(
+    (slot) => slot === 'open' || slot === 'jump' || slot === 'slide'
+  );
+  if (!hasTraversableGround) {
+    return false;
+  }
+
+  if (prevRow) {
+    const prevForcedJump =
+      prevRow.lanes.includes('jump') &&
+      !prevRow.lanes.includes('open') &&
+      !prevRow.lanes.includes('slide');
+    const currForcedSlide =
+      lanes.includes('slide') && !lanes.includes('open') && !lanes.includes('jump');
+    if (prevForcedJump && currForcedSlide) {
+      const minRecoveryGap = Math.max(14, (prevRow.runnerSpeed ?? 44) * 0.48);
+      if (prevRow.gapMeters < minRecoveryGap) {
+        return false;
+      }
+    }
+  }
+
+  return true;
 }
 
 export function computeEffectiveRunSpeed(baseSpeed: number, isZoomiesActive: boolean): number {
