@@ -2305,17 +2305,9 @@ export function createDetourTrailTexture(biome: BiomeId): THREE.CanvasTexture {
 
   const [canvas, ctx] = makeCanvas(256, 512);
   if (biome === 'park') {
-    // Warm garden dirt base with soft mossy grass edging & cartoon cobblestones
-    ctx.fillStyle = '#3b8c3d';
-    ctx.fillRect(0, 0, 256, 512);
-
+    // Warm garden dirt base with high-contrast stone curb edging & cartoon cobblestones
     ctx.fillStyle = '#c9a675';
-    ctx.fillRect(22, 0, 212, 512);
-
-    // Subtle dark ink grass borders
-    ctx.fillStyle = '#18141c';
-    ctx.fillRect(18, 0, 6, 512);
-    ctx.fillRect(232, 0, 6, 512);
+    ctx.fillRect(0, 0, 256, 512);
 
     // Stepping cobblestones
     const stones: Array<[number, number, number, number, string]> = [
@@ -2340,18 +2332,26 @@ export function createDetourTrailTexture(biome: BiomeId): THREE.CanvasTexture {
       ctx.fill();
       ctx.stroke();
     }
+
+    // Crisp warm stone curb blocks framing both edges against green grass
+    for (let y = 0; y < 512; y += 64) {
+      const curbCol = (y / 64) % 2 === 0 ? '#dfd6c5' : '#cbc0ac';
+      ctx.fillStyle = curbCol;
+      ctx.fillRect(4, y, 18, 64);
+      ctx.fillRect(234, y, 18, 64);
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(4, y, 18, 4);
+      ctx.fillRect(234, y, 18, 4);
+    }
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(0, 0, 5, 512);
+    ctx.fillRect(22, 0, 6, 512);
+    ctx.fillRect(228, 0, 6, 512);
+    ctx.fillRect(251, 0, 5, 512);
   } else if (biome === 'alley') {
-    // Cool slate-blue cobblestone cellar stairway/path with pale moonlight edges (zero neon, zero text)
-    ctx.fillStyle = '#5b6987';
-    ctx.fillRect(0, 0, 256, 512);
-
+    // Cool slate-blue cobblestone cellar stairway/path with pale moonlit stone coping edges (zero neon, zero text)
     ctx.fillStyle = '#7484a6';
-    ctx.fillRect(20, 0, 216, 512);
-
-    // Crisp dark ink outer curb edges
-    ctx.fillStyle = '#181822';
-    ctx.fillRect(16, 0, 6, 512);
-    ctx.fillRect(234, 0, 6, 512);
+    ctx.fillRect(0, 0, 256, 512);
 
     // Staggered slate cobblestone steps & slabs descending into the cellar
     const stepTones = ['#8899bc', '#7c8cae', '#6c7c9e'];
@@ -2360,7 +2360,7 @@ export function createDetourTrailTexture(biome: BiomeId): THREE.CanvasTexture {
     for (let r = 0; r < rows; r++) {
       const y = r * rowH + 4;
       const cols = r % 2 === 0 ? 3 : 4;
-      const pad = 26;
+      const pad = 28;
       const innerW = 256 - pad * 2;
       const colW = innerW / cols;
       for (let c = 0; c < cols; c++) {
@@ -2382,19 +2382,26 @@ export function createDetourTrailTexture(biome: BiomeId): THREE.CanvasTexture {
         ctx.stroke();
       }
     }
+
+    // Pale moonlit stone coping blocks contrasting sharply against twilight brick
+    for (let y = 0; y < 512; y += 64) {
+      const copingCol = (y / 64) % 2 === 0 ? '#c2cde2' : '#9aa8c4';
+      ctx.fillStyle = copingCol;
+      ctx.fillRect(4, y, 18, 64);
+      ctx.fillRect(234, y, 18, 64);
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(4, y, 18, 4);
+      ctx.fillRect(234, y, 18, 4);
+    }
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(0, 0, 5, 512);
+    ctx.fillRect(22, 0, 6, 512);
+    ctx.fillRect(228, 0, 6, 512);
+    ctx.fillRect(251, 0, 5, 512);
   } else if (biome === 'alps') {
-    // High-contrast icy-slate & packed-snow cave trail (cream-ivory bones pop sharply!)
-    ctx.fillStyle = '#dbeafe';
-    ctx.fillRect(0, 0, 256, 512);
-
-    // Rich alpine slate-blue trail bed
+    // High-contrast icy-slate & packed-snow cave trail framed by dark alpine pine beams (cream-ivory bones pop sharply!)
     ctx.fillStyle = '#4f6b8a';
-    ctx.fillRect(20, 0, 216, 512);
-
-    // Crisp dark-ink frosted border edges separating trail from bright roadside snow
-    ctx.fillStyle = '#182235';
-    ctx.fillRect(16, 0, 6, 512);
-    ctx.fillRect(234, 0, 6, 512);
+    ctx.fillRect(0, 0, 256, 512);
 
     // Subtle icy glint streaks & frosted stepping slabs
     const slabTones = ['#5f7d9e', '#4f6b8a', '#445e7b'];
@@ -2403,7 +2410,7 @@ export function createDetourTrailTexture(biome: BiomeId): THREE.CanvasTexture {
     for (let r = 0; r < rows; r++) {
       const y = r * rowH + 5;
       const cols = r % 2 === 0 ? 2 : 3;
-      const pad = 28;
+      const pad = 30;
       const innerW = 256 - pad * 2;
       const colW = innerW / cols;
       for (let c = 0; c < cols; c++) {
@@ -2429,24 +2436,35 @@ export function createDetourTrailTexture(biome: BiomeId): THREE.CanvasTexture {
     ctx.fillStyle = 'rgba(238, 246, 253, 0.45)';
     for (let y = 24; y < 512; y += 96) {
       ctx.beginPath();
-      ctx.ellipse(32, y, 16, 9, -0.25, 0, Math.PI * 2);
+      ctx.ellipse(36, y, 14, 8, -0.25, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
-      ctx.ellipse(224, y + 48, 16, 9, 0.25, 0, Math.PI * 2);
+      ctx.ellipse(220, y + 48, 14, 8, 0.25, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Rich dark alpine pine/timber border beams + crisp frost caps
+    for (let y = 0; y < 512; y += 64) {
+      const woodCol = (y / 64) % 2 === 0 ? '#6b4226' : '#855331';
+      ctx.fillStyle = woodCol;
+      ctx.fillRect(4, y, 18, 64);
+      ctx.fillRect(234, y, 18, 64);
+      ctx.fillStyle = '#dbeafe';
+      ctx.fillRect(5, y + 4, 16, 8);
+      ctx.fillRect(235, y + 4, 16, 8);
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(4, y, 18, 4);
+      ctx.fillRect(234, y, 18, 4);
+    }
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(0, 0, 5, 512);
+    ctx.fillRect(22, 0, 6, 512);
+    ctx.fillRect(228, 0, 6, 512);
+    ctx.fillRect(251, 0, 5, 512);
   } else {
-    // Dusty desert canyon mine trail with weathered wooden ties & twin iron rails
-    ctx.fillStyle = '#b45d36';
-    ctx.fillRect(0, 0, 256, 512);
-
+    // Dusty desert canyon mine trail with weathered timber side rails, wooden ties & twin iron rails
     ctx.fillStyle = '#cf8d58';
-    ctx.fillRect(20, 0, 216, 512);
-
-    // Edge ink & pebble streaks
-    ctx.fillStyle = '#1f1612';
-    ctx.fillRect(16, 0, 6, 512);
-    ctx.fillRect(234, 0, 6, 512);
+    ctx.fillRect(0, 0, 256, 512);
 
     // Weathered timber rail ties
     for (let y = 16; y < 512; y += 64) {
@@ -2466,12 +2484,244 @@ export function createDetourTrailTexture(biome: BiomeId): THREE.CanvasTexture {
       ctx.fillStyle = '#8b8a99';
       ctx.fillRect(rx + 3, 0, 5, 512);
     }
+
+    // Weathered timber border rails with dark bolt dots contrasting cleanly against desert sand
+    for (let y = 0; y < 512; y += 64) {
+      const railCol = (y / 64) % 2 === 0 ? '#8c5222' : '#a66734';
+      ctx.fillStyle = railCol;
+      ctx.fillRect(4, y, 18, 64);
+      ctx.fillRect(234, y, 18, 64);
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(4, y, 18, 4);
+      ctx.fillRect(234, y, 18, 4);
+      ctx.beginPath();
+      ctx.arc(13, y + 32, 3.5, 0, Math.PI * 2);
+      ctx.arc(243, y + 32, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(0, 0, 5, 512);
+    ctx.fillRect(22, 0, 6, 512);
+    ctx.fillRect(228, 0, 6, 512);
+    ctx.fillRect(251, 0, 5, 512);
   }
 
   const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   detourTrailTexCache.set(biome, tex);
+  return tex;
+}
+
+const detourRoadSignTexCache = new Map<-1 | 1, THREE.CanvasTexture>();
+export function createDetourRoadSignTexture(side: -1 | 1): THREE.CanvasTexture {
+  const existing = detourRoadSignTexCache.get(side);
+  if (existing) return existing;
+
+  // Transparent 256x512 painted road decal:
+  // PlaneGeometry rotated -PI/2 on X maps bottom (y=512) -> +Z (closer to player),
+  // top (y=0) -> -Z (ahead down the road), left (x=0) -> -X, right (x=256) -> +X.
+  const [canvas, ctx] = makeCanvas(256, 512);
+  ctx.clearRect(0, 0, 256, 512);
+
+  // Draw the thick sweeping curved cartoon arrow in the upper half (y ~ 36..270)
+  ctx.save();
+  if (side === -1) {
+    ctx.translate(256, 0);
+    ctx.scale(-1, 1);
+  }
+
+  // Subtle hard cartoon drop shadow (no blur/glow)
+  const drawCurvedArrow = (ox: number, oy: number, fill: string, stroke: string, lineW: number) => {
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.beginPath();
+    // Chunky shaft sweeping vertically up then curving sharply outward right (+X)
+    ctx.moveTo(96, 266);
+    ctx.quadraticCurveTo(96, 134, 178, 94);
+    ctx.lineTo(166, 54);
+    ctx.lineTo(240, 96);
+    ctx.lineTo(186, 174);
+    ctx.lineTo(182, 136);
+    ctx.quadraticCurveTo(148, 162, 148, 266);
+    ctx.closePath();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineW;
+      ctx.stroke();
+    }
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.restore();
+  };
+
+  drawCurvedArrow(5, 8, '#18181b', '#18181b', 22);
+  drawCurvedArrow(0, 0, '#ffd43b', '#18181b', 20);
+
+  // Crisp glossy highlight ribbon inside arrow curve (flat cartoon shine, zero glow)
+  ctx.beginPath();
+  ctx.moveTo(116, 246);
+  ctx.quadraticCurveTo(118, 144, 186, 108);
+  ctx.strokeStyle = '#fff3b0';
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
+
+  // Draw bold golden-yellow "?" in the lower half (y ~ 310..470)
+  ctx.save();
+  ctx.font = '900 184px "Arial Black", "Trebuchet MS", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Hard offset ink shadow
+  ctx.fillStyle = '#18181b';
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = 26;
+  ctx.strokeText('?', 133, 396);
+  ctx.fillText('?', 133, 396);
+
+  // Bold outline + golden fill
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = 24;
+  ctx.strokeText('?', 128, 388);
+  ctx.fillStyle = '#ffd43b';
+  ctx.fillText('?', 128, 388);
+
+  // Crisp upper highlight arc on the question mark hook
+  ctx.beginPath();
+  ctx.arc(128, 344, 24, Math.PI * 1.12, Math.PI * 1.72);
+  ctx.strokeStyle = '#fff3b0';
+  ctx.lineWidth = 8;
+  ctx.stroke();
+  ctx.restore();
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  detourRoadSignTexCache.set(side, tex);
+  return tex;
+}
+
+const detourMysteryPostTexCache = new Map<-1 | 1, THREE.CanvasTexture>();
+export function createDetourMysteryPostTexture(side: -1 | 1): THREE.CanvasTexture {
+  const existing = detourMysteryPostTexCache.get(side);
+  if (existing) return existing;
+
+  // Weathered Crash Bandicoot / Looney Tunes wooden sign face (ZERO "BONUS" text, ZERO neon glow)
+  const [canvas, ctx] = makeCanvas(256, 256);
+
+  // Warm timber plank base
+  ctx.fillStyle = '#b5763c';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Horizontal wooden planks & subtle grain
+  const plankYs = [0, 64, 128, 192];
+  for (let i = 0; i < plankYs.length; i++) {
+    const py = plankYs[i];
+    ctx.fillStyle = i % 2 === 0 ? '#b5763c' : '#a86b34';
+    ctx.fillRect(0, py, 256, 64);
+    ctx.fillStyle = '#cf9155';
+    ctx.fillRect(10, py + 5, 236, 7);
+    ctx.fillStyle = '#8c5222';
+    ctx.fillRect(0, py + 58, 256, 6);
+  }
+
+  // Thick dark ink timber border frame
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, 242, 242);
+
+  // Inner wood bevel frame
+  ctx.strokeStyle = '#6f3e19';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(18, 18, 220, 220);
+
+  // Four iron corner nail heads
+  ctx.fillStyle = '#18181b';
+  for (const [nx, ny] of [
+    [30, 30],
+    [226, 30],
+    [30, 226],
+    [226, 226],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(nx, ny, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.arc(nx - 1.5, ny - 1.5, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#18181b';
+  }
+
+  // Huge bold golden-yellow "?" centered upper area
+  ctx.save();
+  ctx.font = '900 132px "Arial Black", "Trebuchet MS", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Hard offset ink shadow
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = 18;
+  ctx.fillStyle = '#18181b';
+  ctx.strokeText('?', 132, 109);
+  ctx.fillText('?', 132, 109);
+
+  // Main golden "?"
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = 16;
+  ctx.strokeText('?', 128, 104);
+  ctx.fillStyle = '#ffd43b';
+  ctx.fillText('?', 128, 104);
+
+  // Crisp highlight dot
+  ctx.fillStyle = '#fff9db';
+  ctx.beginPath();
+  ctx.arc(110, 68, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Chunky golden directional arrow along lower strip pointing toward the open curb gap
+  ctx.save();
+  if (side === -1) {
+    ctx.translate(256, 0);
+    ctx.scale(-1, 1);
+  }
+  const drawArrow = (ox: number, oy: number, fill: string, stroke: string, lw: number) => {
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.beginPath();
+    ctx.moveTo(58, 184);
+    ctx.lineTo(148, 184);
+    ctx.lineTo(148, 162);
+    ctx.lineTo(206, 196);
+    ctx.lineTo(148, 230);
+    ctx.lineTo(148, 208);
+    ctx.lineTo(58, 208);
+    ctx.closePath();
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lw;
+    ctx.stroke();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.restore();
+  };
+  drawArrow(3, 4, '#18181b', '#18181b', 14);
+  drawArrow(0, 0, '#ffd43b', '#18181b', 12);
+  ctx.restore();
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  detourMysteryPostTexCache.set(side, tex);
   return tex;
 }
 

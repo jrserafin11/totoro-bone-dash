@@ -7,6 +7,7 @@ import {
   DETOUR_GULLY_START_PAD,
   DETOUR_TRAIL_LENGTH,
   evaluateDetourSpline,
+  LANE_WIDTH,
   TRACK_WIDTH,
 } from '../game/config';
 import type { BiomeId, DetourTrailBone, SecretDetourInstance } from '../game/types';
@@ -14,6 +15,8 @@ import {
   addCartoonOutline,
   createAlleyBrickTexture,
   createDesertSandTexture,
+  createDetourMysteryPostTexture,
+  createDetourRoadSignTexture,
   createDetourTrailTexture,
   createGrassTexture,
   createMineSignTexture,
@@ -89,8 +92,8 @@ function buildGullyBasinGeometry(side: -1 | 1): THREE.BufferGeometry {
       const outerDist = side === 1 ? maxX - x : x - minX;
       const edgeOuter = smoothstep01(outerDist / 3.2);
 
-      // Road curb edge stitches tightly to -0.10 everywhere OUTSIDE the open fork gap [z in -5.5..1.8]
-      const inGapZ = z <= 1.8 && z >= -5.5;
+      // Road curb edge stitches tightly to -0.10 everywhere OUTSIDE the open fork gap [z in -5.8..2.6]
+      const inGapZ = z <= 2.6 && z >= -5.8;
       const roadDist = side === 1 ? x - minX : maxX - x;
       const edgeRoad = inGapZ ? 1.0 : smoothstep01(roadDist / 1.8);
 
@@ -243,10 +246,33 @@ export function createSecretDetourEntrance(
   ribbonMesh.receiveShadow = true;
   group.add(ribbonMesh);
 
-  // 3. Natural embankment border accents & clean open-curb gap posts (zero glow, zero text)
+  // 3. Flush "?" + curved arrow painted decal on the matching outer lane (s in [forkS-8, forkS+2] -> local z in [-2, +8])
+  const roadArrowGeo = getSharedGeometry(
+    'detour:road_arrow_plane',
+    () => new THREE.PlaneGeometry(1.94, 10.0)
+  );
+  const roadArrowMat = getSharedBasicMaterial({
+    map: createDetourRoadSignTexture(side),
+    transparent: true,
+    depthWrite: false,
+  });
+  const roadArrowMesh = new THREE.Mesh(roadArrowGeo, roadArrowMat);
+  roadArrowMesh.name = 'secret_detour_road_arrow';
+  roadArrowMesh.rotation.x = -Math.PI / 2;
+  roadArrowMesh.position.set(side * LANE_WIDTH, 0.045, 3.0);
+  roadArrowMesh.renderOrder = 3;
+  group.add(roadArrowMesh);
+
+  // 4. Chunky cartoon "?" wooden signpost standing safely off-road beside the open curb gap
+  const signpostMesh = buildMysterySignpost(side);
+  signpostMesh.position.set(side * 4.2, 0, 3.5);
+  signpostMesh.rotation.y = side * -0.26;
+  group.add(signpostMesh);
+
+  // 5. Natural embankment border accents & clean open-curb trailing post (zero glow, zero text)
   buildForkFramingAndBankAccents(group, biome, side);
 
-  // 4. Off-road tunnel mouth nestled cleanly at bottom of the sunken hollow/ravine (t = 1.0)
+  // 6. Off-road tunnel mouth nestled cleanly at bottom of the sunken hollow/ravine (t = 1.0)
   const endSample = evaluateDetourSpline(side, 0, 1.0, DETOUR_TRAIL_LENGTH, DETOUR_DIP_DEPTH);
   const mouthGroup = new THREE.Group();
   mouthGroup.name = isPark
@@ -270,7 +296,7 @@ export function createSecretDetourEntrance(
   }
   group.add(mouthGroup);
 
-  // 5. Inviting curved trail of 13 white cartoon bones following the exact 3D S-curve & dip
+  // 7. Inviting curved trail of 13 white cartoon bones following the exact 3D S-curve & dip
   const trailBones: DetourTrailBone[] = [];
   for (let i = 0; i < BONE_T_SAMPLES.length; i++) {
     const t = BONE_T_SAMPLES[i];
@@ -300,7 +326,97 @@ export function createSecretDetourEntrance(
     entered: false,
     mesh: group,
     trailBones,
+    signpostMesh,
+    signpostBaseY: 0,
   };
+}
+
+function buildMysterySignpost(side: -1 | 1): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'secret_detour_mystery_signpost';
+
+  const woodDarkMat = getToonMaterial(0x7c4a21);
+  const woodMidMat = getToonMaterial(0xa46b39);
+  const stoneBaseMat = getToonMaterial(0x8b939e);
+  const faceMat = getToonMaterial(0xffffff, { map: createDetourMysteryPostTexture(side) });
+
+  const baseGeo = getSharedGeometry(
+    'detour:signpost_base',
+    () => new THREE.CylinderGeometry(0.32, 0.42, 0.28, 8)
+  );
+  const postGeo = getSharedGeometry(
+    'detour:signpost_post',
+    () => new THREE.CylinderGeometry(0.14, 0.17, 2.35, 8)
+  );
+  const braceGeo = getSharedGeometry(
+    'detour:signpost_brace',
+    () => new THREE.BoxGeometry(0.14, 0.82, 0.14)
+  );
+  const boardGeo = getSharedGeometry(
+    'detour:signpost_board',
+    () => new THREE.BoxGeometry(1.62, 1.48, 0.22)
+  );
+  const faceGeo = getSharedGeometry(
+    'detour:signpost_face',
+    () => new THREE.PlaneGeometry(1.50, 1.36)
+  );
+  const roofCapGeo = getSharedGeometry(
+    'detour:signpost_roof_cap',
+    () => new THREE.BoxGeometry(1.78, 0.16, 0.30)
+  );
+
+  // Stone/earth anchor collar
+  const base = new THREE.Mesh(baseGeo, stoneBaseMat);
+  base.position.set(0, 0.14, 0);
+  base.castShadow = true;
+  base.receiveShadow = true;
+  addCartoonOutline(base, 1.07);
+  g.add(base);
+
+  // Sturdy wooden post
+  const post = new THREE.Mesh(postGeo, woodDarkMat);
+  post.position.set(0, 1.18, 0);
+  post.castShadow = true;
+  addCartoonOutline(post, 1.07);
+  g.add(post);
+
+  // Angled cross-brace strut
+  const brace = new THREE.Mesh(braceGeo, woodMidMat);
+  brace.position.set(side * 0.24, 1.54, 0);
+  brace.rotation.z = side * -0.58;
+  brace.castShadow = true;
+  addCartoonOutline(brace, 1.08);
+  g.add(brace);
+
+  // Upper signboard pivot with slight comic tilt
+  const boardPivot = new THREE.Group();
+  boardPivot.position.set(0, 2.42, 0);
+  boardPivot.rotation.z = side * -0.05;
+
+  const board = new THREE.Mesh(boardGeo, woodMidMat);
+  board.castShadow = true;
+  addCartoonOutline(board, 1.06);
+  boardPivot.add(board);
+
+  const frontFace = new THREE.Mesh(faceGeo, faceMat);
+  frontFace.name = 'secret_detour_signpost_face';
+  frontFace.position.set(0, 0, 0.118);
+  boardPivot.add(frontFace);
+
+  const rearFace = new THREE.Mesh(faceGeo, faceMat);
+  rearFace.position.set(0, 0, -0.118);
+  rearFace.rotation.y = Math.PI;
+  boardPivot.add(rearFace);
+
+  // Wooden roof cap bevel for crisp Looney Tunes silhouette
+  const roofCap = new THREE.Mesh(roofCapGeo, woodDarkMat);
+  roofCap.position.set(0, 0.78, 0);
+  roofCap.castShadow = true;
+  addCartoonOutline(roofCap, 1.06);
+  boardPivot.add(roofCap);
+
+  g.add(boardPivot);
+  return g;
 }
 
 function buildForkFramingAndBankAccents(
@@ -326,19 +442,18 @@ function buildForkFramingAndBankAccents(
     isPark ? 0xd9a05b : isAlley ? 0xcbd5e1 : isAlps ? 0xe0f2fe : 0xb36f3e
   );
 
-  // Subtle low corner posts/bollards marking the open curb/guardrail gap
-  for (const gz of [2.5, -4.4]) {
-    const post = new THREE.Mesh(postGeo, postMat);
-    post.position.set(side * 3.85, 0.46, gz);
-    post.castShadow = true;
-    addCartoonOutline(post, 1.07);
-    group.add(post);
+  // Trailing low corner bollard marking the far end of the widened curb/guardrail gap
+  // (leading edge is marked by the chunky '?' wooden mystery signpost at z = +3.5)
+  const post = new THREE.Mesh(postGeo, postMat);
+  post.position.set(side * 3.85, 0.46, -5.4);
+  post.castShadow = true;
+  addCartoonOutline(post, 1.07);
+  group.add(post);
 
-    const cap = new THREE.Mesh(capGeo, capMat);
-    cap.position.set(side * 3.85, 0.96, gz);
-    addCartoonOutline(cap, 1.08);
-    group.add(cap);
-  }
+  const cap = new THREE.Mesh(capGeo, capMat);
+  cap.position.set(side * 3.85, 0.96, -5.4);
+  addCartoonOutline(cap, 1.08);
+  group.add(cap);
 
   // Scattered natural embankment details hugging both sides of the extended dipped S-curve
   const bankOffsets = [0.12, 0.21, 0.30, 0.39, 0.48, 0.57, 0.66, 0.75, 0.84, 0.92];

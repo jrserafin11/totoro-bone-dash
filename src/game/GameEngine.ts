@@ -407,6 +407,7 @@ export class GameEngine {
   private pendingExitPopup: { text: string; color: string } | null = null;
   private minigamePaused = false;
   private devPreferredMinigameId: string | undefined = undefined;
+  private devFreezeMotion = false;
   private boneStreak = 0;
   private footstepAccum = 0;
   private zoneBannerTimer = 0;
@@ -814,6 +815,37 @@ export class GameEngine {
       this.totoro.setPoseReadyBounce(0, 0.016, false);
     }
     this.startResumeCountdown(mode);
+  }
+
+  public triggerDevDetour(stage: BiomeId, side: -1 | 1 = 1, freeze = true): void {
+    this.resetRunState();
+    this.stageProfile.selected = stage;
+    this.activeSegment = this.trackManager.reset(this.pace, stage, { side, forkS: 38 });
+    this.applyBiomeAtmosphere(stage, true);
+    this.readyBone.group.visible = false;
+    this.distance = 460;
+    this.score = 1850;
+    this.bones = 12;
+    this.totoroS = 14;
+    this.targetLane = side;
+    this.lateralX = side * LANE_WIDTH;
+    this.dangerLevel = 0;
+    this.dogGap = this.getChaseDist() + 9.5;
+    this.totoroWorldPos.copy(
+      this.segmentPointToWorld(this.activeSegment, this.totoroS, this.lateralX, 0)
+    );
+    this.totoro.root.position.copy(this.totoroWorldPos);
+    this.totoro.root.rotation.set(0, this.targetYaw, 0);
+    const fwd = dirForward(this.activeSegment.dirIndex);
+    this.dogcatcher.root.position.copy(
+      this.totoroWorldPos.clone().addScaledVector(fwd, -this.dogGap)
+    );
+    this.dogcatcher.resetNetMode();
+    this.state = 'PLAYING';
+    this.devFreezeMotion = freeze;
+    this.applyChaseCamera(0, true);
+    this.updateLightsAround(this.totoroWorldPos);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
   private detectWebGLQualityBudget(): WebGLQualityBudget {
@@ -1582,6 +1614,7 @@ export class GameEngine {
     this.totoro.squashPivot.rotation.set(0, 0, 0);
     this.speed = preset.startSpeed;
     this.runTime = 0;
+    this.devFreezeMotion = false;
 
     this.dangerLevel = 0;
     this.dangerTimer = 0;
@@ -2293,6 +2326,21 @@ export class GameEngine {
 
   private updatePlaying(dt: number): void {
     const realDt = dt;
+    if (this.devFreezeMotion) {
+      this.worldElapsed += realDt;
+      this.trackManager.update(
+        realDt,
+        this.worldElapsed,
+        this.activeSegment,
+        this.totoroS,
+        PACE_PRESETS[this.pace].startSpeed,
+        PACE_PRESETS[this.pace].startSpeed,
+        false
+      );
+      this.totoro.setPoseReadyBounce(this.worldElapsed, realDt, false);
+      this.applyChaseCamera(realDt, false);
+      return;
+    }
     const wasSlowmoActive = this.slowmoTimer > 0;
     if (this.slowmoTimer > 0) {
       this.slowmoTimer = Math.max(0, this.slowmoTimer - realDt);

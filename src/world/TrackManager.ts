@@ -478,7 +478,11 @@ export class TrackManager {
     };
   }
 
-  public reset(pace: PaceMode, stage: BiomeId = 'park'): TrackSegment {
+  public reset(
+    pace: PaceMode,
+    stage: BiomeId = 'park',
+    devForceDetour?: { side: -1 | 1; forkS: number }
+  ): TrackSegment {
     this.clearAll();
     this.simTime = 0;
     this.minNextDetourDist = 0;
@@ -492,7 +496,12 @@ export class TrackManager {
     this.currentSpeed = PACE_PRESETS[pace].startSpeed;
 
     const preset = PACE_PRESETS[pace];
-    const firstLength = preset.firstTurnDist;
+    const firstLength = devForceDetour
+      ? Math.max(
+          preset.firstTurnDist,
+          devForceDetour.forkS + DETOUR_TRAIL_LENGTH + DETOUR_GULLY_END_PAD + 12
+        )
+      : preset.firstTurnDist;
     const firstJunction: JunctionKind = Math.random() < 0.5 ? 'left' : 'right';
     const initialSchedule = createInitialTreatSchedule();
     const initialLayer3 = createInitialLayer3Carryover();
@@ -513,7 +522,8 @@ export class TrackManager {
       initialSchedule,
       0,
       initialLayer3,
-      initialDetourDist
+      initialDetourDist,
+      devForceDetour
     );
 
     this.segmentPlans.set(root.id, {
@@ -714,6 +724,11 @@ export class TrackManager {
           if (tb.collected) continue;
           tb.mesh.rotation.y += dt * 2.6;
           tb.mesh.position.y = tb.baseY + Math.sin(time * 4.2 + tb.phase) * 0.12;
+        }
+        if (detour.signpostMesh) {
+          const baseY = detour.signpostBaseY ?? 0;
+          detour.signpostMesh.position.y = baseY + Math.sin(time * 3.4 + detour.id) * 0.06;
+          detour.signpostMesh.rotation.z = Math.sin(time * 2.3 + detour.id) * 0.055;
         }
       }
 
@@ -1827,7 +1842,8 @@ export class TrackManager {
     treatSchedule: TreatScheduleState = createInitialTreatSchedule(),
     remainingStraightAfterSeg = 0,
     layer3Carryover: Layer3Carryover = createInitialLayer3Carryover(),
-    nextDetourEligibleDist = DETOUR_FIRST_MIN_M
+    nextDetourEligibleDist = DETOUR_FIRST_MIN_M,
+    devForceDetour?: { side: -1 | 1; forkS: number }
   ): TrackSegment {
     const biome = this.computeBiomeAt();
     const parkZone: ParkZoneId | undefined =
@@ -2113,7 +2129,14 @@ export class TrackManager {
       biome === 'park' && (parkZone ?? 'sidewalk') === 'sidewalk' && pathDist >= 385;
     const hasIncomingLayer3ForDetour =
       layer3Carryover.remainingSkywayMeters > 0 || layer3Carryover.dropOffClearUntilS > 0;
-    if (
+    if (devForceDetour) {
+      detourCutout = {
+        side: devForceDetour.side,
+        forkS: devForceDetour.forkS,
+        gullyStartS: devForceDetour.forkS - DETOUR_GULLY_START_PAD,
+        gullyEndS: devForceDetour.forkS + DETOUR_TRAIL_LENGTH + DETOUR_GULLY_END_PAD,
+      };
+    } else if (
       !slopeProfile &&
       !isFirst &&
       !isQuickTurn &&
@@ -2121,7 +2144,7 @@ export class TrackManager {
       !hasIncomingLayer3ForDetour &&
       !isPossibleIceCreamSeg
     ) {
-      const minForkS = isStraight ? 7 : 10;
+      const minForkS = isStraight ? 9 : 10;
       const maxForkS = isStraight
         ? length - DETOUR_TRAIL_LENGTH - DETOUR_GULLY_END_PAD - 0.5
         : length - DETOUR_TRAIL_LENGTH - DETOUR_TURN_END_CLEARANCE;
@@ -2236,6 +2259,17 @@ export class TrackManager {
       cloneLayer3Carryover(layer3Carryover),
       updatedNextDetourDist
     );
+    if (devForceDetour) {
+      const clearMin = devForceDetour.forkS - 18;
+      const clearMax = devForceDetour.forkS + 20;
+      segment.obstacles = segment.obstacles.filter((obs) => {
+        if (obs.s >= clearMin && obs.s <= clearMax) {
+          segment.group.remove(obs.mesh);
+          return false;
+        }
+        return true;
+      });
+    }
     this.segmentTreatSchedules.set(segment.id, out.treatSchedule);
     this.segmentLayer3State.set(segment.id, out.layer3Carryover);
     this.segmentDetourState.set(segment.id, updatedNextDetourDist);
@@ -2388,8 +2422,8 @@ export class TrackManager {
     for (const side of [-1, 1] as const) {
       const edgeX = side * (TRACK_WIDTH / 2 + 0.16);
       if (detourCutout && detourCutout.side === side) {
-        const gapStart = Math.max(0, detourCutout.forkS - 3.0);
-        const gapEnd = Math.min(edgeRunLen, detourCutout.forkS + 4.5);
+        const gapStart = Math.max(0, detourCutout.forkS - 3.6);
+        const gapEnd = Math.min(edgeRunLen, detourCutout.forkS + 5.2);
         if (gapStart >= 1.2) {
           addZoneEdge(edgeX, -gapStart / 2, gapStart);
         }
@@ -3259,8 +3293,8 @@ export class TrackManager {
     for (const side of [-1, 1] as const) {
       const railX = side * (TRACK_WIDTH / 2 + 0.15);
       if (detourCutout && detourCutout.side === side) {
-        const gapStart = Math.max(0, detourCutout.forkS - 3.0);
-        const gapEnd = Math.min(railRunLen, detourCutout.forkS + 4.5);
+        const gapStart = Math.max(0, detourCutout.forkS - 3.6);
+        const gapEnd = Math.min(railRunLen, detourCutout.forkS + 5.2);
         if (gapStart >= 1.2) {
           this.addCanyonGuardrailRun(group, railX, -gapStart / 2, gapStart);
         }

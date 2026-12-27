@@ -55,6 +55,18 @@ if (import.meta.env.DEV) {
   ) {
     window.setTimeout(() => engine.triggerDevCountdown(devCountdown), 120);
   }
+  const devDetour = params.get('devDetour');
+  if (
+    devDetour === 'park' ||
+    devDetour === 'canyon' ||
+    devDetour === 'alley' ||
+    devDetour === 'alps'
+  ) {
+    const sideRaw = params.get('side');
+    const side: -1 | 1 = sideRaw === '-1' ? -1 : 1;
+    const play = params.get('play') === '1';
+    window.setTimeout(() => engine.triggerDevDetour(devDetour, side, !play), 120);
+  }
 }
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

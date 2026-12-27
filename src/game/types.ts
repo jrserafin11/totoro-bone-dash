@@ -417,6 +417,8 @@ export interface SecretDetourInstance {
   entered: boolean;
   mesh: THREE.Group;
   trailBones: DetourTrailBone[];
+  signpostMesh?: THREE.Object3D;
+  signpostBaseY?: number;
 }
 
 export interface SlopeProfile {
