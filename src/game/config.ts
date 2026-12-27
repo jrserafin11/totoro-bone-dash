@@ -138,9 +138,9 @@ export interface PowerChargeTier {
 
 export const POWER_CHARGE_TIERS: readonly PowerChargeTier[] = [
   { minDistM: 0, bones: 35 },
-  { minDistM: 5000, bones: 40 },
-  { minDistM: 8000, bones: 45 },
-  { minDistM: 10000, bones: 50 },
+  { minDistM: 2500, bones: 40 },
+  { minDistM: 5000, bones: 45 },
+  { minDistM: 7500, bones: 50 },
 ];
 export const POWER_MAX_LEVEL = 5;
 export const POWER_UPGRADE_COSTS: readonly [number, number, number, number] = [75, 150, 300, 500];

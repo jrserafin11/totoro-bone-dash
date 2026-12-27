@@ -531,7 +531,7 @@ export class HUD {
           <div class="loadout-slots-grid" id="power-loadout-slots"></div>
         </div>
         <div class="picker-list power-picker-list" id="power-picker-list"></div>
-        <div class="power-tier-note" id="power-tier-note">Deep runs scale charge: 40 at 5km · 45 at 8km · 50 at 10km</div>
+        <div class="power-tier-note" id="power-tier-note">Deep runs scale charge: 40 at 2.5km · 45 at 5km · 50 at 7.5km</div>
         <button type="button" class="comic-btn primary" id="btn-power-done">DONE</button>
       </div>
     `;
