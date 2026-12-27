@@ -1,15 +1,21 @@
 import {
+  CONSUMABLE_IDS,
+  getConsumablePackCost,
   getPowerUpDef,
   getPowerUpgradeCost,
   PLAYABLE_BIOMES,
   POWER_MAX_LEVEL,
   POWER_UPS,
   SLOT_2_UNLOCK_COST,
+  STARTER_CONSUMABLES,
   STORAGE_KEYS,
 } from './config';
 import type {
   ActiveMission,
   BiomeId,
+  ConsumableId,
+  ConsumableInventory,
+  ConsumablePackQty,
   MissionKind,
   MissionProgressState,
   PowerLoadoutProfile,
@@ -715,5 +721,116 @@ export function canAffordAnyPowerAction(profile: PowerLoadoutProfile, bankedBone
     }
   }
   return false;
+}
+
+export function loadConsumableInventory(): ConsumableInventory {
+  const starter: ConsumableInventory = { ...STARTER_CONSUMABLES };
+  if (!hasLocalStorage()) return starter;
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.consumables);
+    if (raw === null) {
+      saveConsumableInventory(starter);
+      return starter;
+    }
+    const parsed = JSON.parse(raw) as Partial<Record<ConsumableId, unknown>>;
+    const normalized: ConsumableInventory = { ...STARTER_CONSUMABLES };
+    for (const id of CONSUMABLE_IDS) {
+      const val = parsed?.[id];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        normalized[id] = Math.max(0, Math.floor(val));
+      }
+    }
+    return normalized;
+  } catch {
+    return starter;
+  }
+}
+
+export function saveConsumableInventory(inventory: ConsumableInventory): void {
+  if (!hasLocalStorage()) return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.consumables, JSON.stringify(inventory));
+  } catch {
+    // Ignore storage quota or access errors
+  }
+}
+
+export interface ConsumablePurchaseResult {
+  purchased: boolean;
+  inventory: ConsumableInventory;
+  remainingBones: number;
+  costPaid: number;
+  addedQty: number;
+}
+
+export function buyConsumablePack(
+  inventory: ConsumableInventory,
+  id: ConsumableId,
+  qty: ConsumablePackQty,
+  bankedBones: number
+): ConsumablePurchaseResult {
+  const cost = getConsumablePackCost(id, qty);
+  if (cost === null || bankedBones < cost) {
+    return {
+      purchased: false,
+      inventory,
+      remainingBones: bankedBones,
+      costPaid: 0,
+      addedQty: 0,
+    };
+  }
+  const nextCount = Math.max(0, Math.floor(inventory[id] ?? 0)) + qty;
+  return {
+    purchased: true,
+    inventory: {
+      ...inventory,
+      [id]: nextCount,
+    },
+    remainingBones: bankedBones - cost,
+    costPaid: cost,
+    addedQty: qty,
+  };
+}
+
+export interface ConsumeItemResult {
+  consumed: boolean;
+  inventory: ConsumableInventory;
+  remainingCount: number;
+}
+
+export function consumeItem(
+  inventory: ConsumableInventory,
+  id: ConsumableId
+): ConsumeItemResult {
+  const cur = Math.max(0, Math.floor(inventory[id] ?? 0));
+  if (cur <= 0) {
+    return {
+      consumed: false,
+      inventory,
+      remainingCount: 0,
+    };
+  }
+  const remainingCount = cur - 1;
+  return {
+    consumed: true,
+    inventory: {
+      ...inventory,
+      [id]: remainingCount,
+    },
+    remainingCount,
+  };
+}
+
+export function grantTestConsumablePack(
+  inventory: ConsumableInventory,
+  id: ConsumableId,
+  amount = 3
+): ConsumableInventory {
+  const safeAmount = Math.max(1, Math.floor(amount));
+  return {
+    ...inventory,
+    [id]: Math.max(0, Math.floor(inventory[id] ?? 0)) + safeAmount,
+  };
 }
 

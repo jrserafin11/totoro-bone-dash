@@ -1091,6 +1091,88 @@ export class SoundManager {
     sparkOsc.stop(sparkStart + 0.35);
   }
 
+  public playBatteryCharge(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dest = this.getSfxDestination(ctx);
+
+    // Crisp electric surge sweep
+    const surgeOsc = ctx.createOscillator();
+    const surgeGain = ctx.createGain();
+    surgeOsc.type = 'sawtooth';
+    surgeOsc.frequency.setValueAtTime(320, now);
+    surgeOsc.frequency.exponentialRampToValueAtTime(1180, now + 0.22);
+    const surgeFilter = ctx.createBiquadFilter();
+    surgeFilter.type = 'lowpass';
+    surgeFilter.frequency.setValueAtTime(2200, now);
+    surgeGain.gain.setValueAtTime(0.001, now);
+    surgeGain.gain.linearRampToValueAtTime(0.085, now + 0.03);
+    surgeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    surgeOsc.connect(surgeFilter).connect(surgeGain).connect(dest);
+    surgeOsc.start(now);
+    surgeOsc.stop(now + 0.26);
+
+    const triOsc = ctx.createOscillator();
+    const triGain = ctx.createGain();
+    triOsc.type = 'triangle';
+    triOsc.frequency.setValueAtTime(360, now);
+    triOsc.frequency.exponentialRampToValueAtTime(1240, now + 0.2);
+    triGain.gain.setValueAtTime(0.11, now);
+    triGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    triOsc.connect(triGain).connect(dest);
+    triOsc.start(now);
+    triOsc.stop(now + 0.24);
+
+    // Bright cartoon power-full chord sparkle
+    const chord = [880.0, 1174.66, 1567.98];
+    for (let i = 0; i < chord.length; i++) {
+      const start = now + 0.12 + i * 0.03;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i === 2 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(chord[i], start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(i === 2 ? 0.095 : 0.12, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.34);
+      osc.connect(gain).connect(dest);
+      osc.start(start);
+      osc.stop(start + 0.36);
+    }
+  }
+
+  public playPackPurchase(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dest = this.getSfxDestination(ctx);
+
+    // Cheerful cartoon shop-bag pop
+    this.playTone(260, 520, 0.08, 'triangle', 0.12);
+
+    // Two-note cash-register sparkle (G5 -> C6) + bright G6 ding
+    const notes = [
+      { freq: 783.99, offset: 0.03, dur: 0.14, vol: 0.12, type: 'triangle' as OscillatorType },
+      { freq: 1046.5, offset: 0.1, dur: 0.24, vol: 0.14, type: 'triangle' as OscillatorType },
+      { freq: 1567.98, offset: 0.12, dur: 0.3, vol: 0.085, type: 'sine' as OscillatorType },
+    ];
+    for (const note of notes) {
+      const start = now + note.offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = note.type;
+      osc.frequency.setValueAtTime(note.freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(note.vol, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + note.dur);
+      osc.connect(gain).connect(dest);
+      osc.start(start);
+      osc.stop(start + note.dur + 0.03);
+    }
+  }
+
   private playNoise(duration: number, filterFreq: number, volume: number): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;

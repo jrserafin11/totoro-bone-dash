@@ -21,6 +21,7 @@ import {
   accumulatePowerCharge,
   ACME_MOCK_AD_TAGLINES,
   applyBoneContinueCost,
+  applyInstantBatteryCharge,
   applyMinigameRewards,
   BARK_BLAST_RANGE,
   BARK_BLAST_SFX_COOLDOWN,
@@ -132,8 +133,12 @@ import {
 import {
   advanceMissions,
   assignPowerToSlot,
+  buyConsumablePack,
+  consumeItem,
   ensureStageMissions,
   formatMissionReward,
+  grantTestConsumablePack,
+  loadConsumableInventory,
   loadMissionState,
   loadPowerLoadoutProfile,
   loadStageProfile,
@@ -141,6 +146,7 @@ import {
   recordStageMilestone,
   replaceCompletedMissions,
   rollFreshMissionSet,
+  saveConsumableInventory,
   saveMissionState,
   savePowerLoadoutProfile,
   saveStageProfile,
@@ -154,6 +160,9 @@ import type {
   AccessoryId,
   BiomeId,
   CaptureReason,
+  ConsumableId,
+  ConsumableInventory,
+  ConsumablePackQty,
   GameState,
   HudSnapshot,
   JunctionKind,
@@ -354,6 +363,7 @@ export class GameEngine {
   private superMagnetTimer = 0;
   private multiplierTimer = 0;
   private powerProfile: PowerLoadoutProfile;
+  private consumables: ConsumableInventory;
   private activePowerIndex: 0 | 1 = 0;
   private powerCharge = 0;
   private activePowerChargeGoal = DEFAULT_POWER_CHARGE_BONES;
@@ -468,7 +478,7 @@ export class GameEngine {
   private resumeCountdownGoFlashTimer = 0;
   private resumeFadeFromBlackAlpha = 0;
   private resumeShakeParticleAccum = 0;
-  private resumePendingContinueSource: 'ad' | 'bones' | null = null;
+  private resumePendingContinueSource: 'ad' | 'bones' | 'biscuit' | null = null;
   private resumePendingMinigamePopup: { text: string; color: string } | null = null;
   private runFinalized = false;
   private cameraShake = 0;
@@ -486,6 +496,7 @@ export class GameEngine {
   constructor(canvas: HTMLCanvasElement, hudRoot: HTMLElement) {
     this.pace = this.loadSavedPace();
     this.powerProfile = loadPowerLoadoutProfile();
+    this.consumables = loadConsumableInventory();
     this.stageProfile = loadStageProfile();
     this.bestScore = Number(localStorage.getItem(STORAGE_KEYS.bestScore) ?? '0') || 0;
     this.bank = this.loadSavedBank();
@@ -604,8 +615,11 @@ export class GameEngine {
       onUnlockSlot2: (instantTest) => this.unlockSlot2(instantTest),
       onUnlockPower: (power, instantTest) => this.unlockPower(power, instantTest),
       onUpgradePower: (power) => this.upgradePower(power),
+      onBuyConsumable: (id, qty) => this.buyConsumable(id, qty),
+      onGrantTestConsumable: (id) => this.grantTestConsumables(id),
       onSwapPowerSlot: () => this.swapActivePowerSlot(),
       onActivatePower: () => this.activatePowerUp(),
+      onUseBattery: () => this.useInstantBattery(),
       onSelectStage: (stage) => this.selectStage(stage),
       onUnlockStage: (stage, instantTest) => this.unlockStage(stage, instantTest),
       onSelectAccessory: (id) => this.unlockOrEquipAccessory(id),
@@ -649,6 +663,7 @@ export class GameEngine {
       onQuickRestart: () => this.restartRunWithIntro(),
       onBackToTitle: () => this.resetToReady(),
       onContinueWatchAd: () => this.startAdContinue(),
+      onContinueWithBiscuit: () => this.confirmBiscuitContinue(),
       onContinueWithBones: () => this.confirmBoneContinue(),
       onContinueDecline: () => this.declineContinue(),
     });
@@ -662,6 +677,7 @@ export class GameEngine {
       onJump: () => this.requestJump(),
       onSlide: () => this.requestSlide(),
       onActivatePower: () => this.activatePowerUp(),
+      onUseBattery: () => this.useInstantBattery(),
       onSelectPowerSlot: (slotIndex) => this.selectActivePowerSlot(slotIndex),
       onPauseToggle: () => this.togglePause(),
       onMuteToggle: () => {
@@ -1217,6 +1233,56 @@ export class GameEngine {
     if (this.state === 'READY') {
       this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
     }
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private buyConsumable(id: ConsumableId, qty: ConsumablePackQty): void {
+    const res = buyConsumablePack(this.consumables, id, qty, this.bank.bones);
+    if (!res.purchased) return;
+    this.consumables = res.inventory;
+    this.bank.bones = res.remainingBones;
+    this.saveBank();
+    saveConsumableInventory(this.consumables);
+    this.unlockAudio();
+    this.sound.playPackPurchase();
+    if (this.state === 'READY') {
+      this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
+    }
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private grantTestConsumables(id: ConsumableId): void {
+    this.consumables = grantTestConsumablePack(this.consumables, id, 3);
+    saveConsumableInventory(this.consumables);
+    this.unlockAudio();
+    this.sound.playPackPurchase();
+    if (this.state === 'READY') {
+      this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
+    }
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private useInstantBattery(): void {
+    const res = applyInstantBatteryCharge({
+      inventory: this.consumables,
+      state: this.state,
+      powerCharge: this.powerCharge,
+      activePowerChargeGoal: this.activePowerChargeGoal,
+      isAnySuperpowerActive: this.isAnySuperpowerActive(),
+    });
+    if (!res.used) return;
+    this.consumables = res.inventory;
+    saveConsumableInventory(this.consumables);
+    this.powerCharge = res.nextPowerCharge;
+    this.unlockAudio();
+    this.sound.playBatteryCharge();
+    this.particles.spawnTreatBurst(this.totoroWorldPos, 0xffd43b);
+    this.hud.spawnPopup(
+      '⚡ FULL CHARGE!',
+      '#ffd43b',
+      this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.15, 0)),
+      1.28
+    );
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
@@ -2205,7 +2271,7 @@ export class GameEngine {
       this.totoro.triggerSquash(0.84, 1.24, 0.94);
       this.particles.spawnTreatBurst(this.totoroWorldPos, source === 'ad' ? 0x70e000 : 0xffd43b);
       this.hud.spawnPopup(
-        'BACK IN ACTION!',
+        source === 'biscuit' ? '🍪 BISCUIT REVIVE!' : 'BACK IN ACTION!',
         source === 'ad' ? '#70e000' : '#ffd43b',
         this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
         1.26
@@ -4881,6 +4947,16 @@ export class GameEngine {
     }
   }
 
+  private confirmBiscuitContinue(): void {
+    if (this.state !== 'CONTINUE_PROMPT') return;
+    const res = consumeItem(this.consumables, 'biscuit');
+    if (!res.consumed) return;
+    this.unlockAudio();
+    this.consumables = res.inventory;
+    saveConsumableInventory(this.consumables);
+    this.resumeFromContinue('biscuit');
+  }
+
   private confirmBoneContinue(): void {
     if (this.state !== 'CONTINUE_PROMPT') return;
     const purchase = applyBoneContinueCost(this.bank.bones, this.boneContinuesUsedThisRun);
@@ -4924,7 +5000,7 @@ export class GameEngine {
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
-  private resumeFromContinue(source: 'ad' | 'bones'): void {
+  private resumeFromContinue(source: 'ad' | 'bones' | 'biscuit'): void {
     // Restore hidden capture meshes FIRST so Layer 2 platforms never stay invisible
     for (const obj of this.hiddenCaptureObstacles) {
       obj.visible = true;
@@ -5360,6 +5436,7 @@ export class GameEngine {
         unlockedPowers: [...this.powerProfile.unlockedPowers],
         powerLevels: { ...this.powerProfile.powerLevels },
       },
+      consumables: { ...this.consumables },
       activePowerIndex: this.powerProfile.slot2Unlocked ? this.activePowerIndex : 0,
       selectedPower: this.getSelectedPowerId(),
       powerCharge: this.powerCharge,

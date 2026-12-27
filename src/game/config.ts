@@ -4,7 +4,12 @@ import type {
   BiomeId,
   CaptureReason,
   CollectibleKind,
+  ConsumableDef,
+  ConsumableId,
+  ConsumableInventory,
+  ConsumablePackQty,
   DirIndex,
+  GameState,
   JunctionKind,
   LanePlatformInstance,
   Layer3SkywayInstance,
@@ -696,7 +701,120 @@ export const STORAGE_KEYS = {
   stamps: 'totoro_bone_dash_stamps_v1',
   powerUp: 'totoro_bone_dash_powerup_v1',
   powerLoadout: 'totoro_bone_dash_power_loadout_v1',
+  consumables: 'totoro_bone_dash_consumables_v1',
 } as const;
+
+export const CONSUMABLE_IDS: readonly ConsumableId[] = ['battery', 'headstart', 'biscuit'];
+
+export const STARTER_CONSUMABLES: Readonly<ConsumableInventory> = {
+  battery: 1,
+  headstart: 1,
+  biscuit: 1,
+};
+
+export const CONSUMABLE_DEFS: readonly ConsumableDef[] = [
+  {
+    id: 'battery',
+    name: 'Instant Battery',
+    shortName: 'Battery',
+    icon: '⚡',
+    desc: 'Instantly fills your superpower bar to FULL mid-run!',
+    accentColor: '#fbbf24',
+    packs: [
+      { qty: 1, costBones: 60 },
+      { qty: 5, costBones: 250, badge: 'SAVE' },
+      { qty: 10, costBones: 450, badge: 'BEST' },
+    ],
+  },
+  {
+    id: 'headstart',
+    name: 'Rocket Headstart',
+    shortName: 'Headstart',
+    icon: '🚀',
+    desc: 'Blast 500m ahead invincible at the start of a run!',
+    accentColor: '#fb7185',
+    packs: [
+      { qty: 1, costBones: 120 },
+      { qty: 5, costBones: 500, badge: 'SAVE' },
+      { qty: 10, costBones: 900, badge: 'BEST' },
+    ],
+  },
+  {
+    id: 'biscuit',
+    name: 'Golden Biscuit',
+    shortName: 'Biscuit',
+    icon: '🍪',
+    desc: 'Spend 1 biscuit on Save Totoro to revive cleanly!',
+    accentColor: '#f59e0b',
+    packs: [
+      { qty: 1, costBones: 150 },
+      { qty: 5, costBones: 650, badge: 'SAVE' },
+      { qty: 10, costBones: 1150, badge: 'BEST' },
+    ],
+  },
+];
+
+export function getConsumableDef(id: ConsumableId): ConsumableDef {
+  return CONSUMABLE_DEFS.find((d) => d.id === id) ?? CONSUMABLE_DEFS[0];
+}
+
+export function getConsumablePackCost(id: ConsumableId, qty: ConsumablePackQty): number | null {
+  const def = CONSUMABLE_DEFS.find((d) => d.id === id);
+  if (!def) return null;
+  const pack = def.packs.find((p) => p.qty === qty);
+  return pack ? pack.costBones : null;
+}
+
+export function canUseInstantBattery(input: {
+  state: GameState;
+  batteryCount: number;
+  powerCharge: number;
+  activePowerChargeGoal: number;
+  isAnySuperpowerActive: boolean;
+}): boolean {
+  return (
+    input.state === 'PLAYING' &&
+    input.batteryCount > 0 &&
+    input.powerCharge < input.activePowerChargeGoal &&
+    !input.isAnySuperpowerActive
+  );
+}
+
+export function applyInstantBatteryCharge(input: {
+  inventory: ConsumableInventory;
+  state: GameState;
+  powerCharge: number;
+  activePowerChargeGoal: number;
+  isAnySuperpowerActive: boolean;
+}): {
+  used: boolean;
+  inventory: ConsumableInventory;
+  nextPowerCharge: number;
+} {
+  if (
+    !canUseInstantBattery({
+      state: input.state,
+      batteryCount: Math.max(0, Math.floor(input.inventory.battery ?? 0)),
+      powerCharge: input.powerCharge,
+      activePowerChargeGoal: input.activePowerChargeGoal,
+      isAnySuperpowerActive: input.isAnySuperpowerActive,
+    })
+  ) {
+    return {
+      used: false,
+      inventory: input.inventory,
+      nextPowerCharge: input.powerCharge,
+    };
+  }
+  return {
+    used: true,
+    inventory: {
+      ...input.inventory,
+      battery: Math.max(0, Math.floor(input.inventory.battery ?? 0)) - 1,
+    },
+    nextPowerCharge: input.activePowerChargeGoal,
+  };
+}
 
 export function dirForward(d: DirIndex, out = new THREE.Vector3()): THREE.Vector3 {
   switch (d) {

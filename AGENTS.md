@@ -65,6 +65,10 @@ Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult 
 - **Full 35-Obstacle Zero-Overlap 3-Stage Identity**: Strictly disjoint obstacle rosters across Sunny Park (13), Red Rock Canyon (11), and Moonlit Alley (11) with zero cross-stage recycling.
 - **Stage 4 Snowy Alps (`alps`) Complete**: Bright fresh packed-snow road + cream-ivory bones + 30-decal pooled snow paw prints, uphill→ridge→downhill alpine slopes with pitch-aligned capture/revive, 11 unique Alpine hazards (incl. belly-sliding penguins & falling icicles), Frozen Glacier Layer 3 Skyway + goofy ice-skating pose, unlabelled Secret Glacier Ice Cave Detour, Winter Minigame themes, and `162 BPM` Alpine Polka soundtrack.
 - **Full 46-Obstacle Zero-Overlap Identity & Stage-Matched Painted Tunnel Turn Walls**: Strictly disjoint obstacle rosters across Sunny Park (13), Red Rock Canyon (11), Moonlit Alley (11), and Snowy Alps (11) with stage-matched painted tunnel walls across all 4 stages.
+- **Fair Post-Turn Runways & Progressive Quick-Turn Combos**: 22–36m speed-scaled safe breathing runway after every 90° turn and minimal-obstacle progressive quick-turn combos (`isQuickTurn`).
+- **Secret Detour "?" Mystery Cues**: Cached golden-yellow `?` road-arrow decals and chunky wooden `?` signposts at off-road detour forks across all 4 biomes (zero neon glow / zero "BONUS" text).
+- **7-Superpower Lv 1→5 Upgrades & Distance-Tiered Charge**: Permanent Lv 1→5 upgrade curves in `#power-modal`, distance-tiered charge scaling (`35→40→45→50` at `2.5km / 5km / 7.5km`), Buried Treasure Burrow, and Sonic WOOF! `+1` bone combo identity.
+- **2-Mode Relentless Pace & Solvable Endgame Escalation**: Streamlined 2-mode pace (`Classic 14.5→46` & `Turbo 18.5→52` with `+15%` score, legacy `chill→classic` migration) plus `computeEndgameIntensity` / `isObstacleRowSolvable` fair late-run obstacle escalation.
 
 ---
 

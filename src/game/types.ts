@@ -96,6 +96,28 @@ export interface PowerLoadoutProfile {
   powerLevels: Record<PowerUpId, number>;
 }
 
+export type ConsumableId = 'battery' | 'headstart' | 'biscuit';
+
+export type ConsumablePackQty = 1 | 5 | 10;
+
+export type ConsumableInventory = Record<ConsumableId, number>;
+
+export interface ConsumablePackOption {
+  qty: ConsumablePackQty;
+  costBones: number;
+  badge?: 'SAVE' | 'BEST';
+}
+
+export interface ConsumableDef {
+  id: ConsumableId;
+  name: string;
+  shortName: string;
+  icon: string;
+  desc: string;
+  accentColor: string;
+  packs: readonly ConsumablePackOption[];
+}
+
 export type ObstacleKind =
   | 'hydrant'
   | 'hurdle'
@@ -538,6 +560,7 @@ export interface HudSnapshot {
   multiplierTimer: number;
   multiplierMax: number;
   powerProfile: PowerLoadoutProfile;
+  consumables: ConsumableInventory;
   activePowerIndex: 0 | 1;
   selectedPower: PowerUpId;
   powerCharge: number;

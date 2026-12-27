@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   ACCESSORIES,
+  canUseInstantBattery,
+  CONSUMABLE_DEFS,
   PACE_PRESETS,
   PLAYABLE_BIOMES,
   POWER_MAX_LEVEL,
@@ -21,6 +23,8 @@ import type {
   ActiveMission,
   BiomeId,
   CaptureReason,
+  ConsumableId,
+  ConsumablePackQty,
   HudSnapshot,
   PaceMode,
   PowerLevelStats,
@@ -37,8 +41,11 @@ export interface HudCallbacks {
   onUnlockSlot2: (instantTest: boolean) => void;
   onUnlockPower: (power: PowerUpId, instantTest: boolean) => void;
   onUpgradePower: (power: PowerUpId) => void;
+  onBuyConsumable: (id: ConsumableId, qty: ConsumablePackQty) => void;
+  onGrantTestConsumable: (id: ConsumableId) => void;
   onSwapPowerSlot: () => void;
   onActivatePower: () => void;
+  onUseBattery: () => void;
   onSelectStage: (stage: StageId) => void;
   onUnlockStage: (stage: StageId, instantTest: boolean) => void;
   onSelectAccessory: (id: AccessoryId) => void;
@@ -56,6 +63,7 @@ export interface HudCallbacks {
   onQuickRestart: () => void;
   onBackToTitle: () => void;
   onContinueWatchAd: () => void;
+  onContinueWithBiscuit: () => void;
   onContinueWithBones: () => void;
   onContinueDecline: () => void;
 }
@@ -111,10 +119,17 @@ export class HUD {
 
   private readonly powerModal: HTMLDivElement;
   private readonly powerWalletBones: HTMLDivElement;
+  private readonly powerTabPowersBtn: HTMLButtonElement;
+  private readonly powerTabPacksBtn: HTMLButtonElement;
+  private readonly powerLoadoutSection: HTMLDivElement;
   private readonly powerLoadoutSlots: HTMLDivElement;
   private readonly powerList: HTMLDivElement;
+  private readonly powerTierNote: HTMLDivElement;
+  private readonly boostPacksList: HTMLDivElement;
+  private activePowerModalTab: 'powers' | 'packs' = 'powers';
   private editingPowerSlot: 0 | 1 = 0;
   private lastPowerModalKey = '';
+  private lastHudSnapshot: HudSnapshot | null = null;
 
   private readonly paceModal: HTMLDivElement;
   private readonly paceModalButtons = new Map<PaceMode, HTMLButtonElement>();
@@ -173,6 +188,8 @@ export class HUD {
   private readonly powerActivateLabel: HTMLSpanElement;
   private readonly powerActivateText: HTMLSpanElement;
   private readonly powerKeyHint: HTMLSpanElement;
+  private readonly useBatteryBtn: HTMLButtonElement;
+  private readonly batteryCountBadge: HTMLSpanElement;
   private renderedRailPowerId: PowerUpId = 'magnet';
   private renderedDockPowerId: PowerUpId = 'magnet';
   private renderedSwapPowerId: PowerUpId | null = null;
@@ -215,6 +232,7 @@ export class HUD {
   private readonly continueCountdownRing: HTMLDivElement;
   private readonly continueCountdownNum: HTMLSpanElement;
   private readonly continueAdBtn: HTMLButtonElement;
+  private readonly continueBiscuitBtn: HTMLButtonElement;
   private readonly continueBonesBtn: HTMLButtonElement;
   private readonly continueBankNote: HTMLDivElement;
 
@@ -526,18 +544,40 @@ export class HUD {
         <div class="that-all-tag">BONE-CHARGED SUPERPOWERS</div>
         <h2 class="modal-title">SUPERPOWER LOADOUT</h2>
         <div class="power-wallet-row" id="power-wallet-bones"></div>
-        <div class="loadout-section">
+        <div class="power-modal-tabs" role="tablist" aria-label="Power Shop Tabs">
+          <button type="button" role="tab" class="power-tab-btn is-active" id="tab-power-powers" aria-selected="true">⚡ POWERS</button>
+          <button type="button" role="tab" class="power-tab-btn" id="tab-power-packs" aria-selected="false">🎒 BOOST PACKS</button>
+        </div>
+        <div class="loadout-section" id="power-loadout-section">
           <div class="loadout-kicker">EQUIPPED LOADOUT</div>
           <div class="loadout-slots-grid" id="power-loadout-slots"></div>
         </div>
         <div class="picker-list power-picker-list" id="power-picker-list"></div>
         <div class="power-tier-note" id="power-tier-note">Deep runs scale charge: 40 at 2.5km · 45 at 5km · 50 at 7.5km</div>
+        <div class="picker-list boost-packs-list hidden" id="boost-packs-list"></div>
         <button type="button" class="comic-btn primary" id="btn-power-done">DONE</button>
       </div>
     `;
     this.powerWalletBones = this.powerModal.querySelector('#power-wallet-bones')!;
+    this.powerTabPowersBtn = this.powerModal.querySelector('#tab-power-powers')!;
+    this.powerTabPacksBtn = this.powerModal.querySelector('#tab-power-packs')!;
+    this.powerLoadoutSection = this.powerModal.querySelector('#power-loadout-section')!;
     this.powerLoadoutSlots = this.powerModal.querySelector('#power-loadout-slots')!;
     this.powerList = this.powerModal.querySelector('#power-picker-list')!;
+    this.powerTierNote = this.powerModal.querySelector('#power-tier-note')!;
+    this.boostPacksList = this.powerModal.querySelector('#boost-packs-list')!;
+    this.powerTabPowersBtn.addEventListener('click', () => {
+      if (this.activePowerModalTab === 'powers') return;
+      this.activePowerModalTab = 'powers';
+      this.lastPowerModalKey = '';
+      if (this.lastHudSnapshot) this.renderPowerModal(this.lastHudSnapshot);
+    });
+    this.powerTabPacksBtn.addEventListener('click', () => {
+      if (this.activePowerModalTab === 'packs') return;
+      this.activePowerModalTab = 'packs';
+      this.lastPowerModalKey = '';
+      if (this.lastHudSnapshot) this.renderPowerModal(this.lastHudSnapshot);
+    });
     this.powerModal.querySelector('#btn-power-done')!.addEventListener('click', () => {
       this.closeAllModals();
     });
@@ -784,7 +824,21 @@ export class HUD {
     this.powerKeyHint = this.powerActivateBtn.querySelector('.power-key-hint')!;
     this.powerActivateBtn.addEventListener('click', () => this.callbacks.onActivatePower());
 
-    this.powerDock.append(this.powerSwapBtn, this.powerActivateBtn);
+    this.useBatteryBtn = document.createElement('button');
+    this.useBatteryBtn.type = 'button';
+    this.useBatteryBtn.id = 'btn-use-battery';
+    this.useBatteryBtn.className = 'power-battery-btn hidden';
+    this.useBatteryBtn.setAttribute('aria-label', 'Use Instant Power Battery');
+    this.useBatteryBtn.title = 'Instant Power Battery — fills superpower bar! [B]';
+    this.useBatteryBtn.innerHTML = `
+      <span class="battery-btn-icon" aria-hidden="true">⚡</span>
+      <span class="battery-btn-badge" id="battery-count-badge">x1</span>
+      <span class="battery-key-hint" aria-hidden="true">B</span>
+    `;
+    this.batteryCountBadge = this.useBatteryBtn.querySelector('#battery-count-badge')!;
+    this.useBatteryBtn.addEventListener('click', () => this.callbacks.onUseBattery());
+
+    this.powerDock.append(this.powerSwapBtn, this.powerActivateBtn, this.useBatteryBtn);
 
     // Junction Corner Turn Trigger Buttons
     this.turnLeftBtn = document.createElement('button');
@@ -955,6 +1009,7 @@ export class HUD {
         </div>
         <div class="continue-actions">
           <button type="button" class="comic-btn continue-btn-ad" id="btn-continue-ad">📺 WATCH AD — FREE!</button>
+          <button type="button" class="comic-btn continue-btn-biscuit hidden" id="btn-continue-biscuit">🍪 USE BISCUIT (x1)</button>
           <button type="button" class="comic-btn continue-btn-bones" id="btn-continue-bones">🦴 CONTINUE (25 🦴)</button>
           <div class="continue-bank-note" id="continue-bank-note">Bank: 0 🦴</div>
           <button type="button" class="comic-btn continue-btn-decline" id="btn-continue-decline">NO THANKS</button>
@@ -964,9 +1019,11 @@ export class HUD {
     this.continueCountdownRing = this.continueModal.querySelector('#continue-countdown-ring')!;
     this.continueCountdownNum = this.continueModal.querySelector('#continue-countdown-num')!;
     this.continueAdBtn = this.continueModal.querySelector('#btn-continue-ad')!;
+    this.continueBiscuitBtn = this.continueModal.querySelector('#btn-continue-biscuit')!;
     this.continueBonesBtn = this.continueModal.querySelector('#btn-continue-bones')!;
     this.continueBankNote = this.continueModal.querySelector('#continue-bank-note')!;
     this.continueAdBtn.addEventListener('click', () => this.callbacks.onContinueWatchAd());
+    this.continueBiscuitBtn.addEventListener('click', () => this.callbacks.onContinueWithBiscuit());
     this.continueBonesBtn.addEventListener('click', () => this.callbacks.onContinueWithBones());
     this.continueModal.querySelector('#btn-continue-decline')!.addEventListener('click', () => this.callbacks.onContinueDecline());
     this.root.appendChild(this.continueModal);
@@ -1071,6 +1128,7 @@ export class HUD {
   private openReadyModal(id: ReadyModalId): void {
     this.activeReadyModal = id;
     if (id === 'power') {
+      this.activePowerModalTab = 'powers';
       this.editingPowerSlot = 0;
       this.lastPowerModalKey = '';
     }
@@ -1097,6 +1155,7 @@ export class HUD {
   }
 
   public update(snapshot: HudSnapshot, dt: number, camera: THREE.Camera): void {
+    this.lastHudSnapshot = snapshot;
     this.muteBtn.textContent = snapshot.muted ? '🔇' : '🔊';
     this.muteBtn.classList.toggle('is-muted', snapshot.muted);
     const isReady = snapshot.state === 'READY';
@@ -1481,6 +1540,18 @@ export class HUD {
             : `🦴 ${chargeState.current}/${chargeState.max}`;
       this.powerKeyHint.classList.toggle('hidden', !(isPowerReady || isGlideActive));
 
+      const showBattery = canUseInstantBattery({
+        state: snapshot.state,
+        batteryCount: snapshot.consumables.battery,
+        powerCharge: snapshot.powerCharge,
+        activePowerChargeGoal: liveChargeMax,
+        isAnySuperpowerActive: isAnySuperActive,
+      });
+      this.useBatteryBtn.classList.toggle('hidden', !showBattery);
+      if (showBattery) {
+        this.batteryCountBadge.textContent = `x${snapshot.consumables.battery}`;
+      }
+
       const jp = snapshot.junctionPrompt;
       this.turnLeftBtn.classList.toggle('hidden', !(jp.active && jp.canLeft));
       this.turnRightBtn.classList.toggle('hidden', !(jp.active && jp.canRight));
@@ -1585,6 +1656,12 @@ export class HUD {
       this.continueAdBtn.textContent = snapshot.canWatchAdContinue
         ? '📺 WATCH AD — FREE!'
         : '📺 AD USED THIS RUN';
+
+      const hasBiscuit = snapshot.consumables.biscuit > 0;
+      this.continueBiscuitBtn.classList.toggle('hidden', !hasBiscuit);
+      if (hasBiscuit) {
+        this.continueBiscuitBtn.textContent = `🍪 USE BISCUIT (x${snapshot.consumables.biscuit})`;
+      }
 
       const canAfford = snapshot.bank.bones >= snapshot.continueBoneCost;
       this.continueBonesBtn.disabled = !canAfford;
@@ -1988,16 +2065,32 @@ export class HUD {
   private renderPowerModal(snapshot: HudSnapshot): void {
     const bank = snapshot.bank;
     const prof = snapshot.powerProfile;
+    const cons = snapshot.consumables;
     if (!prof.slot2Unlocked && this.editingPowerSlot !== 0) {
       this.editingPowerSlot = 0;
     }
 
     const levelsKey = POWER_UPS.map((p) => prof.powerLevels[p.id] ?? 1).join(',');
-    const key = `${bank.bones}:${prof.slot2Unlocked ? 1 : 0}:${prof.equippedLoadout.join(',')}:${prof.unlockedPowers.join(',')}:${levelsKey}:${this.editingPowerSlot}`;
+    const consKey = `${cons.battery},${cons.headstart},${cons.biscuit}`;
+    const key = `${this.activePowerModalTab}:${bank.bones}:${prof.slot2Unlocked ? 1 : 0}:${prof.equippedLoadout.join(',')}:${prof.unlockedPowers.join(',')}:${levelsKey}:${consKey}:${this.editingPowerSlot}`;
     if (key === this.lastPowerModalKey) return;
     this.lastPowerModalKey = key;
 
+    const isPacksTab = this.activePowerModalTab === 'packs';
+    this.powerTabPowersBtn.classList.toggle('is-active', !isPacksTab);
+    this.powerTabPowersBtn.setAttribute('aria-selected', String(!isPacksTab));
+    this.powerTabPacksBtn.classList.toggle('is-active', isPacksTab);
+    this.powerTabPacksBtn.setAttribute('aria-selected', String(isPacksTab));
+    this.powerLoadoutSection.classList.toggle('hidden', isPacksTab);
+    this.powerList.classList.toggle('hidden', isPacksTab);
+    this.powerTierNote.classList.toggle('hidden', isPacksTab);
+    this.boostPacksList.classList.toggle('hidden', !isPacksTab);
+
     this.powerWalletBones.innerHTML = `<span class="wallet-chip">🦴 <b>${bank.bones}</b></span>`;
+    if (isPacksTab) {
+      this.renderBoostPacksTab(snapshot);
+      return;
+    }
     this.powerLoadoutSlots.innerHTML = '';
 
     const slot1Def = getPowerUpDef(prof.equippedLoadout[0]);
@@ -2214,6 +2307,79 @@ export class HUD {
         card.querySelector('.po-body')!.appendChild(actions);
         this.powerList.appendChild(card);
       }
+    }
+  }
+
+  private renderBoostPacksTab(snapshot: HudSnapshot): void {
+    const bank = snapshot.bank;
+    const cons = snapshot.consumables;
+    this.boostPacksList.innerHTML = '';
+
+    for (const def of CONSUMABLE_DEFS) {
+      const owned = Math.max(0, Math.floor(cons[def.id] ?? 0));
+      const card = document.createElement('div');
+      card.className = 'picker-option boost-pack-card';
+      card.dataset.consumable = def.id;
+      card.style.setProperty('--pack-accent', def.accentColor);
+
+      const topRow = document.createElement('div');
+      topRow.className = 'pack-top-row';
+      topRow.innerHTML = `
+        <span class="pack-icon-badge" aria-hidden="true">${def.icon}</span>
+        <div class="pack-copy">
+          <div class="pack-head">
+            <span class="po-name">${def.name}</span>
+            <span class="pack-owned-pill" id="pack-owned-${def.id}">OWNED: ${owned}</span>
+          </div>
+          <div class="po-desc">${def.desc}</div>
+        </div>
+      `;
+
+      const buyRow = document.createElement('div');
+      buyRow.className = 'pack-buy-row';
+
+      for (const pack of def.packs) {
+        const canAfford = bank.bones >= pack.costBones;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = `btn-buy-pack-${def.id}-${pack.qty}`;
+        btn.className = `pack-buy-btn${canAfford ? ' can-buy' : ' is-disabled'}`;
+        btn.disabled = !canAfford;
+        const dealHtml = pack.badge
+          ? `<span class="pack-deal-pill is-${pack.badge.toLowerCase()}">${pack.badge}</span>`
+          : '';
+        btn.innerHTML = `${dealHtml}<span class="pack-qty">${pack.qty}x · ${pack.costBones} 🦴</span>`;
+        btn.addEventListener('click', () => {
+          this.lastPowerModalKey = '';
+          this.callbacks.onBuyConsumable(def.id, pack.qty);
+        });
+        buyRow.appendChild(btn);
+      }
+
+      const footerRow = document.createElement('div');
+      footerRow.className = 'pack-footer-row';
+      const note = document.createElement('span');
+      note.className = 'pack-usage-note';
+      note.textContent =
+        def.id === 'battery'
+          ? 'Tap ⚡ right of bar mid-run (or [B])'
+          : def.id === 'biscuit'
+            ? 'Usable on Save Totoro Continue'
+            : 'Ready to launch in next update!';
+
+      const testBtn = document.createElement('button');
+      testBtn.type = 'button';
+      testBtn.id = `btn-test-pack-${def.id}`;
+      testBtn.className = 'stage-test-btn pack-test-btn';
+      testBtn.textContent = '+3 TEST';
+      testBtn.addEventListener('click', () => {
+        this.lastPowerModalKey = '';
+        this.callbacks.onGrantTestConsumable(def.id);
+      });
+
+      footerRow.append(note, testBtn);
+      card.append(topRow, buyRow, footerRow);
+      this.boostPacksList.appendChild(card);
     }
   }
 

@@ -9,6 +9,7 @@ export interface InputCallbacks {
   onJump: () => void;
   onSlide: () => void;
   onActivatePower: () => void;
+  onUseBattery?: () => void;
   onSelectPowerSlot: (slotIndex: 0 | 1) => void;
   onPauseToggle: () => void;
   onMuteToggle: () => void;
@@ -176,6 +177,8 @@ export class InputManager {
       this.callbacks.onSlide();
     } else if (code === 'KeyF' || key === 'f' || code === 'ShiftLeft' || code === 'ShiftRight') {
       this.callbacks.onActivatePower();
+    } else if (code === 'KeyB' || key === 'b') {
+      this.callbacks.onUseBattery?.();
     }
   };
 
