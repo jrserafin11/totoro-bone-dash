@@ -561,6 +561,10 @@ export interface HudSnapshot {
   multiplierMax: number;
   powerProfile: PowerLoadoutProfile;
   consumables: ConsumableInventory;
+  headstartOfferRemaining: number;
+  headstartOfferMax: number;
+  headstartRemainingM: number;
+  headstartActive: boolean;
   activePowerIndex: 0 | 1;
   selectedPower: PowerUpId;
   powerCharge: number;

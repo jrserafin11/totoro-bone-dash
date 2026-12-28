@@ -816,6 +816,61 @@ export function applyInstantBatteryCharge(input: {
   };
 }
 
+export const HEADSTART_OFFER_WINDOW_SEC = 4.5;
+export const HEADSTART_OFFER_MAX_DIST_M = 140;
+export const HEADSTART_DISTANCE_M = 500;
+export const HEADSTART_SPEED = 54.0;
+export const HEADSTART_FLY_HEIGHT = 1.45;
+export const HEADSTART_LANDING_CLEAR_M = 42;
+export const HEADSTART_LANDING_GRACE_SEC = 1.2;
+
+export function isHeadstartOfferAvailable(input: {
+  state: GameState;
+  headstartCount: number;
+  distanceM: number;
+  offerRemainingSec: number;
+  headstartActive: boolean;
+}): boolean {
+  return (
+    input.state === 'PLAYING' &&
+    input.headstartCount > 0 &&
+    input.distanceM < HEADSTART_OFFER_MAX_DIST_M &&
+    input.offerRemainingSec > 0 &&
+    !input.headstartActive
+  );
+}
+
+export function stepHeadstartOffer(input: {
+  offerRemainingSec: number;
+  dt: number;
+  headstartCount: number;
+  distanceM: number;
+  headstartActive: boolean;
+}): number {
+  if (
+    input.headstartActive ||
+    input.headstartCount <= 0 ||
+    input.distanceM >= HEADSTART_OFFER_MAX_DIST_M
+  ) {
+    return 0;
+  }
+  return Math.max(0, input.offerRemainingSec - Math.max(0, input.dt));
+}
+
+export function stepHeadstartDash(
+  remainingM: number,
+  ds: number
+): { nextRemainingM: number; completed: boolean } {
+  if (remainingM <= 0) {
+    return { nextRemainingM: 0, completed: false };
+  }
+  const nextRemainingM = Math.max(0, remainingM - Math.max(0, ds));
+  return {
+    nextRemainingM,
+    completed: nextRemainingM <= 0,
+  };
+}
+
 export function dirForward(d: DirIndex, out = new THREE.Vector3()): THREE.Vector3 {
   switch (d) {
     case 0:

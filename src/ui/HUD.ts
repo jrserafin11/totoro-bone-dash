@@ -3,6 +3,8 @@ import {
   ACCESSORIES,
   canUseInstantBattery,
   CONSUMABLE_DEFS,
+  HEADSTART_DISTANCE_M,
+  isHeadstartOfferAvailable,
   PACE_PRESETS,
   PLAYABLE_BIOMES,
   POWER_MAX_LEVEL,
@@ -46,6 +48,7 @@ export interface HudCallbacks {
   onSwapPowerSlot: () => void;
   onActivatePower: () => void;
   onUseBattery: () => void;
+  onUseHeadstart: () => void;
   onSelectStage: (stage: StageId) => void;
   onUnlockStage: (stage: StageId, instantTest: boolean) => void;
   onSelectAccessory: (id: AccessoryId) => void;
@@ -169,6 +172,12 @@ export class HUD {
   private readonly burrowPill: HTMLDivElement;
   private readonly burrowBar: HTMLDivElement;
   private readonly burrowText: HTMLSpanElement;
+  private readonly headstartPill: HTMLDivElement;
+  private readonly headstartBar: HTMLDivElement;
+  private readonly headstartText: HTMLSpanElement;
+  private readonly headstartOfferBtn: HTMLButtonElement;
+  private readonly headstartOfferFill: HTMLDivElement;
+  private readonly headstartOfferCount: HTMLSpanElement;
   private readonly magnetPill: HTMLDivElement;
   private readonly magnetLabelPrefix: HTMLSpanElement;
   private readonly magnetBar: HTMLDivElement;
@@ -769,10 +778,20 @@ export class HUD {
     this.burrowBar = this.burrowPill.querySelector('.perk-fill')!;
     this.burrowText = this.burrowPill.querySelector('.perk-sec')!;
 
+    this.headstartPill = document.createElement('div');
+    this.headstartPill.className = 'perk-pill headstart-pill hidden';
+    this.headstartPill.innerHTML = `
+      <span class="perk-label"><span class="perk-title">🚀 <span>ROCKET</span></span> <b class="perk-sec">${HEADSTART_DISTANCE_M}m</b></span>
+      <div class="perk-track"><div class="perk-fill"></div></div>
+    `;
+    this.headstartBar = this.headstartPill.querySelector('.perk-fill')!;
+    this.headstartText = this.headstartPill.querySelector('.perk-sec')!;
+
     statusStack.append(
       this.zoneBanner,
       this.missionToast,
       this.dangerBanner,
+      this.headstartPill,
       this.zoomiesPill,
       this.barkPill,
       this.bubblePill,
@@ -783,6 +802,27 @@ export class HUD {
       this.magnetPill
     );
     this.playingLayer.appendChild(statusStack);
+
+    // Subway Surfers-style opening Rocket Headstart launch pill (lower-left)
+    this.headstartOfferBtn = document.createElement('button');
+    this.headstartOfferBtn.type = 'button';
+    this.headstartOfferBtn.id = 'btn-use-headstart';
+    this.headstartOfferBtn.className = 'headstart-offer-btn hidden';
+    this.headstartOfferBtn.setAttribute('data-ui-control', 'true');
+    this.headstartOfferBtn.setAttribute('aria-label', 'Activate Rocket Headstart');
+    this.headstartOfferBtn.title = 'Rocket Headstart — blast 500m ahead! [H]';
+    this.headstartOfferBtn.innerHTML = `
+      <div class="headstart-offer-fill"></div>
+      <div class="headstart-offer-content">
+        <span class="headstart-offer-icon" aria-hidden="true">🚀</span>
+        <span class="headstart-offer-label">HEADSTART <b id="headstart-offer-count">×1</b></span>
+        <span class="headstart-key-hint" aria-hidden="true">[H]</span>
+      </div>
+    `;
+    this.headstartOfferFill = this.headstartOfferBtn.querySelector('.headstart-offer-fill')!;
+    this.headstartOfferCount = this.headstartOfferBtn.querySelector('#headstart-offer-count')!;
+    this.headstartOfferBtn.addEventListener('click', () => this.callbacks.onUseHeadstart());
+    this.playingLayer.appendChild(this.headstartOfferBtn);
 
     // Bottom-center Bone-Charged Power-Up Dock
     this.powerDock = document.createElement('div');
@@ -1320,6 +1360,32 @@ export class HUD {
         this.dangerBanner.textContent = '⚠ NET RIGHT BEHIND YOU!';
       }
 
+      if (snapshot.headstartActive && snapshot.headstartRemainingM > 0) {
+        this.headstartPill.classList.remove('hidden');
+        this.headstartText.textContent = `${Math.max(0, Math.ceil(snapshot.headstartRemainingM))}m`;
+        this.headstartBar.style.width = `${clamp((snapshot.headstartRemainingM / Math.max(1, HEADSTART_DISTANCE_M)) * 100, 0, 100)}%`;
+      } else {
+        this.headstartPill.classList.add('hidden');
+      }
+
+      const showHeadstartOffer = isHeadstartOfferAvailable({
+        state: snapshot.state,
+        headstartCount: snapshot.consumables.headstart,
+        distanceM: snapshot.distance,
+        offerRemainingSec: snapshot.headstartOfferRemaining,
+        headstartActive: snapshot.headstartActive,
+      });
+      this.headstartOfferBtn.classList.toggle('hidden', !showHeadstartOffer);
+      if (showHeadstartOffer) {
+        this.headstartOfferCount.textContent = `×${snapshot.consumables.headstart}`;
+        const offerPct = clamp(
+          (snapshot.headstartOfferRemaining / Math.max(0.01, snapshot.headstartOfferMax)) * 100,
+          0,
+          100
+        );
+        this.headstartOfferFill.style.width = `${offerPct}%`;
+      }
+
       if (snapshot.zoomiesTimer > 0) {
         this.zoomiesPill.classList.remove('hidden');
         this.zoomiesText.textContent = `${snapshot.zoomiesTimer.toFixed(1)}s`;
@@ -1491,8 +1557,8 @@ export class HUD {
       this.powerActivateBtn.classList.toggle('is-slowmo', displayDockPower === 'slowmo');
       this.powerActivateBtn.classList.toggle('is-glide', displayDockPower === 'glide');
       this.powerActivateBtn.classList.toggle('is-burrow', displayDockPower === 'burrow');
-      this.powerActivateBtn.disabled = !(isPowerReady || isGlideActive);
-
+      this.powerActivateBtn.disabled =
+        snapshot.headstartActive || !(isPowerReady || isGlideActive);
       const activeTimerIcon = isZoomActive
         ? '⚡'
         : isBarkActive
@@ -1545,7 +1611,7 @@ export class HUD {
         batteryCount: snapshot.consumables.battery,
         powerCharge: snapshot.powerCharge,
         activePowerChargeGoal: liveChargeMax,
-        isAnySuperpowerActive: isAnySuperActive,
+        isAnySuperpowerActive: isAnySuperActive || snapshot.headstartActive,
       });
       this.useBatteryBtn.classList.toggle('hidden', !showBattery);
       if (showBattery) {
@@ -2365,7 +2431,7 @@ export class HUD {
           ? 'Tap ⚡ right of bar mid-run (or [B])'
           : def.id === 'biscuit'
             ? 'Usable on Save Totoro Continue'
-            : 'Ready to launch in next update!';
+            : 'Tap 🚀 pill at run start (or [H])';
 
       const testBtn = document.createElement('button');
       testBtn.type = 'button';

@@ -82,7 +82,14 @@ import {
   GLIDE_DESCEND_SPEED,
   GLIDE_EXPIRY_GRACE_SEC,
   GLIDE_SKY_HOP_SCORE_BONUS,
+  HEADSTART_DISTANCE_M,
+  HEADSTART_FLY_HEIGHT,
+  HEADSTART_LANDING_CLEAR_M,
+  HEADSTART_LANDING_GRACE_SEC,
+  HEADSTART_OFFER_WINDOW_SEC,
+  HEADSTART_SPEED,
   isCollectibleVerticallyReachable,
+  isHeadstartOfferAvailable,
   isSkyDropObstacleKind,
   JUMP_BUFFER_WINDOW,
   JUMP_VELOCITY,
@@ -121,6 +128,8 @@ import {
   SLIDE_DURATION,
   STAGES,
   stepContinueCountdown,
+  stepHeadstartDash,
+  stepHeadstartOffer,
   syncPowerChargeGoalForDistance,
   stepGlideVerticalPhysics,
   STORAGE_KEYS,
@@ -364,6 +373,10 @@ export class GameEngine {
   private multiplierTimer = 0;
   private powerProfile: PowerLoadoutProfile;
   private consumables: ConsumableInventory;
+  private headstartOfferTimer = 0;
+  private headstartRemainingM = 0;
+  private headstartLandingGraceTimer = 0;
+  private headstartTrailAccum = 0;
   private activePowerIndex: 0 | 1 = 0;
   private powerCharge = 0;
   private activePowerChargeGoal = DEFAULT_POWER_CHARGE_BONES;
@@ -620,6 +633,7 @@ export class GameEngine {
       onSwapPowerSlot: () => this.swapActivePowerSlot(),
       onActivatePower: () => this.activatePowerUp(),
       onUseBattery: () => this.useInstantBattery(),
+      onUseHeadstart: () => this.activateHeadstart(),
       onSelectStage: (stage) => this.selectStage(stage),
       onUnlockStage: (stage, instantTest) => this.unlockStage(stage, instantTest),
       onSelectAccessory: (id) => this.unlockOrEquipAccessory(id),
@@ -678,6 +692,7 @@ export class GameEngine {
       onSlide: () => this.requestSlide(),
       onActivatePower: () => this.activatePowerUp(),
       onUseBattery: () => this.useInstantBattery(),
+      onUseHeadstart: () => this.activateHeadstart(),
       onSelectPowerSlot: (slotIndex) => this.selectActivePowerSlot(slotIndex),
       onPauseToggle: () => this.togglePause(),
       onMuteToggle: () => {
@@ -906,7 +921,7 @@ export class GameEngine {
       state: this.state,
       stage: this.stageProfile.selected,
       dangerLevel: this.dangerLevel,
-      zoomiesActive: this.zoomiesTimer > 0,
+      zoomiesActive: this.zoomiesTimer > 0 || this.isHeadstartActive(),
       slowmoActive: this.slowmoTimer > 0,
       minigamePaused: this.minigamePaused,
       contextLost: this.contextLost,
@@ -1262,13 +1277,91 @@ export class GameEngine {
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
+  private isHeadstartActive(): boolean {
+    return this.headstartRemainingM > 0;
+  }
+
+  private activateHeadstart(): void {
+    if (
+      !isHeadstartOfferAvailable({
+        state: this.state,
+        headstartCount: this.consumables.headstart,
+        distanceM: this.distance,
+        offerRemainingSec: this.headstartOfferTimer,
+        headstartActive: this.isHeadstartActive(),
+      })
+    ) {
+      return;
+    }
+    const res = consumeItem(this.consumables, 'headstart');
+    if (!res.consumed) return;
+    this.consumables = res.inventory;
+    saveConsumableInventory(this.consumables);
+
+    this.headstartOfferTimer = 0;
+    this.headstartRemainingM = HEADSTART_DISTANCE_M;
+    this.headstartLandingGraceTimer = 0;
+    this.headstartTrailAccum = 0;
+
+    // Cancel active slide/jump/trampoline/power timers cleanly
+    this.slideTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.velY = 0;
+    this.trampolineLaunchActive = false;
+    this.superMagnetTimer = 0;
+    this.magnetTimer = 0;
+    this.zoomiesTimer = 0;
+    this.zoomiesTrailAccum = 0;
+    this.zoomiesTurnGrace = false;
+    this.zoomiesAutoBuffered = false;
+    this.barkTimer = 0;
+    this.barkRingAccum = 0;
+    this.barkPoseTimer = 0;
+    this.barkBlastComboCount = 0;
+    this.bubbleTimer = 0;
+    this.bubbleHitsLeft = 0;
+    this.bubbleIFrames = 0;
+    this.totoro.setBubbleShieldVisual(0, 0, 0);
+    this.slowmoTimer = 0;
+    this.slowmoTrailAccum = 0;
+    this.timeScale = 1.0;
+    this.glideTimer = 0;
+    this.glideHovering = false;
+    this.glideDiveSlidePending = false;
+    this.glideLandingGraceTimer = 0;
+    this.burrowTimer = 0;
+    this.burrowPopupGraceTimer = 0;
+    this.burrowTrailAccum = 0;
+    this.burrowTreasureAccum = 0;
+    this.burrowSalmonFoundThisCast = false;
+
+    this.dangerLevel = 0;
+    this.dangerTimer = 0;
+    this.tripShockTimer = 0;
+    this.dogGap = this.getChaseDist() + 14.0;
+    this.excitedTimer = Math.max(this.excitedTimer, 2.5);
+    this.cameraShake = Math.max(this.cameraShake, 0.36);
+
+    this.unlockAudio();
+    this.sound.playHeadstartLaunch();
+    this.syncMusic();
+    this.particles.spawnTreatBurst(this.totoroWorldPos, 0xff6b00);
+    this.hud.spawnPopup(
+      `🚀 ACME ROCKET! ${HEADSTART_DISTANCE_M}m!`,
+      '#ff6b00',
+      this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.15, 0)),
+      1.32
+    );
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
   private useInstantBattery(): void {
     const res = applyInstantBatteryCharge({
       inventory: this.consumables,
       state: this.state,
       powerCharge: this.powerCharge,
       activePowerChargeGoal: this.activePowerChargeGoal,
-      isAnySuperpowerActive: this.isAnySuperpowerActive(),
+      isAnySuperpowerActive: this.isAnySuperpowerActive() || this.isHeadstartActive(),
     });
     if (!res.used) return;
     this.consumables = res.inventory;
@@ -1292,7 +1385,7 @@ export class GameEngine {
       this.powerCharge,
       amount,
       selectedId,
-      this.isAnySuperpowerActive(),
+      this.isAnySuperpowerActive() || this.isHeadstartActive(),
       this.activePowerChargeGoal
     );
     this.powerCharge = result.nextCharge;
@@ -1331,6 +1424,7 @@ export class GameEngine {
   }
 
   private activatePowerUp(): void {
+    if (this.isHeadstartActive()) return;
     if (this.state === 'PLAYING' && this.glideTimer > 0) {
       this.sound.unlock();
       this.setGlideHover(!this.glideHovering, false);
@@ -1720,6 +1814,10 @@ export class GameEngine {
     this.activePowerIndex = 0;
     this.powerCharge = 0;
     this.activePowerChargeGoal = getPowerChargeTargetForDistance(0);
+    this.headstartOfferTimer = 0;
+    this.headstartRemainingM = 0;
+    this.headstartLandingGraceTimer = 0;
+    this.headstartTrailAccum = 0;
     this.zoomiesTimer = 0;
     this.zoomiesTrailAccum = 0;
     this.zoomiesTurnGrace = false;
@@ -1968,6 +2066,7 @@ export class GameEngine {
 
   private requestJump(): void {
     if (this.state !== 'PLAYING') return;
+    if (this.isHeadstartActive()) return;
     if (this.burrowTimer > 0) return;
     if (this.glideTimer > 0) {
       if (!this.glideHovering) {
@@ -1982,6 +2081,7 @@ export class GameEngine {
 
   private requestSlide(): void {
     if (this.state !== 'PLAYING') return;
+    if (this.isHeadstartActive()) return;
     if (this.burrowTimer > 0) return;
     if (this.glideTimer > 0 && (this.glideHovering || this.posY > this.currentSupportY + 0.08)) {
       this.setGlideHover(false, true);
@@ -2416,6 +2516,8 @@ export class GameEngine {
       this.runTime = 0;
       this.dogGap = offscreenGap;
       this.excitedTimer = 1.2;
+      this.headstartOfferTimer =
+        this.consumables.headstart > 0 ? HEADSTART_OFFER_WINDOW_SEC : 0;
     }
   }
 
@@ -2653,17 +2755,37 @@ export class GameEngine {
       }
     }
 
-    const effectiveSpeed =
-      computeEffectiveRunSpeed(this.speed, isZoomiesActive) *
-      Math.min(
-        computeDetourExitSpeedScale(this.detourExitRampTimer),
-        computeContinueSpeedScale(this.continueRampTimer)
-      );
+    if (this.headstartLandingGraceTimer > 0) {
+      this.headstartLandingGraceTimer = Math.max(0, this.headstartLandingGraceTimer - realDt);
+    }
+    const wasHeadstartActive = this.isHeadstartActive();
+    this.headstartOfferTimer = stepHeadstartOffer({
+      offerRemainingSec: this.headstartOfferTimer,
+      dt: realDt,
+      headstartCount: this.consumables.headstart,
+      distanceM: this.distance,
+      headstartActive: wasHeadstartActive,
+    });
+
+    const effectiveSpeed = wasHeadstartActive
+      ? HEADSTART_SPEED
+      : computeEffectiveRunSpeed(this.speed, isZoomiesActive) *
+        Math.min(
+          computeDetourExitSpeedScale(this.detourExitRampTimer),
+          computeContinueSpeedScale(this.continueRampTimer)
+        );
     const ds = effectiveSpeed * worldDt;
     const prevLateralX = this.lateralX;
     const prevPosY = this.posY;
     this.totoroS += ds;
     this.distance += ds;
+    const headstartStep = stepHeadstartDash(this.headstartRemainingM, ds);
+    this.headstartRemainingM = headstartStep.nextRemainingM;
+    const isHeadstartStillActive = this.isHeadstartActive();
+    if (isHeadstartStillActive) {
+      this.dangerLevel = 0;
+      this.dangerTimer = 0;
+    }
     this.activePowerChargeGoal = syncPowerChargeGoalForDistance(
       this.powerCharge,
       this.activePowerChargeGoal,
@@ -2798,7 +2920,16 @@ export class GameEngine {
       );
     }
     this.currentSupportY = supportY;
-    if (this.burrowTimer > 0) {
+    if (isHeadstartStillActive) {
+      this.trampolineLaunchActive = false;
+      this.slideTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.velY = 0;
+      const rocketTargetY =
+        surfaceY + HEADSTART_FLY_HEIGHT + Math.sin(this.elapsed * 9.5) * 0.08;
+      this.posY = lerp(this.posY, rocketTargetY, 1 - Math.exp(-12 * realDt));
+      this.dogGap = Math.max(this.dogGap, this.getChaseDist() + 12.0);
+    } else if (this.burrowTimer > 0) {
       this.trampolineLaunchActive = false;
       this.posY = surfaceY;
       this.velY = 0;
@@ -2806,12 +2937,17 @@ export class GameEngine {
 
     // Smoothly hug downhill alpine slopes when grounded on the ski road so Totoro never micro-bounces off crests
     const wasOnRoad = layerSupportY <= 0 && prevPosY <= prevSurfaceY + 0.08 && this.velY <= 0;
-    if (wasOnRoad && !(this.glideTimer > 0 && this.glideHovering) && this.burrowTimer <= 0) {
+    if (
+      wasOnRoad &&
+      !isHeadstartStillActive &&
+      !(this.glideTimer > 0 && this.glideHovering) &&
+      this.burrowTimer <= 0
+    ) {
       this.posY = surfaceY;
       this.velY = 0;
     }
 
-    if (supportY > 0 && this.posY < supportY && this.velY <= 0) {
+    if (!isHeadstartStillActive && supportY > 0 && this.posY < supportY && this.velY <= 0) {
       const wasAirborneDrop = prevPosY > supportY + 0.12;
       this.posY = supportY;
       this.velY = 0;
@@ -2829,7 +2965,7 @@ export class GameEngine {
       }
     }
 
-    if (this.jumpBufferTimer > 0) {
+    if (!isHeadstartStillActive && this.jumpBufferTimer > 0) {
       this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - realDt);
       if (this.posY <= supportY + 0.02) {
         this.velY = JUMP_VELOCITY;
@@ -2842,7 +2978,10 @@ export class GameEngine {
       }
     }
 
-    if (this.posY > supportY || this.velY > 0 || (this.glideTimer > 0 && this.glideHovering)) {
+    if (
+      !isHeadstartStillActive &&
+      (this.posY > supportY || this.velY > 0 || (this.glideTimer > 0 && this.glideHovering))
+    ) {
       const vert = stepGlideVerticalPhysics({
         posY: this.posY,
         velY: this.velY,
@@ -2870,7 +3009,7 @@ export class GameEngine {
           this.particles.spawnDustPuff(this.totoroWorldPos, 4);
         }
       }
-    } else if (this.velY <= 0 && this.posY <= supportY + 0.05) {
+    } else if (!isHeadstartStillActive && this.velY <= 0 && this.posY <= supportY + 0.05) {
       this.trampolineLaunchActive = false;
     }
 
@@ -2909,8 +3048,8 @@ export class GameEngine {
         segmentId: this.activeSegment.id,
         targetLane: this.targetLane,
         bufferedTurn: this.bufferedTurn,
-        wasZoomiesActive,
-        isZoomiesActive,
+        wasZoomiesActive: wasZoomiesActive || wasHeadstartActive,
+        isZoomiesActive: isZoomiesActive || isHeadstartStillActive,
         zoomiesTurnGrace: this.zoomiesTurnGrace,
       });
 
@@ -2934,6 +3073,41 @@ export class GameEngine {
     this.totoroWorldPos.copy(
       this.segmentPointToWorld(this.activeSegment, this.totoroS, this.lateralX, this.posY)
     );
+
+    if (headstartStep.completed) {
+      const occupiedByLayer2 = this.activeSegment.lanePlatforms.some((p) => {
+        if (p.lane !== this.targetLane) return false;
+        const start = p.startS - (p.hasRamp ? p.rampLength : 0);
+        return this.totoroS >= start - 2.0 && this.totoroS <= p.endS + 2.0;
+      });
+      if (occupiedByLayer2) {
+        const safeLane = pickSafeReviveLane(this.activeSegment.lanePlatforms, this.totoroS);
+        this.targetLane = safeLane;
+        this.lateralX = safeLane * LANE_WIDTH;
+        this.lastLaneVelocity = 0;
+        this.totoroWorldPos.copy(
+          this.segmentPointToWorld(this.activeSegment, this.totoroS, this.lateralX, this.posY)
+        );
+      }
+      this.trackManager.clearSafeExitRunway(
+        this.activeSegment,
+        this.totoroS,
+        HEADSTART_LANDING_CLEAR_M
+      );
+      this.headstartLandingGraceTimer = HEADSTART_LANDING_GRACE_SEC;
+      this.velY = -4.5;
+      this.excitedTimer = Math.max(this.excitedTimer, 1.8);
+      this.cameraShake = Math.max(this.cameraShake, 0.24);
+      this.particles.spawnTreatBurst(this.totoroWorldPos, 0xffd43b);
+      this.particles.spawnDustPuff(this.totoroWorldPos, 8);
+      this.hud.spawnPopup(
+        '🚀 HEADSTART COMPLETE!',
+        '#ffd43b',
+        this.totoroWorldPos.clone().add(new THREE.Vector3(0, 2.05, 0)),
+        1.28
+      );
+      this.syncMusic();
+    }
     if (this.barkTimer > 0) {
       if (didTurn) {
         this.barkRingAccum = 0;
@@ -3028,7 +3202,8 @@ export class GameEngine {
         ? 'panicked'
         : this.dangerLevel === 1
           ? 'nervous'
-          : this.excitedTimer > 0 ||
+          : isHeadstartStillActive ||
+              this.excitedTimer > 0 ||
               this.multiplierTimer > 0 ||
               this.magnetTimer > 0 ||
               this.superMagnetTimer > 0 ||
@@ -3060,13 +3235,29 @@ export class GameEngine {
         (this.glideLandingGraceTimer > 0 && isJumping),
       clamp(this.glideFlapVisualTimer / 0.36, 0, 1),
       this.burrowTimer > 0,
-      isAlpsIceSkating
+      isAlpsIceSkating,
+      isHeadstartStillActive
     );
     this.totoro.setBubbleShieldVisual(
       this.isBubbleActive() ? this.bubbleHitsLeft : 0,
       this.elapsed,
       this.bubbleIFrames
     );
+
+    if (isHeadstartStillActive) {
+      this.headstartTrailAccum += realDt;
+      if (this.headstartTrailAccum >= 0.035) {
+        this.headstartTrailAccum %= 0.035;
+        const backwardDir = dirForward(this.activeSegment.dirIndex).negate();
+        const exhaustPos = this.totoroWorldPos
+          .clone()
+          .addScaledVector(backwardDir, 1.05)
+          .add(new THREE.Vector3(0, 0.72, 0));
+        this.particles.spawnRocketExhaust(exhaustPos, backwardDir);
+      }
+    } else {
+      this.headstartTrailAccum = 0;
+    }
 
     if (isAlpsIceSkating) {
       this.iceSkateSparkleAccum += realDt;
@@ -3120,7 +3311,7 @@ export class GameEngine {
       }
     }
 
-    if (!isJumping && !isSliding && this.burrowTimer <= 0) {
+    if (!isJumping && !isSliding && this.burrowTimer <= 0 && !isHeadstartStillActive) {
       this.footstepAccum += ds;
       if (this.footstepAccum >= 3.2) {
         this.footstepAccum = 0;
@@ -3327,6 +3518,7 @@ export class GameEngine {
   }
 
   private tryTriggerBufferedDetour(): boolean {
+    if (this.isHeadstartActive()) return false;
     if (this.detourPhase !== 'none') return false;
     if (this.detourSwipeDir === 0) return false;
     const detours = this.activeSegment.secretDetours;
@@ -3736,10 +3928,15 @@ export class GameEngine {
       this.particles.spawnDustPuff(worldPoint, 8);
     }
     if (wasAutoTurn) {
-      this.particles.spawnTreatBurst(worldPoint, 0x38bdf8);
+      this.particles.spawnTreatBurst(
+        worldPoint,
+        this.isHeadstartActive() ? 0xff6b00 : 0x38bdf8
+      );
     }
     const turnLabel = wasAutoTurn
-      ? '⚡ AUTO-TURN!'
+      ? this.isHeadstartActive()
+        ? '🚀 AUTO-TURN!'
+        : '⚡ AUTO-TURN!'
       : this.currentBiome === 'park' && nextSeg.parkZone
         ? nextSeg.parkZone === 'meadow'
           ? '🌿 GRASS LAWN!'
@@ -3749,7 +3946,7 @@ export class GameEngine {
         : 'NICE TURN!';
     this.hud.spawnPopup(
       turnLabel,
-      wasAutoTurn ? '#38bdf8' : '#70e000',
+      wasAutoTurn ? (this.isHeadstartActive() ? '#ff6b00' : '#38bdf8') : '#70e000',
       worldPoint.clone().add(new THREE.Vector3(0, 1.5, 0))
     );
   }
@@ -3759,6 +3956,7 @@ export class GameEngine {
     prevLateralX: number,
     prevPosY: number
   ): void {
+    if (this.isHeadstartActive()) return;
     if (this.burrowTimer > 0) return;
     if (this.glideTimer > 0 && this.glideHovering) return;
 
@@ -3897,7 +4095,7 @@ export class GameEngine {
   }
 
   private checkLayer2Collisions(prevTotoroS: number, prevLateralX: number): boolean {
-    if (this.burrowTimer > 0) return false;
+    if (this.isHeadstartActive() || this.burrowTimer > 0) return false;
     const platforms = this.activeSegment.lanePlatforms;
     if (!platforms || platforms.length === 0) return false;
 
@@ -3929,7 +4127,11 @@ export class GameEngine {
         return false;
       }
 
-      if (this.detourExitGraceTimer > 0 || this.continueGraceTimer > 0) {
+      if (
+        this.detourExitGraceTimer > 0 ||
+        this.continueGraceTimer > 0 ||
+        this.headstartLandingGraceTimer > 0
+      ) {
         this.targetLane = safeLane;
         this.lateralX = bounceX;
         return false;
@@ -4071,7 +4273,8 @@ export class GameEngine {
       this.burrowPopupGraceTimer > 0 ||
       this.glideLandingGraceTimer > 0 ||
       this.detourExitGraceTimer > 0 ||
-      this.continueGraceTimer > 0
+      this.continueGraceTimer > 0 ||
+      this.headstartLandingGraceTimer > 0
     ) {
       this.posY = plat.topY;
       this.velY = 0;
@@ -4353,6 +4556,7 @@ export class GameEngine {
       if (this.burrowPopupGraceTimer > 0) continue;
       if (this.detourExitGraceTimer > 0) continue;
       if (this.continueGraceTimer > 0) continue;
+      if (this.headstartLandingGraceTimer > 0) continue;
       if (
         this.glideLandingGraceTimer > 0 &&
         (!isSkyDropObstacleKind(obs.kind) || obs.minY <= 0.05)
@@ -4363,6 +4567,33 @@ export class GameEngine {
         this.skyPlatformDropGraceTimer > 0 &&
         (!isSkyDropObstacleKind(obs.kind) || obs.minY <= 0.05)
       ) {
+        continue;
+      }
+
+      if (this.isHeadstartActive()) {
+        obs.hit = true;
+        obs.cleared = true;
+        obs.activated = false;
+        obs.mesh.visible = false;
+        if (isSkyDropObstacleKind(obs.kind)) {
+          obs.anvilState = 'landed';
+        }
+        this.sound.playSmashObstacle();
+        this.cameraShake = Math.max(this.cameraShake, 0.28);
+        this.score += ZOOMIES_SMASH_SCORE_BONUS * this.getScoreMultiplier();
+        if (this.score > this.bestScore) {
+          this.bestScore = Math.floor(this.score);
+          this.isNewBest = true;
+        }
+        this.particles.spawnCrashStars(
+          this.segmentPointToWorld(this.activeSegment, obs.s, obs.centerX, obsSurfY + 0.8)
+        );
+        this.hud.spawnPopup(
+          '🚀 SMASH!',
+          '#ff6b00',
+          this.totoroWorldPos.clone().add(new THREE.Vector3(0, 1.95, 0)),
+          1.16
+        );
         continue;
       }
 
@@ -4760,6 +4991,10 @@ export class GameEngine {
     this.burrowTrailAccum = 0;
     this.burrowTreasureAccum = 0;
     this.burrowSalmonFoundThisCast = false;
+    this.headstartOfferTimer = 0;
+    this.headstartRemainingM = 0;
+    this.headstartLandingGraceTimer = 0;
+    this.headstartTrailAccum = 0;
     this.continueGraceTimer = 0;
     this.continueRampTimer = 0;
     this.totoroPitch = 0;
@@ -5437,6 +5672,10 @@ export class GameEngine {
         powerLevels: { ...this.powerProfile.powerLevels },
       },
       consumables: { ...this.consumables },
+      headstartOfferRemaining: this.headstartOfferTimer,
+      headstartOfferMax: HEADSTART_OFFER_WINDOW_SEC,
+      headstartRemainingM: this.headstartRemainingM,
+      headstartActive: this.isHeadstartActive(),
       activePowerIndex: this.powerProfile.slot2Unlocked ? this.activePowerIndex : 0,
       selectedPower: this.getSelectedPowerId(),
       powerCharge: this.powerCharge,

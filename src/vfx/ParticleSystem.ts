@@ -252,6 +252,35 @@ export class ParticleSystem {
     }
   }
 
+  public spawnRocketExhaust(pos: THREE.Vector3, backwardDir: THREE.Vector3): void {
+    const palette = [0xff6b00, 0xffd43b, 0xff3b30, 0xfff7ed] as const;
+    this.tmpDir.copy(backwardDir);
+    if (this.tmpDir.lengthSq() < 1e-6) {
+      this.tmpDir.set(0, 0, 1);
+    } else {
+      this.tmpDir.normalize();
+    }
+    const count = 4;
+    for (let i = 0; i < count; i++) {
+      const spd = 7.5 + Math.random() * 6.5;
+      const spreadX = (Math.random() - 0.5) * 2.2;
+      const spreadY = 0.6 + Math.random() * 1.9;
+      this.spawnOne(
+        pos.x + (Math.random() - 0.5) * 0.24,
+        pos.y + (Math.random() - 0.5) * 0.18,
+        pos.z + (Math.random() - 0.5) * 0.24,
+        this.tmpDir.x * spd + spreadX,
+        this.tmpDir.y * spd + spreadY,
+        this.tmpDir.z * spd + (Math.random() - 0.5) * 2.2,
+        palette[i % palette.length],
+        i === 3 ? 0.55 : 0.72 + Math.random() * 0.35,
+        i === 3 ? 1.05 : 0.12,
+        0.34 + Math.random() * 0.18,
+        i === 3 ? 1.8 : -0.6
+      );
+    }
+  }
+
   public spawnDustPuff(pos: THREE.Vector3, count = 6): void {
     for (let i = 0; i < count; i++) {
       this.spawnOne(

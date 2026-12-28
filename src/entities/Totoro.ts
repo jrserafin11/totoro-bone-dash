@@ -4,6 +4,8 @@ import {
   addCartoonOutline,
   createTotoroBlackFurTexture,
   createTotoroTanFurTexture,
+  getSharedBasicMaterial,
+  getSharedGeometry,
   getToonMaterial,
 } from '../rendering/ToonMaterials';
 
@@ -53,6 +55,9 @@ export class Totoro {
   private readonly burrowLumps: THREE.Mesh[] = [];
   private readonly burrowClods: THREE.Mesh[] = [];
   private readonly burrowTailPivot: THREE.Group;
+  private readonly acmeRocketGroup: THREE.Group;
+  private readonly rocketFlameOuter: THREE.Mesh;
+  private readonly rocketFlameCore: THREE.Mesh;
 
   // 3D Cosmetic Accessories
   private readonly accessoryGroups = new Map<AccessoryId, THREE.Group>();
@@ -64,6 +69,7 @@ export class Totoro {
   private sniffPhase = 0;
   private glideFlapPhase = 0;
   private burrowPhase = 0;
+  private rocketPhase = 0;
   private iceSkatePhase = 0;
   private isIceSkatingVisual = false;
   private squashScale = new THREE.Vector3(1, 1, 1);
@@ -653,6 +659,114 @@ export class Totoro {
     this.burrowMoundGroup.add(this.burrowTailPivot);
 
     this.root.add(this.burrowMoundGroup);
+
+    // Pre-allocated Looney Tunes ACME Rocket Backpack (shared cached geometries/materials -> 0 GPU leaks)
+    this.acmeRocketGroup = new THREE.Group();
+    this.acmeRocketGroup.name = 'acmeRocketGroup';
+    this.acmeRocketGroup.visible = false;
+
+    const rocketRedMat = getToonMaterial(0xe63946);
+    const rocketYellowMat = getToonMaterial(0xffd43b);
+    const rocketStrapMat = getToonMaterial(0x5c3317);
+    const rocketNozzleMat = getToonMaterial(0x3f3f46);
+    const rocketFlameOuterMat = getSharedBasicMaterial({
+      color: 0xff6b00,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    const rocketFlameCoreMat = getSharedBasicMaterial({
+      color: 0xfff3bf,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+    });
+
+    const strapGeo = getSharedGeometry('totoro:rocket_strap', () => {
+      const g = new THREE.TorusGeometry(0.262, 0.032, 6, 18);
+      return g;
+    });
+    for (const sz of [-0.14, 0.22]) {
+      const strap = new THREE.Mesh(strapGeo, rocketStrapMat);
+      strap.position.set(0, 0.43, sz);
+      addCartoonOutline(strap, 1.09);
+      this.acmeRocketGroup.add(strap);
+    }
+
+    const rocketBodyGeo = getSharedGeometry('totoro:rocket_body', () => {
+      const g = new THREE.CylinderGeometry(0.185, 0.195, 1.08, 16);
+      g.rotateX(Math.PI / 2);
+      return g;
+    });
+    const rocketBody = new THREE.Mesh(rocketBodyGeo, rocketRedMat);
+    rocketBody.position.set(0, 0.78, 0.06);
+    rocketBody.castShadow = true;
+    addCartoonOutline(rocketBody, 1.07);
+    this.acmeRocketGroup.add(rocketBody);
+
+    const stripeGeo = getSharedGeometry('totoro:rocket_stripe', () => {
+      const g = new THREE.CylinderGeometry(0.194, 0.198, 0.11, 16);
+      g.rotateX(Math.PI / 2);
+      return g;
+    });
+    for (const sz of [-0.22, 0.20]) {
+      const stripe = new THREE.Mesh(stripeGeo, rocketYellowMat);
+      stripe.position.set(0, 0.78, sz);
+      this.acmeRocketGroup.add(stripe);
+    }
+
+    const noseGeo = getSharedGeometry('totoro:rocket_nose', () => {
+      const g = new THREE.ConeGeometry(0.188, 0.42, 16);
+      g.rotateX(-Math.PI / 2);
+      return g;
+    });
+    const rocketNose = new THREE.Mesh(noseGeo, rocketYellowMat);
+    rocketNose.position.set(0, 0.78, -0.69);
+    rocketNose.castShadow = true;
+    addCartoonOutline(rocketNose, 1.07);
+    this.acmeRocketGroup.add(rocketNose);
+
+    const finGeo = getSharedGeometry('totoro:rocket_fin', () => new THREE.BoxGeometry(0.055, 0.28, 0.34));
+    for (const side of [-1, 1] as const) {
+      const fin = new THREE.Mesh(finGeo, rocketRedMat);
+      fin.position.set(side * 0.23, 0.80, 0.44);
+      fin.rotation.z = side * -0.52;
+      fin.rotation.x = 0.12;
+      addCartoonOutline(fin, 1.08);
+      this.acmeRocketGroup.add(fin);
+    }
+
+    const nozzleGeo = getSharedGeometry('totoro:rocket_nozzle', () => {
+      const g = new THREE.ConeGeometry(0.165, 0.24, 14);
+      g.rotateX(Math.PI / 2);
+      return g;
+    });
+    const nozzle = new THREE.Mesh(nozzleGeo, rocketNozzleMat);
+    nozzle.position.set(0, 0.78, 0.66);
+    addCartoonOutline(nozzle, 1.08);
+    this.acmeRocketGroup.add(nozzle);
+
+    const flameOuterGeo = getSharedGeometry('totoro:rocket_flame_outer', () => {
+      const g = new THREE.ConeGeometry(0.18, 0.88, 12);
+      g.translate(0, 0.44, 0);
+      g.rotateX(Math.PI / 2);
+      return g;
+    });
+    this.rocketFlameOuter = new THREE.Mesh(flameOuterGeo, rocketFlameOuterMat);
+    this.rocketFlameOuter.position.set(0, 0.78, 0.76);
+    this.acmeRocketGroup.add(this.rocketFlameOuter);
+
+    const flameCoreGeo = getSharedGeometry('totoro:rocket_flame_core', () => {
+      const g = new THREE.ConeGeometry(0.105, 0.56, 10);
+      g.translate(0, 0.28, 0);
+      g.rotateX(Math.PI / 2);
+      return g;
+    });
+    this.rocketFlameCore = new THREE.Mesh(flameCoreGeo, rocketFlameCoreMat);
+    this.rocketFlameCore.position.set(0, 0.78, 0.76);
+    this.acmeRocketGroup.add(this.rocketFlameCore);
+
+    this.bodyGroup.add(this.acmeRocketGroup);
   }
 
   private buildAccessories(): void {
@@ -898,6 +1012,14 @@ export class Totoro {
     };
   }
 
+  public getAcmeRocketGroup(): THREE.Group {
+    return this.acmeRocketGroup;
+  }
+
+  public isAcmeRocketVisible(): boolean {
+    return this.acmeRocketGroup.visible;
+  }
+
   public setPoseReady(t: number): void {
     this.isIceSkatingVisual = false;
     this.applyFacialExpression('happy', t);
@@ -905,6 +1027,7 @@ export class Totoro {
     this.squashPivot.visible = true;
     this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
+    this.acmeRocketGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -944,6 +1067,7 @@ export class Totoro {
     this.squashPivot.visible = true;
     this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
+    this.acmeRocketGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -979,6 +1103,7 @@ export class Totoro {
     this.squashPivot.visible = true;
     this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
+    this.acmeRocketGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
     this.bubbleShieldGroup.visible = false;
@@ -1030,7 +1155,8 @@ export class Totoro {
     glideActive = false,
     glideFlapBoost = 0,
     burrowActive = false,
-    iceSkating = false
+    iceSkating = false,
+    headstartActive = false
   ): void {
     this.exclamationGroup.visible = false;
     this.squashPivot.rotation.set(0, 0, 0);
@@ -1039,6 +1165,7 @@ export class Totoro {
       this.isIceSkatingVisual = false;
       this.squashPivot.visible = false;
       this.burrowMoundGroup.visible = true;
+      this.acmeRocketGroup.visible = false;
       this.burrowPhase += dt * (14 + speed * 0.45);
       this.starHaloGroup.visible = false;
 
@@ -1077,23 +1204,73 @@ export class Totoro {
 
     this.squashPivot.visible = true;
     this.burrowMoundGroup.visible = false;
+    this.acmeRocketGroup.visible = headstartActive;
 
-    const phaseMult = zoomiesActive
-      ? 1.38
-      : mood === 'panicked'
-        ? 1.24
-        : mood === 'excited' || barkActive || slowmoActive || glideActive
-          ? 1.12
-          : 1.0;
+    const phaseMult = headstartActive
+      ? 1.45
+      : zoomiesActive
+        ? 1.38
+        : mood === 'panicked'
+          ? 1.24
+          : mood === 'excited' || barkActive || slowmoActive || glideActive
+            ? 1.12
+            : 1.0;
     this.runPhase += dt * (speed * 0.95 * phaseMult);
     this.applyFacialExpression(
-      zoomiesActive || barkActive || slowmoActive || glideActive ? 'excited' : mood,
+      headstartActive || zoomiesActive || barkActive || slowmoActive || glideActive ? 'excited' : mood,
       this.runPhase * 0.25,
       barkActive || barkPulseStrength > 0.05
     );
 
     if (this.currentAccessory === 'propeller') {
-      this.propellerRotor.rotation.y += dt * (8 + speed * 0.75);
+      this.propellerRotor.rotation.y += dt * (headstartActive ? 36 : 8 + speed * 0.75);
+    }
+
+    if (headstartActive) {
+      this.isIceSkatingVisual = false;
+      this.rocketPhase += dt * 34;
+      this.resetNosePose();
+      this.starHaloGroup.visible = false;
+
+      const flickerOuter = 0.88 + Math.sin(this.rocketPhase) * 0.22 + Math.cos(this.rocketPhase * 1.7) * 0.12;
+      const flickerCore = 0.86 + Math.cos(this.rocketPhase * 1.4) * 0.24;
+      this.rocketFlameOuter.scale.set(
+        0.92 + Math.cos(this.rocketPhase * 1.2) * 0.14,
+        0.92 + Math.sin(this.rocketPhase * 1.3) * 0.14,
+        flickerOuter
+      );
+      this.rocketFlameCore.scale.set(1.0, 1.0, flickerCore);
+
+      const targetRocketSquash = new THREE.Vector3(0.94, 0.98, 1.12);
+      this.squashScale.lerp(targetRocketSquash, Math.min(1, dt * 14));
+      this.squashPivot.scale.copy(this.squashScale);
+
+      const hoverOsc = Math.sin(this.rocketPhase * 0.22) * 0.05;
+      this.bodyGroup.position.set(0, 0.08 + hoverOsc, 0);
+      this.bodyGroup.rotation.set(-0.08, 0, -laneVelocity * 0.045);
+      this.headGroup.position.set(0, 0.69, -0.58);
+      this.headGroup.rotation.set(0.12, 0, -laneVelocity * 0.03);
+
+      // Heroic Superman-dachshund flight pose: front paws stretched ahead, hind paws streamlined back
+      this.frontLeftLeg.rotation.set(-1.38, 0.08, 0.18);
+      this.frontRightLeg.rotation.set(-1.38, -0.08, -0.18);
+      this.backLeftLeg.rotation.set(1.38, 0.06, 0.16);
+      this.backRightLeg.rotation.set(1.38, -0.06, -0.16);
+
+      // Ears streaming back in the slipstream
+      const earFlutter = Math.sin(this.rocketPhase * 0.9) * 0.18;
+      this.leftEarPivot.rotation.set(1.18 + earFlutter, 0, -0.45 - Math.abs(earFlutter) * 0.5);
+      this.rightEarPivot.rotation.set(1.18 - earFlutter, 0, 0.45 + Math.abs(earFlutter) * 0.5);
+
+      const wag = Math.sin(this.rocketPhase * 0.65) * 0.35;
+      this.tailPivot.rotation.set(-0.28, wag, 0);
+      this.tailTipPivot.rotation.set(0, wag * 0.6, 0);
+
+      this.auraRing.visible = true;
+      const mat = this.auraRing.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(0xff6b00);
+      this.auraRing.scale.setScalar(1.12 + Math.sin(this.rocketPhase * 0.55) * 0.16);
+      return;
     }
 
     const targetSquash = isSliding
@@ -1336,6 +1513,7 @@ export class Totoro {
     this.squashPivot.visible = true;
     this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
+    this.acmeRocketGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = true;
     this.starHaloGroup.rotation.y = t * 9;
@@ -1386,6 +1564,7 @@ export class Totoro {
     this.squashPivot.visible = true;
     this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
+    this.acmeRocketGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -1417,6 +1596,7 @@ export class Totoro {
     this.resetNosePose();
     this.squashPivot.visible = true;
     this.burrowMoundGroup.visible = false;
+    this.acmeRocketGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -1503,6 +1683,7 @@ export class Totoro {
     this.resetNosePose();
     this.squashPivot.visible = true;
     this.burrowMoundGroup.visible = false;
+    this.acmeRocketGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -1599,6 +1780,7 @@ export class Totoro {
     this.squashPivot.visible = true;
     this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
+    this.acmeRocketGroup.visible = false;
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
 

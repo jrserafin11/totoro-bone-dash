@@ -1173,6 +1173,74 @@ export class SoundManager {
     }
   }
 
+  public playHeadstartLaunch(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dest = this.getSfxDestination(ctx);
+
+    // Deep cartoon ignition boom
+    this.playTone(140, 48, 0.34, 'sawtooth', 0.16);
+    this.playTone(110, 42, 0.3, 'sine', 0.22);
+
+    // Rising rocket whoosh / whistle sweep
+    const whistle = ctx.createOscillator();
+    const whistleGain = ctx.createGain();
+    whistle.type = 'triangle';
+    whistle.frequency.setValueAtTime(260, now + 0.02);
+    whistle.frequency.exponentialRampToValueAtTime(1180, now + 0.42);
+    whistleGain.gain.setValueAtTime(0.001, now + 0.02);
+    whistleGain.gain.linearRampToValueAtTime(0.14, now + 0.09);
+    whistleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    whistle.connect(whistleGain).connect(dest);
+    whistle.start(now + 0.02);
+    whistle.stop(now + 0.48);
+
+    // Sweeping filtered rocket roar noise
+    const duration = 0.56;
+    const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      const p = i / sampleCount;
+      const env = p < 0.12 ? p / 0.12 : 1 - (p - 0.12) / 0.88;
+      data[i] = (Math.random() * 2 - 1) * Math.max(0, env);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.2;
+    filter.frequency.setValueAtTime(600, now);
+    filter.frequency.exponentialRampToValueAtTime(3400, now + duration);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.18, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    noise.connect(filter).connect(nGain).connect(dest);
+    noise.start(now);
+
+    // Bright heroic launch fanfare (C5 -> G5 -> C6)
+    const fanfare = [
+      { freq: 523.25, offset: 0.08, dur: 0.16, vol: 0.12 },
+      { freq: 783.99, offset: 0.17, dur: 0.18, vol: 0.13 },
+      { freq: 1046.5, offset: 0.27, dur: 0.36, vol: 0.15 },
+    ];
+    for (const note of fanfare) {
+      const start = now + note.offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(note.freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(note.vol, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + note.dur);
+      osc.connect(gain).connect(dest);
+      osc.start(start);
+      osc.stop(start + note.dur + 0.03);
+    }
+  }
+
   private playNoise(duration: number, filterFreq: number, volume: number): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
