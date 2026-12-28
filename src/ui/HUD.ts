@@ -28,7 +28,6 @@ import type {
   CaptureReason,
   ConsumableId,
   ConsumablePackQty,
-  DogBreedDef,
   DogBreedId,
   HudSnapshot,
   PaceMode,
@@ -57,6 +56,10 @@ export interface HudCallbacks {
   onSelectAccessory: (id: AccessoryId) => void;
   onEquipDogBreed: (id: DogBreedId) => void;
   onUnlockDogBreed: (id: DogBreedId, instantTest: boolean) => void;
+  onOpenDogsSelect: () => void;
+  onPreviewDogBreed: (id: DogBreedId) => void;
+  onReplayDogEmote: () => void;
+  onCloseDogsSelect: () => void;
   onRollMissions: () => void;
   onBoneTap: () => void;
   onToggleMute: () => void;
@@ -84,7 +87,7 @@ interface PopupSlot {
   worldPos: THREE.Vector3;
 }
 
-type ReadyModalId = 'goals' | 'closet' | 'stamps' | 'stages' | 'power' | 'pace';
+type ReadyModalId = 'dogs' | 'goals' | 'closet' | 'stamps' | 'stages' | 'power' | 'pace';
 
 export class HUD {
   private readonly root: HTMLElement;
@@ -94,6 +97,7 @@ export class HUD {
   private readonly titleKicker: HTMLDivElement;
   private readonly readyBonesVal: HTMLElement;
   private readonly boneCalloutBtn: HTMLButtonElement;
+  private readonly dogsNewBadge: HTMLSpanElement;
   private readonly goalsRailBadge: HTMLSpanElement;
   private readonly closetNewBadge: HTMLSpanElement;
   private readonly stampsCountBadge: HTMLSpanElement;
@@ -111,12 +115,23 @@ export class HUD {
 
   private readonly closetModal: HTMLDivElement;
   private readonly closetWallet: HTMLDivElement;
-  private readonly closetTabDogsBtn: HTMLButtonElement;
-  private readonly closetTabHatsBtn: HTMLButtonElement;
-  private readonly dogsRosterList: HTMLDivElement;
   private readonly closetGrid: HTMLDivElement;
-  private activeClosetTab: 'dogs' | 'hats' = 'dogs';
   private lastClosetKey = '';
+
+  private readonly dogsSelectOverlay: HTMLDivElement;
+  private readonly dogsWalletBones: HTMLElement;
+  private readonly dogsStageSwipe: HTMLDivElement;
+  private readonly dogsCarouselDots: HTMLDivElement;
+  private readonly dogsCounterEl: HTMLSpanElement;
+  private readonly dogsNameEl: HTMLDivElement;
+  private readonly dogsBreedSubEl: HTMLDivElement;
+  private readonly dogsEmoteBtn: HTMLButtonElement;
+  private readonly dogsFlavorEl: HTMLDivElement;
+  private readonly dogsActionsRow: HTMLDivElement;
+  private dogsTouchStartX: number | null = null;
+  private dogsTouchStartY: number | null = null;
+  private dogsTouchSwiped = false;
+  private lastDogsSelectKey = '';
 
   private readonly stampsModal: HTMLDivElement;
   private readonly stampsWallet: HTMLDivElement;
@@ -340,9 +355,24 @@ export class HUD {
     `;
     this.boneCalloutBtn.addEventListener('click', () => this.callbacks.onBoneTap());
 
-    // Left Side Rail: Goals, Closet, Stamps
+    // Left Side Rail: Dogs, Goals, Closet, Stamps
     const leftRail = document.createElement('div');
     leftRail.className = 'ready-rail ready-rail-left';
+
+    const dogsBtn = document.createElement('button');
+    dogsBtn.type = 'button';
+    dogsBtn.id = 'btn-dogs';
+    dogsBtn.className = 'rail-btn';
+    dogsBtn.setAttribute('data-ui-control', 'true');
+    dogsBtn.innerHTML = `
+      <div class="rail-tile rail-dogs">
+        <span class="rail-icon">🐾</span>
+        <span class="rail-badge rail-badge-new dogs-new-badge hidden">NEW!</span>
+      </div>
+      <span class="rail-label">Dogs</span>
+    `;
+    this.dogsNewBadge = dogsBtn.querySelector('.dogs-new-badge')!;
+    dogsBtn.addEventListener('click', () => this.openDogsSelectOverlay());
 
     const goalsBtn = document.createElement('button');
     goalsBtn.type = 'button';
@@ -389,7 +419,7 @@ export class HUD {
     this.stampsCountBadge = stampsBtn.querySelector('#stamps-btn-badge')!;
     stampsBtn.addEventListener('click', () => this.openReadyModal('stamps'));
 
-    leftRail.append(goalsBtn, closetBtn, stampsBtn);
+    leftRail.append(dogsBtn, goalsBtn, closetBtn, stampsBtn);
 
     // Right Side Rail: Stages, Power, Pace
     const rightRail = document.createElement('div');
@@ -461,6 +491,113 @@ export class HUD {
     );
     this.root.appendChild(this.readyLayer);
 
+    // LIVE 3D CHARACTER SELECT OVERLAY
+    this.dogsSelectOverlay = document.createElement('div');
+    this.dogsSelectOverlay.id = 'dogs-select-overlay';
+    this.dogsSelectOverlay.className = 'dogs-select-overlay hidden';
+    this.dogsSelectOverlay.setAttribute('data-ui-control', 'true');
+    this.dogsSelectOverlay.innerHTML = `
+      <div class="dogs-select-topbar">
+        <div class="dogs-title-pill">🐾 CHARACTER SELECT</div>
+        <div class="dogs-top-right">
+          <div class="dogs-wallet-pill">🦴 <b id="dogs-wallet-bones">0</b></div>
+          <button type="button" class="dogs-back-btn" id="btn-dogs-back" aria-label="Back to Title">✕ BACK</button>
+        </div>
+      </div>
+      <div class="dogs-stage-swipe" id="dogs-stage-swipe" aria-label="Character preview stage">
+        <button type="button" class="dog-nav-btn dog-nav-prev" id="btn-dog-prev" aria-label="Previous dog">◀</button>
+        <button type="button" class="dog-nav-btn dog-nav-next" id="btn-dog-next" aria-label="Next dog">▶</button>
+      </div>
+      <div class="dogs-select-card" id="dogs-select-card">
+        <div class="dogs-meta-row">
+          <div class="dogs-carousel-dots" id="dogs-carousel-dots" role="tablist" aria-label="Select dog"></div>
+          <span class="dogs-counter" id="dogs-counter">1 / ${DOG_BREEDS.length}</span>
+        </div>
+        <div class="dogs-heading-row">
+          <div class="dogs-name-wrap">
+            <div class="dogs-select-name" id="dogs-select-name">TOTORO</div>
+            <div class="dogs-select-sub" id="dogs-select-sub">Black &amp; Tan Dachshund</div>
+          </div>
+          <button type="button" class="dog-emote-btn" id="btn-dog-emote">🎬 SAUSAGE SPIN</button>
+        </div>
+        <div class="dogs-select-flavor" id="dogs-select-flavor"></div>
+        <div class="dog-select-actions" id="dog-select-actions"></div>
+      </div>
+    `;
+    this.dogsWalletBones = this.dogsSelectOverlay.querySelector('#dogs-wallet-bones')!;
+    this.dogsStageSwipe = this.dogsSelectOverlay.querySelector('#dogs-stage-swipe')!;
+    this.dogsCarouselDots = this.dogsSelectOverlay.querySelector('#dogs-carousel-dots')!;
+    this.dogsCounterEl = this.dogsSelectOverlay.querySelector('#dogs-counter')!;
+    this.dogsNameEl = this.dogsSelectOverlay.querySelector('#dogs-select-name')!;
+    this.dogsBreedSubEl = this.dogsSelectOverlay.querySelector('#dogs-select-sub')!;
+    this.dogsEmoteBtn = this.dogsSelectOverlay.querySelector('#btn-dog-emote')!;
+    this.dogsFlavorEl = this.dogsSelectOverlay.querySelector('#dogs-select-flavor')!;
+    this.dogsActionsRow = this.dogsSelectOverlay.querySelector('#dog-select-actions')!;
+
+    this.dogsSelectOverlay.querySelector('#btn-dogs-back')!.addEventListener('click', () => {
+      this.closeAllModals();
+    });
+    this.dogsSelectOverlay.querySelector('#btn-dog-prev')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.cyclePreviewDog(-1);
+    });
+    this.dogsSelectOverlay.querySelector('#btn-dog-next')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.cyclePreviewDog(1);
+    });
+    this.dogsEmoteBtn.addEventListener('click', () => {
+      this.callbacks.onReplayDogEmote();
+    });
+    this.dogsStageSwipe.addEventListener(
+      'touchstart',
+      (e) => {
+        if ((e.target as HTMLElement).closest('button')) return;
+        const touch = e.touches[0];
+        if (!touch) return;
+        this.dogsTouchStartX = touch.clientX;
+        this.dogsTouchStartY = touch.clientY;
+        this.dogsTouchSwiped = false;
+      },
+      { passive: true }
+    );
+    this.dogsStageSwipe.addEventListener(
+      'touchend',
+      (e) => {
+        if (this.dogsTouchStartX === null || this.dogsTouchStartY === null) return;
+        const touch = e.changedTouches[0];
+        if (touch) {
+          const dx = touch.clientX - this.dogsTouchStartX;
+          const dy = touch.clientY - this.dogsTouchStartY;
+          if (Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+            this.dogsTouchSwiped = true;
+            this.cyclePreviewDog(dx < 0 ? 1 : -1);
+          }
+        }
+        this.dogsTouchStartX = null;
+        this.dogsTouchStartY = null;
+      },
+      { passive: true }
+    );
+    this.dogsStageSwipe.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      if (this.dogsTouchSwiped) {
+        this.dogsTouchSwiped = false;
+        return;
+      }
+      this.callbacks.onReplayDogEmote();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (this.activeReadyModal !== 'dogs') return;
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        e.preventDefault();
+        this.cyclePreviewDog(-1);
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        this.cyclePreviewDog(1);
+      }
+    });
+    this.root.appendChild(this.dogsSelectOverlay);
+
     // GOALS MODAL
     this.goalsModal = document.createElement('div');
     this.goalsModal.id = 'goals-modal';
@@ -487,7 +624,7 @@ export class HUD {
     });
     this.root.appendChild(this.goalsModal);
 
-    // CLOSET / WARDROBE MODAL (Tabbed: Dogs | Hats)
+    // CLOSET / WARDROBE MODAL (Accessories ONLY)
     this.closetModal = document.createElement('div');
     this.closetModal.id = 'closet-modal';
     this.closetModal.className = 'modal-backdrop hidden';
@@ -495,34 +632,14 @@ export class HUD {
     this.closetModal.innerHTML = `
       <div class="comic-modal closet-card">
         <div class="that-all-tag">TOTORO'S WARDROBE</div>
-        <h2 class="modal-title">DOGS &amp; WARDROBE</h2>
+        <h2 class="modal-title">UNLOCK ACCESSORIES</h2>
         <div class="closet-wallet" id="closet-wallet"></div>
-        <div class="closet-modal-tabs" role="tablist" aria-label="Closet Tabs">
-          <button type="button" role="tab" class="closet-tab-btn is-active" id="tab-closet-dogs" aria-selected="true">🐾 DOGS</button>
-          <button type="button" role="tab" class="closet-tab-btn" id="tab-closet-hats" aria-selected="false">🎩 HATS</button>
-        </div>
-        <div class="dogs-roster-list" id="dogs-roster-list"></div>
-        <div class="closet-grid hidden" id="closet-grid"></div>
+        <div class="closet-grid" id="closet-grid"></div>
         <button type="button" class="comic-btn primary" id="btn-closet-done">DONE</button>
       </div>
     `;
     this.closetWallet = this.closetModal.querySelector('#closet-wallet')!;
-    this.closetTabDogsBtn = this.closetModal.querySelector('#tab-closet-dogs')!;
-    this.closetTabHatsBtn = this.closetModal.querySelector('#tab-closet-hats')!;
-    this.dogsRosterList = this.closetModal.querySelector('#dogs-roster-list')!;
     this.closetGrid = this.closetModal.querySelector('#closet-grid')!;
-    this.closetTabDogsBtn.addEventListener('click', () => {
-      if (this.activeClosetTab === 'dogs') return;
-      this.activeClosetTab = 'dogs';
-      this.lastClosetKey = '';
-      if (this.lastHudSnapshot) this.renderCloset(this.lastHudSnapshot);
-    });
-    this.closetTabHatsBtn.addEventListener('click', () => {
-      if (this.activeClosetTab === 'hats') return;
-      this.activeClosetTab = 'hats';
-      this.lastClosetKey = '';
-      if (this.lastHudSnapshot) this.renderCloset(this.lastHudSnapshot);
-    });
     this.closetModal.querySelector('#btn-closet-done')!.addEventListener('click', () => {
       this.closeAllModals();
     });
@@ -1188,10 +1305,34 @@ export class HUD {
   }
 
   public closeAllModals(): void {
+    const wasDogs = this.activeReadyModal === 'dogs';
     this.activeReadyModal = null;
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    if (wasDogs) {
+      this.callbacks.onCloseDogsSelect();
+    }
+  }
+
+  private openDogsSelectOverlay(): void {
+    this.activeReadyModal = 'dogs';
+    this.lastDogsSelectKey = '';
+    this.callbacks.onOpenDogsSelect();
+  }
+
+  private cyclePreviewDog(delta: -1 | 1): void {
+    const currentId =
+      this.lastHudSnapshot?.previewBreedId ??
+      this.lastHudSnapshot?.dogRoster.equipped ??
+      'dachshund';
+    const curIdx = Math.max(
+      0,
+      DOG_BREEDS.findIndex((d) => d.id === currentId)
+    );
+    const nextIdx = (curIdx + delta + DOG_BREEDS.length) % DOG_BREEDS.length;
+    const next = DOG_BREEDS[nextIdx];
+    this.callbacks.onPreviewDogBreed(next.id);
   }
 
   private openReadyModal(id: ReadyModalId): void {
@@ -1225,11 +1366,17 @@ export class HUD {
 
   public update(snapshot: HudSnapshot, dt: number, camera: THREE.Camera): void {
     this.lastHudSnapshot = snapshot;
+    const isReady = snapshot.state === 'READY';
+    if (!isReady && this.activeReadyModal !== null) {
+      this.closeAllModals();
+    }
+    const showDogsSelect = isReady && this.activeReadyModal === 'dogs';
+
     this.muteBtn.textContent = snapshot.muted ? '🔇' : '🔊';
     this.muteBtn.classList.toggle('is-muted', snapshot.muted);
-    const isReady = snapshot.state === 'READY';
+    this.muteBtn.classList.toggle('hidden', showDogsSelect);
     const musicOff = snapshot.muted || snapshot.musicMuted;
-    this.musicBtn.classList.toggle('hidden', !isReady);
+    this.musicBtn.classList.toggle('hidden', !isReady || showDogsSelect);
     this.musicBtn.classList.toggle('is-muted', musicOff);
     this.musicBtn.setAttribute('aria-pressed', String(!musicOff));
     const showPauseBtn =
@@ -1238,12 +1385,8 @@ export class HUD {
       (snapshot.state === 'RESUME_COUNTDOWN' && snapshot.resumeCountdownMode === 'pause');
     this.pauseBtn.classList.toggle('hidden', !showPauseBtn);
 
-    if (!isReady && this.activeReadyModal !== null) {
-      this.closeAllModals();
-    }
-
-    this.readyLayer.classList.toggle('hidden', !isReady);
-    if (isReady) {
+    this.readyLayer.classList.toggle('hidden', !isReady || showDogsSelect);
+    if (isReady && !showDogsSelect) {
       this.titleKicker.textContent =
         snapshot.stageProfile.selected === 'canyon'
           ? '🏜️ RED ROCK CANYON'
@@ -1258,7 +1401,8 @@ export class HUD {
       this.goalsRailBadge.textContent = remainingGoals > 0 ? String(remainingGoals) : '✓';
       this.goalsRailBadge.classList.toggle('is-done', remainingGoals === 0);
 
-      this.closetNewBadge.classList.toggle('hidden', !snapshot.canAffordAnyUnlock);
+      this.dogsNewBadge.classList.toggle('hidden', !snapshot.canAffordAnyDog);
+      this.closetNewBadge.classList.toggle('hidden', !snapshot.canAffordAnyAccessory);
 
       this.stampsCountBadge.textContent = snapshot.stamps.grandSweepUnlocked
         ? '👑'
@@ -1303,6 +1447,12 @@ export class HUD {
       } else {
         this.boneCalloutBtn.classList.add('hidden');
       }
+    }
+
+    // Live 3D Character Select overlay
+    this.dogsSelectOverlay.classList.toggle('hidden', !showDogsSelect);
+    if (showDogsSelect) {
+      this.renderDogsSelect(snapshot);
     }
 
     // Goals modal
@@ -1944,78 +2094,95 @@ export class HUD {
     }
   }
 
-  private renderDogBreedAvatarSvg(dog: DogBreedDef): string {
-    const innerEar =
-      dog.id === 'corgi'
-        ? '#f6b2a6'
-        : dog.id === 'shiba'
-          ? '#f4c49c'
-          : dog.id === 'frenchie'
-            ? '#f2a7b0'
-            : dog.id === 'husky'
-              ? '#e6bcc4'
-              : '#c57d47';
-    const earsSvg =
-      dog.earStyle === 'upright'
-        ? `<polygon points="10,27 17,5 28,22" fill="${dog.coatPrimary}" stroke="#18181b" stroke-width="2.6" stroke-linejoin="round"/>
-           <polygon points="14,24 18,11 24,22" fill="${innerEar}"/>
-           <polygon points="54,27 47,5 36,22" fill="${dog.coatPrimary}" stroke="#18181b" stroke-width="2.6" stroke-linejoin="round"/>
-           <polygon points="50,24 46,11 40,22" fill="${innerEar}"/>`
-        : dog.earStyle === 'bat'
-          ? `<ellipse cx="14" cy="21" rx="8.5" ry="13.5" transform="rotate(-18 14 21)" fill="${dog.coatPrimary}" stroke="#18181b" stroke-width="2.6"/>
-             <ellipse cx="14.5" cy="21.5" rx="4.8" ry="8.5" transform="rotate(-18 14.5 21.5)" fill="${innerEar}"/>
-             <ellipse cx="50" cy="21" rx="8.5" ry="13.5" transform="rotate(18 50 21)" fill="${dog.coatPrimary}" stroke="#18181b" stroke-width="2.6"/>
-             <ellipse cx="49.5" cy="21.5" rx="4.8" ry="8.5" transform="rotate(18 49.5 21.5)" fill="${innerEar}"/>`
-          : `<ellipse cx="11" cy="37" rx="7.5" ry="15" transform="rotate(14 11 37)" fill="${dog.coatPrimary}" stroke="#18181b" stroke-width="2.6"/>
-             <ellipse cx="53" cy="37" rx="7.5" ry="15" transform="rotate(-14 53 37)" fill="${dog.coatPrimary}" stroke="#18181b" stroke-width="2.6"/>`;
-    const snoutFill = dog.id === 'frenchie' ? '#25232b' : dog.coatSecondary;
-    const huskyMask =
-      dog.id === 'husky'
-        ? `<path d="M32 18 L24 31 L18 35 Q18 49 32 51 Q46 49 46 35 L40 31 Z" fill="${dog.coatSecondary}"/>`
-        : '';
-    const leftIris = dog.eyeIrisColor
-      ? `<circle cx="23.5" cy="31.5" r="3.4" fill="${dog.eyeIrisColor}"/>`
-      : '';
-    const rightIris = dog.eyeIrisColor
-      ? `<circle cx="40.5" cy="31.5" r="3.4" fill="${dog.eyeIrisColor}"/>`
-      : '';
-    const brows =
-      dog.id === 'frenchie'
-        ? `<path d="M24 23 Q32 20 40 23" fill="none" stroke="#18181b" stroke-width="2" stroke-linecap="round"/>`
-        : `<ellipse cx="23" cy="24" rx="4" ry="2.2" fill="${dog.coatSecondary}"/>
-           <ellipse cx="41" cy="24" rx="4" ry="2.2" fill="${dog.coatSecondary}"/>`;
-    const snoutRx = dog.id === 'frenchie' ? 12 : 10.5;
-    const snoutRy = dog.id === 'frenchie' ? 7.5 : 8.5;
+  private renderDogsSelect(snapshot: HudSnapshot): void {
+    const bank = snapshot.bank;
+    const roster = snapshot.dogRoster;
+    const previewId = snapshot.previewBreedId ?? roster.equipped;
+    const renderKey = `${previewId}:${bank.bones}:${roster.equipped}:${roster.unlocked.join(',')}`;
+    if (renderKey === this.lastDogsSelectKey) return;
+    this.lastDogsSelectKey = renderKey;
 
-    return `<svg viewBox="0 0 64 64" aria-hidden="true">
-      ${earsSvg}
-      <circle cx="32" cy="35" r="19" fill="${dog.coatPrimary}" stroke="#18181b" stroke-width="2.8"/>
-      ${huskyMask}
-      ${brows}
-      <circle cx="23.5" cy="31.5" r="5" fill="#fff" stroke="#18181b" stroke-width="1.8"/>
-      <circle cx="40.5" cy="31.5" r="5" fill="#fff" stroke="#18181b" stroke-width="1.8"/>
-      ${leftIris}
-      ${rightIris}
-      <circle cx="23.5" cy="31.5" r="2.2" fill="#18181b"/>
-      <circle cx="40.5" cy="31.5" r="2.2" fill="#18181b"/>
-      <ellipse cx="32" cy="43" rx="${snoutRx}" ry="${snoutRy}" fill="${snoutFill}" stroke="#18181b" stroke-width="2.2"/>
-      <ellipse cx="32" cy="39.5" rx="4.5" ry="3.2" fill="#110f17"/>
-      <circle cx="30.5" cy="38.5" r="1.2" fill="#fff"/>
-    </svg>`;
+    const idx = Math.max(
+      0,
+      DOG_BREEDS.findIndex((d) => d.id === previewId)
+    );
+    const dog = DOG_BREEDS[idx];
+    const unlocked = roster.unlocked.includes(dog.id);
+    const equipped = roster.equipped === dog.id;
+    const affordable = dog.costBones <= 0 || bank.bones >= dog.costBones;
+
+    this.dogsWalletBones.textContent = bank.bones.toLocaleString();
+    this.dogsCounterEl.textContent = `${idx + 1} / ${DOG_BREEDS.length}`;
+    this.dogsNameEl.textContent = dog.name.toUpperCase();
+    this.dogsBreedSubEl.textContent = dog.breedLabel;
+    this.dogsEmoteBtn.textContent = `🎬 ${dog.emoteLabel}`;
+    this.dogsFlavorEl.textContent = dog.flavor;
+
+    this.dogsCarouselDots.innerHTML = '';
+    for (const d of DOG_BREEDS) {
+      const isCurrent = d.id === dog.id;
+      const isOwned = roster.unlocked.includes(d.id);
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = `dog-dot-btn${isCurrent ? ' is-active' : ''}${isOwned ? ' is-owned' : ' is-locked'}`;
+      dot.setAttribute('role', 'tab');
+      dot.setAttribute('aria-selected', String(isCurrent));
+      dot.setAttribute('aria-label', `${d.name} (${d.breedLabel})`);
+      dot.addEventListener('click', () => this.callbacks.onPreviewDogBreed(d.id));
+      this.dogsCarouselDots.appendChild(dot);
+    }
+
+    this.dogsActionsRow.innerHTML = '';
+    if (equipped) {
+      const eqBtn = document.createElement('button');
+      eqBtn.type = 'button';
+      eqBtn.id = 'btn-dog-action';
+      eqBtn.className = 'ci-btn equipped dog-select-main-btn';
+      eqBtn.textContent = '✓ EQUIPPED';
+      eqBtn.disabled = true;
+
+      const doneBtn = document.createElement('button');
+      doneBtn.type = 'button';
+      doneBtn.id = 'btn-dogs-done';
+      doneBtn.className = 'comic-btn primary dog-select-run-btn';
+      doneBtn.textContent = "LET'S RUN!";
+      doneBtn.addEventListener('click', () => this.closeAllModals());
+
+      this.dogsActionsRow.append(eqBtn, doneBtn);
+    } else if (unlocked) {
+      const equipBtn = document.createElement('button');
+      equipBtn.type = 'button';
+      equipBtn.id = 'btn-dog-action';
+      equipBtn.dataset.dogId = dog.id;
+      equipBtn.className = 'ci-btn equip dog-select-main-btn';
+      equipBtn.textContent = `EQUIP ${dog.name.toUpperCase()}`;
+      equipBtn.addEventListener('click', () => this.callbacks.onEquipDogBreed(dog.id));
+      this.dogsActionsRow.appendChild(equipBtn);
+    } else {
+      const unlockBtn = document.createElement('button');
+      unlockBtn.type = 'button';
+      unlockBtn.id = 'btn-dog-action';
+      unlockBtn.dataset.dogId = dog.id;
+      unlockBtn.className = `ci-btn ${affordable ? 'buy' : 'locked'} dog-select-main-btn`;
+      unlockBtn.textContent = `UNLOCK ${dog.costBones.toLocaleString()} 🦴`;
+      unlockBtn.disabled = !affordable;
+      unlockBtn.addEventListener('click', () => this.callbacks.onUnlockDogBreed(dog.id, false));
+
+      const testBtn = document.createElement('button');
+      testBtn.type = 'button';
+      testBtn.id = 'btn-dog-test';
+      testBtn.dataset.dogId = dog.id;
+      testBtn.className = 'stage-test-btn dog-select-test-btn';
+      testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
+      testBtn.addEventListener('click', () => this.callbacks.onUnlockDogBreed(dog.id, true));
+
+      this.dogsActionsRow.append(unlockBtn, testBtn);
+    }
   }
 
   private renderCloset(snapshot: HudSnapshot): void {
     const bank = snapshot.bank;
-    const roster = snapshot.dogRoster;
-    const isDogs = this.activeClosetTab === 'dogs';
-    this.closetTabDogsBtn.classList.toggle('is-active', isDogs);
-    this.closetTabDogsBtn.setAttribute('aria-selected', String(isDogs));
-    this.closetTabHatsBtn.classList.toggle('is-active', !isDogs);
-    this.closetTabHatsBtn.setAttribute('aria-selected', String(!isDogs));
-    this.dogsRosterList.classList.toggle('hidden', !isDogs);
-    this.closetGrid.classList.toggle('hidden', isDogs);
-
-    const renderKey = `${this.activeClosetTab}:${bank.bones}:${bank.chickens}:${bank.salmon}:${bank.equipped}:${bank.unlocked.join(',')}:${roster.equipped}:${roster.unlocked.join(',')}`;
+    const renderKey = `${bank.bones}:${bank.chickens}:${bank.salmon}:${bank.equipped}:${bank.unlocked.join(',')}`;
     if (renderKey === this.lastClosetKey) return;
     this.lastClosetKey = renderKey;
 
@@ -2024,65 +2191,6 @@ export class HUD {
       <span class="wallet-chip">🍗 <b>${bank.chickens}</b></span>
       <span class="wallet-chip">🐟 <b>${bank.salmon}</b></span>
     `;
-
-    this.dogsRosterList.innerHTML = '';
-    for (const dog of DOG_BREEDS) {
-      const unlocked = roster.unlocked.includes(dog.id);
-      const equipped = roster.equipped === dog.id;
-      const affordable = dog.costBones <= 0 || bank.bones >= dog.costBones;
-
-      const card = document.createElement('div');
-      card.className = `dog-breed-card${equipped ? ' is-equipped' : ''}${!unlocked && !affordable ? ' is-locked' : ''}`;
-      card.dataset.dogId = dog.id;
-
-      card.innerHTML = `
-        <div class="dog-top-row">
-          <div class="dog-breed-preview">${this.renderDogBreedAvatarSvg(dog)}</div>
-          <div class="dog-breed-copy">
-            <div class="dog-breed-title-row">
-              <span class="dog-breed-name">${dog.name}</span>
-              <span class="dog-breed-sub">${dog.breedLabel}</span>
-            </div>
-            <div class="dog-breed-flavor">${dog.flavor}</div>
-          </div>
-        </div>
-      `;
-
-      const actions = document.createElement('div');
-      actions.className = 'dog-breed-actions';
-
-      const actionBtn = document.createElement('button');
-      actionBtn.type = 'button';
-      actionBtn.dataset.dogId = dog.id;
-      actionBtn.className = `ci-btn${equipped ? ' equipped' : unlocked ? ' equip' : affordable ? ' buy' : ' locked'}`;
-      actionBtn.textContent = equipped
-        ? 'EQUIPPED'
-        : unlocked
-          ? 'EQUIP'
-          : `UNLOCK ${dog.costBones.toLocaleString()} 🦴`;
-      actionBtn.disabled = equipped || (!unlocked && !affordable);
-      actionBtn.addEventListener('click', () => {
-        if (unlocked) {
-          this.callbacks.onEquipDogBreed(dog.id);
-        } else {
-          this.callbacks.onUnlockDogBreed(dog.id, false);
-        }
-      });
-      actions.appendChild(actionBtn);
-
-      if (!unlocked) {
-        const testBtn = document.createElement('button');
-        testBtn.type = 'button';
-        testBtn.dataset.dogId = dog.id;
-        testBtn.className = 'stage-test-btn dog-test-btn';
-        testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
-        testBtn.addEventListener('click', () => this.callbacks.onUnlockDogBreed(dog.id, true));
-        actions.appendChild(testBtn);
-      }
-
-      card.appendChild(actions);
-      this.dogsRosterList.appendChild(card);
-    }
 
     this.closetGrid.innerHTML = '';
     for (const acc of ACCESSORIES) {

@@ -1,5 +1,5 @@
 import { clampAudioVolume, DEFAULT_SFX_VOLUME, STORAGE_KEYS } from '../game/config';
-import type { PowerUpId } from '../game/types';
+import type { DogBreedId, PowerUpId } from '../game/types';
 
 export class SoundManager {
   private ctx: AudioContext | null = null;
@@ -1239,6 +1239,181 @@ export class SoundManager {
       osc.start(start);
       osc.stop(start + note.dur + 0.03);
     }
+  }
+
+  public playBreedEmote(breedId: DogBreedId): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dest = this.getSfxDestination(ctx);
+
+    if (breedId === 'husky') {
+      // Unmistakable dramatic cartoon wolf howl ("AWOOOOO!") with gentle vibrato
+      const oscMain = ctx.createOscillator();
+      const oscHarm = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      oscMain.type = 'triangle';
+      oscHarm.type = 'sine';
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(680, now);
+      filter.frequency.exponentialRampToValueAtTime(1180, now + 0.34);
+      filter.frequency.exponentialRampToValueAtTime(840, now + 1.25);
+      filter.Q.value = 1.6;
+
+      oscMain.frequency.setValueAtTime(290, now);
+      oscMain.frequency.exponentialRampToValueAtTime(640, now + 0.30);
+      oscMain.frequency.setValueAtTime(640, now + 0.78);
+      oscMain.frequency.exponentialRampToValueAtTime(360, now + 1.26);
+
+      oscHarm.frequency.setValueAtTime(580, now);
+      oscHarm.frequency.exponentialRampToValueAtTime(1280, now + 0.30);
+      oscHarm.frequency.setValueAtTime(1280, now + 0.78);
+      oscHarm.frequency.exponentialRampToValueAtTime(720, now + 1.26);
+
+      lfo.type = 'sine';
+      lfo.frequency.value = 6.5;
+      lfoGain.gain.setValueAtTime(2, now);
+      lfoGain.gain.linearRampToValueAtTime(14, now + 0.35);
+      lfoGain.gain.linearRampToValueAtTime(6, now + 1.25);
+      lfo.connect(lfoGain);
+      lfoGain.connect(oscMain.frequency);
+
+      const harmGain = ctx.createGain();
+      harmGain.gain.value = 0.28;
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.18, now + 0.14);
+      gain.gain.setValueAtTime(0.16, now + 0.80);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.32);
+
+      oscMain.connect(filter);
+      oscHarm.connect(harmGain).connect(filter);
+      filter.connect(gain).connect(dest);
+
+      oscMain.start(now);
+      oscHarm.start(now);
+      lfo.start(now);
+      oscMain.stop(now + 1.36);
+      oscHarm.stop(now + 1.36);
+      lfo.stop(now + 1.36);
+      return;
+    }
+
+    if (breedId === 'corgi') {
+      // Playful high-pitched Corgi yip-yip + bouncy wiggle trill
+      const yips = [
+        { t: 0, f0: 660, f1: 980, d: 0.09 },
+        { t: 0.14, f0: 720, f1: 1090, d: 0.10 },
+        { t: 0.32, f0: 540, f1: 820, d: 0.07 },
+        { t: 0.41, f0: 620, f1: 920, d: 0.07 },
+        { t: 0.50, f0: 740, f1: 1120, d: 0.11 },
+      ];
+      for (const y of yips) {
+        const s = now + y.t;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(y.f0, s);
+        osc.frequency.exponentialRampToValueAtTime(y.f1, s + y.d * 0.45);
+        osc.frequency.exponentialRampToValueAtTime(y.f0 * 0.85, s + y.d);
+        g.gain.setValueAtTime(0.001, s);
+        g.gain.linearRampToValueAtTime(0.14, s + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, s + y.d);
+        osc.connect(g).connect(dest);
+        osc.start(s);
+        osc.stop(s + y.d + 0.02);
+      }
+      return;
+    }
+
+    if (breedId === 'shiba') {
+      // Crisp foxy Shiba yip + sparkly 360-spin chime whoosh
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(580, now);
+      osc.frequency.exponentialRampToValueAtTime(1040, now + 0.08);
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.18);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.16, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.connect(g).connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.22);
+
+      this.playNoise(0.28, 1650, 0.09);
+      const sparkles = [784, 987.77, 1174.66, 1567.98];
+      sparkles.forEach((freq, idx) => {
+        const s = now + 0.16 + idx * 0.06;
+        const sp = ctx.createOscillator();
+        const sg = ctx.createGain();
+        sp.type = 'sine';
+        sp.frequency.setValueAtTime(freq, s);
+        sg.gain.setValueAtTime(0.001, s);
+        sg.gain.linearRampToValueAtTime(0.11, s + 0.012);
+        sg.gain.exponentialRampToValueAtTime(0.001, s + 0.2);
+        sp.connect(sg).connect(dest);
+        sp.start(s);
+        sp.stop(s + 0.22);
+      });
+      return;
+    }
+
+    if (breedId === 'frenchie') {
+      // Comical low Frenchie snort-grunt + chunky boing bounce
+      const snort = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const sg = ctx.createGain();
+      snort.type = 'sawtooth';
+      snort.frequency.setValueAtTime(118, now);
+      snort.frequency.linearRampToValueAtTime(195, now + 0.09);
+      snort.frequency.linearRampToValueAtTime(102, now + 0.22);
+      filter.type = 'lowpass';
+      filter.frequency.value = 520;
+      sg.gain.setValueAtTime(0.001, now);
+      sg.gain.linearRampToValueAtTime(0.16, now + 0.025);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      snort.connect(filter).connect(sg).connect(dest);
+      snort.start(now);
+      snort.stop(now + 0.28);
+      this.playNoise(0.18, 460, 0.14);
+
+      const boing = ctx.createOscillator();
+      const bg = ctx.createGain();
+      boing.type = 'sine';
+      boing.frequency.setValueAtTime(210, now + 0.26);
+      boing.frequency.exponentialRampToValueAtTime(340, now + 0.36);
+      boing.frequency.exponentialRampToValueAtTime(180, now + 0.54);
+      bg.gain.setValueAtTime(0.001, now + 0.26);
+      bg.gain.linearRampToValueAtTime(0.15, now + 0.28);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+      boing.connect(bg).connect(dest);
+      boing.start(now + 0.26);
+      boing.stop(now + 0.58);
+      return;
+    }
+
+    // Classic Dachshund (Totoro): cheerful double bark ("Arf! Arf!") + happy hop chime
+    for (const offset of [0, 0.19]) {
+      const s = now + offset;
+      const bark = ctx.createOscillator();
+      const bg = ctx.createGain();
+      bark.type = 'triangle';
+      bark.frequency.setValueAtTime(offset === 0 ? 410 : 460, s);
+      bark.frequency.exponentialRampToValueAtTime(offset === 0 ? 640 : 720, s + 0.05);
+      bark.frequency.exponentialRampToValueAtTime(250, s + 0.13);
+      bg.gain.setValueAtTime(0.001, s);
+      bg.gain.linearRampToValueAtTime(0.18, s + 0.015);
+      bg.gain.exponentialRampToValueAtTime(0.001, s + 0.14);
+      bark.connect(bg).connect(dest);
+      bark.start(s);
+      bark.stop(s + 0.16);
+    }
+    this.playNoise(0.11, 1100, 0.09);
   }
 
   private playNoise(duration: number, filterFreq: number, volume: number): void {

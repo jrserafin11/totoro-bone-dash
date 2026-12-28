@@ -935,24 +935,33 @@ export function equipDogBreedInProfile(
   };
 }
 
-export function canAffordAnyClosetItem(
-  bank: TreatBank,
-  dogRoster: DogRosterProfile
-): boolean {
-  const canAffordAccessory = ACCESSORIES.some(
+export function canAffordAnyAccessory(bank: TreatBank): boolean {
+  return ACCESSORIES.some(
     (a) =>
       !bank.unlocked.includes(a.id) &&
       bank.bones >= a.costBones &&
       bank.chickens >= a.costChickens &&
       bank.salmon >= a.costSalmon
   );
-  if (canAffordAccessory) return true;
+}
+
+export function canAffordAnyDogBreed(
+  bank: TreatBank,
+  dogRoster: DogRosterProfile
+): boolean {
   return DOG_BREEDS.some(
     (d) =>
       !dogRoster.unlocked.includes(d.id) &&
       d.costBones > 0 &&
       bank.bones >= d.costBones
   );
+}
+
+export function canAffordAnyClosetItem(
+  bank: TreatBank,
+  dogRoster: DogRosterProfile
+): boolean {
+  return canAffordAnyAccessory(bank) || canAffordAnyDogBreed(bank, dogRoster);
 }
 
 

@@ -60,6 +60,8 @@ export interface DogBreedDef {
   name: string;
   breedLabel: string;
   flavor: string;
+  emoteLabel: string;
+  emotePopup: string;
   costBones: number;
   coatPrimary: string;
   coatSecondary: string;
@@ -551,6 +553,9 @@ export interface HudSnapshot {
   zoneBanner: { visible: boolean; title: string; subtitle: string };
   bank: TreatBank;
   dogRoster: DogRosterProfile;
+  previewBreedId: DogBreedId;
+  canAffordAnyDog: boolean;
+  canAffordAnyAccessory: boolean;
   canAffordAnyUnlock: boolean;
   nextUnlock: { name: string; icon: string; summary: string; pct: number; ready: boolean } | null;
   missions: ActiveMission[];

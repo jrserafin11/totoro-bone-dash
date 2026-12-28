@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SHOWCASE_EMOTE_DURATION_SEC } from '../game/config';
 import type { AccessoryId, DogBreedId } from '../game/types';
 import {
   addCartoonOutline,
@@ -22,10 +23,10 @@ interface Breed3DSpec {
   innerEarHex: number;
   useDachshundFurTextures: boolean;
   muzzleUsesDarkMask?: boolean;
-  showCorgiRuff?: boolean;
-  showHuskyMask?: boolean;
-  showHuskyIceEyes?: boolean;
-  showFrenchieDetails?: boolean;
+  showCorgiAnatomy?: boolean;
+  showShibaAnatomy?: boolean;
+  showFrenchieAnatomy?: boolean;
+  showHuskyAnatomy?: boolean;
   showSnoutBridge: boolean;
   torsoPos: [number, number, number];
   torsoScale: [number, number, number];
@@ -40,6 +41,7 @@ interface Breed3DSpec {
   thighY: number;
   thighZ: number;
   legX: number;
+  backLegX?: number;
   frontLegZ: number;
   backLegZ: number;
   legY: number;
@@ -122,203 +124,204 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
   corgi: {
     earStyle: 'upright',
     tailStyle: 'nub',
-    primaryHex: 0xd97c2b,
-    secondaryHex: 0xfff8eb,
-    innerEarHex: 0xf6b2a6,
+    primaryHex: 0xe0812c,
+    secondaryHex: 0xfffaf0,
+    innerEarHex: 0xf4a8a8,
     useDachshundFurTextures: false,
-    showCorgiRuff: true,
+    showCorgiAnatomy: true,
     showSnoutBridge: true,
-    torsoPos: [0, 0.41, 0.03],
-    torsoScale: [1.20, 0.84, 1.08],
-    chestPos: [0, 0.43, -0.30],
-    chestScale: [1.14, 1.06, 1.04],
-    rumpPos: [0, 0.43, 0.39],
-    rumpScale: [1.18, 1.04, 1.08],
-    chestLobeY: 0.38,
+    torsoPos: [0, 0.40, 0.03],
+    torsoScale: [1.26, 0.82, 1.06],
+    chestPos: [0, 0.42, -0.29],
+    chestScale: [1.18, 1.04, 1.04],
+    rumpPos: [0, 0.42, 0.37],
+    rumpScale: [1.26, 1.08, 1.10],
+    chestLobeY: 0.37,
     chestLobeZ: -0.45,
-    throatY: 0.50,
-    throatZ: -0.44,
+    throatY: 0.49,
+    throatZ: -0.43,
     thighY: 0.28,
-    thighZ: 0.28,
-    legX: 0.20,
-    frontLegZ: -0.27,
-    backLegZ: 0.32,
-    legY: 0.22,
-    legScale: [1.06, 0.80, 1.08],
-    headPos: [0, 0.68, -0.46],
-    headScale: 1.08,
-    skullScale: [1.06, 0.96, 1.00],
-    muzzlePos: [0, -0.055, -0.22],
-    muzzleScale: [0.96, 0.68, 0.90],
-    nosePos: [0, -0.01, -0.39],
-    noseScale: [1.10, 0.82, 0.88],
-    noseGlintPos: [-0.020, 0.016, -0.442],
-    earOffset: [0.18, 0.20, 0.04],
-    earScale: [1.24, 1.24, 1.08],
-    tailPos: [0, 0.48, 0.57],
-    bandanaPos: [0, 0.01, 0.05],
-    bandanaScale: [1.14, 1.0, 1.08],
-    bowtiePos: [0, 0.47, -0.52],
+    thighZ: 0.26,
+    legX: 0.21,
+    frontLegZ: -0.26,
+    backLegZ: 0.31,
+    legY: 0.20,
+    legScale: [1.12, 0.74, 1.12],
+    headPos: [0, 0.67, -0.45],
+    headScale: 1.09,
+    skullScale: [1.09, 0.96, 1.00],
+    muzzlePos: [0, -0.052, -0.22],
+    muzzleScale: [0.96, 0.64, 0.88],
+    nosePos: [0, -0.008, -0.385],
+    noseScale: [1.10, 0.80, 0.86],
+    noseGlintPos: [-0.018, 0.016, -0.435],
+    earOffset: [0.18, 0.17, 0.02],
+    earScale: [1.18, 1.16, 1.06],
+    tailPos: [0, 0.46, 0.56],
+    bandanaPos: [0, 0.0, 0.06],
+    bandanaScale: [1.20, 1.0, 1.08],
+    bowtiePos: [0, 0.45, -0.52],
     gogglesPos: [0, 0.01, 0.01],
     gogglesScale: 1.06,
-    propellerPos: [0, 0.23, -0.02],
-    propellerScale: 0.95,
-    crownPos: [0, 0.25, -0.01],
-    crownScale: 0.94,
-    rocketPos: [0, 0.06, 0.02],
-    rocketScale: [1.12, 1.0, 0.92],
+    propellerPos: [0, 0.22, -0.02],
+    propellerScale: 0.94,
+    crownPos: [0, 0.24, -0.01],
+    crownScale: 0.92,
+    rocketPos: [0, 0.05, 0.02],
+    rocketScale: [1.16, 1.0, 0.90],
     bubbleCenterY: 0.48,
   },
   shiba: {
     earStyle: 'upright',
     tailStyle: 'donut',
-    primaryHex: 0xd66524,
-    secondaryHex: 0xfff2d6,
-    innerEarHex: 0xf4c49c,
+    primaryHex: 0xdc6b20,
+    secondaryHex: 0xfff5e0,
+    innerEarHex: 0xf4c8a2,
     useDachshundFurTextures: false,
+    showShibaAnatomy: true,
     showSnoutBridge: true,
-    torsoPos: [0, 0.50, 0.02],
-    torsoScale: [0.98, 0.72, 0.96],
-    chestPos: [0, 0.52, -0.26],
-    chestScale: [0.98, 1.02, 0.96],
-    rumpPos: [0, 0.50, 0.30],
+    torsoPos: [0, 0.53, 0.02],
+    torsoScale: [0.98, 0.70, 0.96],
+    chestPos: [0, 0.54, -0.25],
+    chestScale: [1.00, 1.04, 0.96],
+    rumpPos: [0, 0.52, 0.28],
     rumpScale: [0.94, 0.96, 0.94],
-    chestLobeY: 0.46,
-    chestLobeZ: -0.39,
-    throatY: 0.56,
-    throatZ: -0.39,
-    thighY: 0.36,
-    thighZ: 0.22,
+    chestLobeY: 0.48,
+    chestLobeZ: -0.38,
+    throatY: 0.58,
+    throatZ: -0.38,
+    thighY: 0.38,
+    thighZ: 0.21,
     legX: 0.17,
-    frontLegZ: -0.24,
-    backLegZ: 0.28,
-    legY: 0.34,
-    legScale: [0.96, 1.18, 0.96],
-    headPos: [0, 0.78, -0.40],
-    headScale: 1.06,
-    skullScale: [1.04, 0.98, 0.98],
-    muzzlePos: [0, -0.055, -0.23],
-    muzzleScale: [0.88, 0.72, 0.88],
-    nosePos: [0, -0.012, -0.405],
-    noseScale: [1.05, 0.80, 0.86],
-    noseGlintPos: [-0.018, 0.012, -0.456],
-    earOffset: [0.16, 0.20, 0.04],
-    earScale: [0.96, 0.96, 0.96],
-    tailPos: [0, 0.58, 0.48],
-    bandanaPos: [0, 0.09, 0.11],
-    bandanaScale: [1.0, 1.0, 1.0],
-    bowtiePos: [0, 0.54, -0.47],
+    frontLegZ: -0.23,
+    backLegZ: 0.27,
+    legY: 0.36,
+    legScale: [0.96, 1.24, 0.96],
+    headPos: [0, 0.80, -0.38],
+    headScale: 1.08,
+    skullScale: [1.08, 0.96, 0.96],
+    muzzlePos: [0, -0.055, -0.22],
+    muzzleScale: [0.84, 0.66, 0.86],
+    nosePos: [0, -0.014, -0.395],
+    noseScale: [1.00, 0.78, 0.84],
+    noseGlintPos: [-0.016, 0.010, -0.445],
+    earOffset: [0.165, 0.18, 0.03],
+    earScale: [1.00, 1.00, 1.00],
+    tailPos: [0, 0.60, 0.46],
+    bandanaPos: [0, 0.11, 0.12],
+    bandanaScale: [1.02, 1.0, 1.0],
+    bowtiePos: [0, 0.56, -0.46],
     gogglesPos: [0, 0.01, 0.02],
-    gogglesScale: 1.03,
+    gogglesScale: 1.04,
     propellerPos: [0, 0.23, -0.01],
     propellerScale: 0.92,
     crownPos: [0, 0.25, -0.01],
     crownScale: 0.92,
-    rocketPos: [0, 0.08, 0.02],
-    rocketScale: [0.98, 1.0, 0.82],
-    bubbleCenterY: 0.54,
+    rocketPos: [0, 0.10, 0.02],
+    rocketScale: [0.98, 1.0, 0.80],
+    bubbleCenterY: 0.56,
   },
   frenchie: {
     earStyle: 'bat',
     tailStyle: 'stub',
-    primaryHex: 0xd8b68c,
-    secondaryHex: 0xf8f1e4,
-    innerEarHex: 0xf2a7b0,
+    primaryHex: 0xdcc098,
+    secondaryHex: 0xfaf4e8,
+    innerEarHex: 0xf2a7b4,
     useDachshundFurTextures: false,
     muzzleUsesDarkMask: true,
-    showFrenchieDetails: true,
+    showFrenchieAnatomy: true,
     showSnoutBridge: false,
     torsoPos: [0, 0.45, 0.02],
-    torsoScale: [1.26, 0.60, 1.12],
-    chestPos: [0, 0.47, -0.22],
-    chestScale: [1.24, 1.08, 0.96],
-    rumpPos: [0, 0.45, 0.28],
-    rumpScale: [1.06, 0.94, 0.90],
+    torsoScale: [1.34, 0.56, 1.16],
+    chestPos: [0, 0.48, -0.22],
+    chestScale: [1.32, 1.12, 0.98],
+    rumpPos: [0, 0.45, 0.26],
+    rumpScale: [1.04, 0.92, 0.88],
     chestLobeY: 0.42,
     chestLobeZ: -0.37,
     throatY: 0.52,
     throatZ: -0.36,
-    thighY: 0.31,
-    thighZ: 0.22,
-    legX: 0.22,
-    frontLegZ: -0.20,
-    backLegZ: 0.22,
-    legY: 0.27,
-    legScale: [1.14, 0.96, 1.10],
-    headPos: [0, 0.72, -0.32],
-    headScale: 1.12,
-    skullScale: [1.14, 1.02, 0.94],
-    muzzlePos: [0, -0.068, -0.19],
-    muzzleScale: [1.22, 0.44, 0.90],
-    nosePos: [0, -0.018, -0.305],
-    noseScale: [1.28, 0.86, 0.72],
-    noseGlintPos: [-0.022, 0.008, -0.352],
-    earOffset: [0.20, 0.19, 0.03],
-    earScale: [1.14, 1.16, 1.06],
-    tailPos: [0, 0.46, 0.44],
-    bandanaPos: [0, 0.03, 0.16],
-    bandanaScale: [1.22, 1.0, 1.02],
-    bowtiePos: [0, 0.49, -0.43],
+    thighY: 0.30,
+    thighZ: 0.20,
+    legX: 0.25,
+    backLegX: 0.20,
+    frontLegZ: -0.19,
+    backLegZ: 0.21,
+    legY: 0.26,
+    legScale: [1.20, 0.92, 1.14],
+    headPos: [0, 0.72, -0.30],
+    headScale: 1.16,
+    skullScale: [1.22, 1.04, 0.90],
+    muzzlePos: [0, -0.070, -0.175],
+    muzzleScale: [1.28, 0.36, 0.86],
+    nosePos: [0, -0.018, -0.285],
+    noseScale: [1.36, 0.82, 0.66],
+    noseGlintPos: [-0.022, 0.008, -0.332],
+    earOffset: [0.22, 0.19, 0.02],
+    earScale: [1.26, 1.24, 1.08],
+    tailPos: [0, 0.46, 0.42],
+    bandanaPos: [0, 0.04, 0.17],
+    bandanaScale: [1.28, 1.0, 1.04],
+    bowtiePos: [0, 0.49, -0.42],
     gogglesPos: [0, 0.01, 0.03],
-    gogglesScale: 1.12,
+    gogglesScale: 1.14,
     propellerPos: [0, 0.25, -0.01],
-    propellerScale: 0.96,
+    propellerScale: 0.94,
     crownPos: [0, 0.26, -0.01],
-    crownScale: 0.96,
+    crownScale: 0.94,
     rocketPos: [0, 0.07, 0.03],
-    rocketScale: [1.18, 1.0, 0.76],
+    rocketScale: [1.24, 1.0, 0.74],
     bubbleCenterY: 0.50,
   },
   husky: {
     earStyle: 'upright',
     tailStyle: 'plume',
-    primaryHex: 0x7b8b9c,
+    primaryHex: 0x5a6878,
     secondaryHex: 0xf8fafc,
-    innerEarHex: 0xe6bcc4,
+    innerEarHex: 0xeeeff2,
     useDachshundFurTextures: false,
-    showHuskyMask: true,
-    showHuskyIceEyes: true,
+    showHuskyAnatomy: true,
     showSnoutBridge: true,
-    torsoPos: [0, 0.52, 0.03],
-    torsoScale: [1.04, 0.84, 1.04],
-    chestPos: [0, 0.54, -0.30],
-    chestScale: [1.04, 1.04, 1.00],
-    rumpPos: [0, 0.51, 0.36],
-    rumpScale: [0.98, 0.98, 1.00],
-    chestLobeY: 0.47,
-    chestLobeZ: -0.44,
-    throatY: 0.59,
-    throatZ: -0.43,
-    thighY: 0.37,
+    torsoPos: [0, 0.55, 0.03],
+    torsoScale: [1.04, 0.86, 1.06],
+    chestPos: [0, 0.57, -0.31],
+    chestScale: [1.08, 1.08, 1.04],
+    rumpPos: [0, 0.53, 0.36],
+    rumpScale: [0.98, 1.00, 1.00],
+    chestLobeY: 0.50,
+    chestLobeZ: -0.45,
+    throatY: 0.62,
+    throatZ: -0.44,
+    thighY: 0.39,
     thighZ: 0.26,
     legX: 0.19,
     frontLegZ: -0.29,
     backLegZ: 0.35,
-    legY: 0.36,
-    legScale: [1.0, 1.24, 1.02],
-    headPos: [0, 0.81, -0.45],
-    headScale: 1.09,
-    skullScale: [1.02, 0.98, 1.04],
+    legY: 0.38,
+    legScale: [1.0, 1.32, 1.02],
+    headPos: [0, 0.84, -0.45],
+    headScale: 1.10,
+    skullScale: [1.02, 0.99, 1.04],
     muzzlePos: [0, -0.055, -0.25],
-    muzzleScale: [0.94, 0.82, 0.94],
-    nosePos: [0, -0.008, -0.435],
+    muzzleScale: [0.92, 0.78, 0.92],
+    nosePos: [0, -0.006, -0.435],
     noseScale: [1.10, 0.82, 0.88],
     noseGlintPos: [-0.020, 0.016, -0.488],
-    earOffset: [0.16, 0.21, 0.04],
-    earScale: [1.08, 1.20, 1.0],
-    tailPos: [0, 0.59, 0.56],
-    bandanaPos: [0, 0.10, 0.06],
-    bandanaScale: [1.06, 1.0, 1.02],
-    bowtiePos: [0, 0.56, -0.52],
+    earOffset: [0.145, 0.21, 0.03],
+    earScale: [1.02, 1.24, 1.02],
+    tailPos: [0, 0.61, 0.56],
+    bandanaPos: [0, 0.12, 0.05],
+    bandanaScale: [1.08, 1.0, 1.04],
+    bowtiePos: [0, 0.58, -0.52],
     gogglesPos: [0, 0.01, 0.01],
     gogglesScale: 1.04,
     propellerPos: [0, 0.23, -0.02],
-    propellerScale: 0.95,
+    propellerScale: 0.94,
     crownPos: [0, 0.25, -0.01],
-    crownScale: 0.94,
-    rocketPos: [0, 0.11, 0.02],
+    crownScale: 0.92,
+    rocketPos: [0, 0.14, 0.02],
     rocketScale: [1.04, 1.0, 0.90],
-    bubbleCenterY: 0.56,
+    bubbleCenterY: 0.58,
   },
 };
 
@@ -330,10 +333,12 @@ export class Totoro {
   private readonly headGroup: THREE.Group;
   private readonly leftEarPivot: THREE.Group;
   private readonly rightEarPivot: THREE.Group;
-  private readonly earStyleGroups: Record<BreedEarStyle, THREE.Group[]> = {
-    floppy: [],
-    upright: [],
-    bat: [],
+  private readonly earBreedGroups: Record<DogBreedId, THREE.Group[]> = {
+    dachshund: [],
+    corgi: [],
+    shiba: [],
+    frenchie: [],
+    husky: [],
   };
   private readonly tailPivot: THREE.Group;
   private readonly tailTipPivot: THREE.Group;
@@ -349,6 +354,7 @@ export class Totoro {
   private readonly secondaryCoatMeshes: THREE.Mesh[] = [];
   private readonly innerEarMeshes: THREE.Mesh[] = [];
   private readonly eyeIrisMeshes: THREE.Mesh[] = [];
+  private readonly huskyEyelinerMeshes: THREE.Mesh[] = [];
   private readonly torsoMesh: THREE.Mesh;
   private readonly chestBarrelMesh: THREE.Mesh;
   private readonly rumpMesh: THREE.Mesh;
@@ -358,9 +364,14 @@ export class Totoro {
   private readonly skullMesh: THREE.Mesh;
   private readonly muzzleLowerMesh: THREE.Mesh;
   private readonly snoutBridgeMesh: THREE.Mesh;
-  private readonly corgiRuffGroup: THREE.Group;
-  private readonly huskyMaskGroup: THREE.Group;
-  private readonly frenchieDetailsGroup: THREE.Group;
+  private readonly corgiBodyGroup: THREE.Group;
+  private readonly corgiFaceGroup: THREE.Group;
+  private readonly shibaBodyGroup: THREE.Group;
+  private readonly shibaFaceGroup: THREE.Group;
+  private readonly frenchieBodyGroup: THREE.Group;
+  private readonly frenchieFaceGroup: THREE.Group;
+  private readonly huskyBodyGroup: THREE.Group;
+  private readonly huskyFaceGroup: THREE.Group;
   private readonly dachshundBlackMat: THREE.Material;
   private readonly dachshundTanMat: THREE.Material;
   private readonly darkMaskMat: THREE.Material;
@@ -532,26 +543,99 @@ export class Totoro {
       this.secondaryCoatMeshes.push(thighTan);
     }
 
-    // Corgi fluffy cream-white chest ruff & bread-loaf hip fluffs (shared cached geometries -> 0 GPU leaks)
-    this.corgiRuffGroup = new THREE.Group();
-    this.corgiRuffGroup.visible = false;
+    // Shared anatomy puff/disc/tooth geometries (pre-allocated once -> 0 per-switch GPU leaks)
+    const puffGeo = getSharedGeometry('totoro:breed_puff', () => new THREE.SphereGeometry(0.16, 10, 8));
+    const maskGeo = getSharedGeometry('totoro:breed_mask_blob', () => new THREE.SphereGeometry(0.145, 10, 10));
+    const wrinkleGeo = getSharedGeometry('totoro:frenchie_wrinkle', () => new THREE.TorusGeometry(0.095, 0.011, 5, 10, Math.PI * 0.72));
+    const fangGeo = getSharedGeometry('totoro:frenchie_fang', () => new THREE.ConeGeometry(0.018, 0.048, 5));
+    const maroGeo = getSharedGeometry('totoro:shiba_maro', () => new THREE.SphereGeometry(0.044, 8, 6));
+
+    // --- 1. CORGI (Biscuit) BODY: plush white belly skirt, thick chest mane & plump peach-butt pants! ---
+    this.corgiBodyGroup = new THREE.Group();
+    this.corgiBodyGroup.visible = false;
     const corgiCreamMat = this.breedSecondaryMats.corgi;
-    const ruffFluffGeo = getSharedGeometry('totoro:corgi_ruff_puff', () => new THREE.SphereGeometry(0.16, 10, 8));
     for (const [rx, ry, rz, sx, sy, sz] of [
-      [0, 0.46, -0.47, 1.45, 1.05, 0.85],
-      [-0.17, 0.43, -0.42, 0.88, 0.95, 0.92],
-      [0.17, 0.43, -0.42, 0.88, 0.95, 0.92],
-      [-0.22, 0.42, 0.39, 0.72, 0.78, 0.95],
-      [0.22, 0.42, 0.39, 0.72, 0.78, 0.95],
-      [0, 0.40, 0.56, 1.08, 0.76, 0.65],
+      // Lush white chest bib / mane
+      [0, 0.45, -0.46, 1.56, 1.18, 0.90],
+      [-0.19, 0.43, -0.39, 1.02, 1.04, 0.98],
+      [0.19, 0.43, -0.39, 1.02, 1.04, 0.98],
+      [0, 0.56, -0.36, 1.25, 0.58, 0.85], // white collar ruff
+      // Fluffy white belly skirt underneath the bread-loaf torso
+      [0, 0.28, 0.02, 1.48, 0.54, 2.35],
+      // Iconic plump white Corgi "peach butt" fluffy pants!
+      [-0.16, 0.41, 0.54, 1.08, 1.12, 0.94],
+      [0.16, 0.41, 0.54, 1.08, 1.12, 0.94],
+      [0, 0.37, 0.57, 1.26, 0.86, 0.78],
     ] as Array<[number, number, number, number, number, number]>) {
-      const puff = new THREE.Mesh(ruffFluffGeo, corgiCreamMat);
+      const puff = new THREE.Mesh(puffGeo, corgiCreamMat);
       puff.position.set(rx, ry, rz);
       puff.scale.set(sx, sy, sz);
-      addCartoonOutline(puff, 1.08);
-      this.corgiRuffGroup.add(puff);
+      puff.castShadow = true;
+      addCartoonOutline(puff, 1.07);
+      this.corgiBodyGroup.add(puff);
     }
-    this.bodyGroup.add(this.corgiRuffGroup);
+    this.bodyGroup.add(this.corgiBodyGroup);
+
+    // --- 2. SHIBA INU (Mochi) BODY: crisp cream urajiro chest apron & slim belly ---
+    this.shibaBodyGroup = new THREE.Group();
+    this.shibaBodyGroup.visible = false;
+    const shibaCreamMat = this.breedSecondaryMats.shiba;
+    for (const [rx, ry, rz, sx, sy, sz] of [
+      [0, 0.53, -0.38, 1.22, 1.18, 0.82],
+      [0, 0.42, 0.02, 1.08, 0.48, 1.88],
+      [-0.12, 0.48, 0.32, 0.76, 0.84, 0.78],
+      [0.12, 0.48, 0.32, 0.76, 0.84, 0.78],
+    ] as Array<[number, number, number, number, number, number]>) {
+      const puff = new THREE.Mesh(puffGeo, shibaCreamMat);
+      puff.position.set(rx, ry, rz);
+      puff.scale.set(sx, sy, sz);
+      addCartoonOutline(puff, 1.07);
+      this.shibaBodyGroup.add(puff);
+    }
+    this.bodyGroup.add(this.shibaBodyGroup);
+
+    // --- 3. FRENCH BULLDOG (Puddles) BODY: crisp white tuxedo chest vest & stocky shoulder humps ---
+    this.frenchieBodyGroup = new THREE.Group();
+    this.frenchieBodyGroup.visible = false;
+    const frenchieCreamMat = this.breedSecondaryMats.frenchie;
+    const frenchieFawnMat = this.breedPrimaryMats.frenchie;
+    const vest = new THREE.Mesh(puffGeo, frenchieCreamMat);
+    vest.position.set(0, 0.46, -0.36);
+    vest.scale.set(1.22, 1.12, 0.72);
+    addCartoonOutline(vest, 1.07);
+    this.frenchieBodyGroup.add(vest);
+    for (const side of [-1, 1]) {
+      const shoulder = new THREE.Mesh(puffGeo, frenchieFawnMat);
+      shoulder.position.set(side * 0.25, 0.49, -0.20);
+      shoulder.scale.set(0.84, 0.88, 0.94);
+      addCartoonOutline(shoulder, 1.07);
+      this.frenchieBodyGroup.add(shoulder);
+    }
+    this.bodyGroup.add(this.frenchieBodyGroup);
+
+    // --- 4. SIBERIAN HUSKY (Luna) BODY: lush snow-white wolf mane, fluffy belly & snow hips ---
+    this.huskyBodyGroup = new THREE.Group();
+    this.huskyBodyGroup.visible = false;
+    const huskyWhiteMat = this.breedSecondaryMats.husky;
+    for (const [rx, ry, rz, sx, sy, sz] of [
+      // Lush snow-white chest mane ruff
+      [0, 0.57, -0.45, 1.48, 1.32, 0.94],
+      [-0.18, 0.56, -0.37, 1.02, 1.10, 0.96],
+      [0.18, 0.56, -0.37, 1.02, 1.10, 0.96],
+      [0, 0.68, -0.36, 1.24, 0.62, 0.88],
+      // Snow-white fluffy belly & breeches
+      [0, 0.41, 0.03, 1.22, 0.58, 2.25],
+      [-0.14, 0.49, 0.38, 0.88, 0.96, 0.86],
+      [0.14, 0.49, 0.38, 0.88, 0.96, 0.86],
+    ] as Array<[number, number, number, number, number, number]>) {
+      const puff = new THREE.Mesh(puffGeo, huskyWhiteMat);
+      puff.position.set(rx, ry, rz);
+      puff.scale.set(sx, sy, sz);
+      puff.castShadow = true;
+      addCartoonOutline(puff, 1.07);
+      this.huskyBodyGroup.add(puff);
+    }
+    this.bodyGroup.add(this.huskyBodyGroup);
 
     // Head assembly (slightly larger expressive cartoon proportions matching reference art)
     this.headGroup = new THREE.Group();
@@ -586,42 +670,89 @@ export class Totoro {
     this.snoutBridgeMesh = snoutBridge;
     this.primaryCoatMeshes.push(snoutBridge);
 
-    // Husky snow-white face mask & forehead blaze
-    this.huskyMaskGroup = new THREE.Group();
-    this.huskyMaskGroup.visible = false;
-    const huskyWhiteMat = this.breedSecondaryMats.husky;
-    const maskGeo = getSharedGeometry('totoro:husky_mask_blob', () => new THREE.SphereGeometry(0.145, 10, 10));
-    const blaze = new THREE.Mesh(maskGeo, huskyWhiteMat);
-    blaze.position.set(0, 0.12, -0.18);
-    blaze.scale.set(0.32, 0.92, 0.72);
-    this.huskyMaskGroup.add(blaze);
+    // --- CORGI FACE: crisp white forehead blaze + fluffy white side cheeks ---
+    this.corgiFaceGroup = new THREE.Group();
+    this.corgiFaceGroup.visible = false;
+    const corgiBlaze = new THREE.Mesh(maskGeo, corgiCreamMat);
+    corgiBlaze.position.set(0, 0.11, -0.195);
+    corgiBlaze.scale.set(0.28, 1.05, 0.68);
+    this.corgiFaceGroup.add(corgiBlaze);
     for (const side of [-1, 1]) {
-      const facePatch = new THREE.Mesh(maskGeo, huskyWhiteMat);
-      facePatch.position.set(side * 0.115, -0.008, -0.182);
-      facePatch.scale.set(0.88, 0.98, 0.74);
-      this.huskyMaskGroup.add(facePatch);
+      const puffCheek = new THREE.Mesh(maskGeo, corgiCreamMat);
+      puffCheek.position.set(side * 0.165, -0.06, -0.12);
+      puffCheek.scale.set(0.95, 0.78, 0.86);
+      this.corgiFaceGroup.add(puffCheek);
     }
-    this.headGroup.add(this.huskyMaskGroup);
+    this.headGroup.add(this.corgiFaceGroup);
 
-    // French Bulldog forehead wrinkle & broad tuxedo muzzle accents
-    this.frenchieDetailsGroup = new THREE.Group();
-    this.frenchieDetailsGroup.visible = false;
-    const wrinkleGeo = getSharedGeometry('totoro:frenchie_wrinkle', () => new THREE.TorusGeometry(0.095, 0.011, 5, 10, Math.PI * 0.72));
-    for (const wy of [0.165, 0.195]) {
-      const wrinkle = new THREE.Mesh(wrinkleGeo, inkLineMat);
-      wrinkle.position.set(0, wy, -0.21);
-      wrinkle.rotation.x = 0.25;
-      wrinkle.rotation.z = Math.PI * 0.14;
-      this.frenchieDetailsGroup.add(wrinkle);
-    }
-    const frenchieJowlGeo = getSharedGeometry('totoro:frenchie_jowl', () => new THREE.SphereGeometry(0.09, 8, 8));
+    // --- SHIBA FACE: chubby puffy cream-white cheeks + cream "maro" eyebrow dots ---
+    this.shibaFaceGroup = new THREE.Group();
+    this.shibaFaceGroup.visible = false;
     for (const side of [-1, 1]) {
-      const jowl = new THREE.Mesh(frenchieJowlGeo, this.darkMaskMat);
-      jowl.position.set(side * 0.092, -0.088, -0.24);
-      jowl.scale.set(0.86, 0.72, 0.68);
-      this.frenchieDetailsGroup.add(jowl);
+      const chubbyCheek = new THREE.Mesh(maskGeo, shibaCreamMat);
+      chubbyCheek.position.set(side * 0.185, -0.072, -0.11);
+      chubbyCheek.scale.set(1.02, 0.76, 0.90);
+      addCartoonOutline(chubbyCheek, 1.06);
+      this.shibaFaceGroup.add(chubbyCheek);
+
+      const maro = new THREE.Mesh(maroGeo, shibaCreamMat);
+      maro.position.set(side * 0.10, 0.168, -0.22);
+      maro.scale.set(1.1, 0.88, 0.65);
+      this.shibaFaceGroup.add(maro);
     }
-    this.headGroup.add(this.frenchieDetailsGroup);
+    this.headGroup.add(this.shibaFaceGroup);
+
+    // --- FRENCH BULLDOG FACE: dark masked drooping jowls, forehead wrinkles & cute underbite fang! ---
+    this.frenchieFaceGroup = new THREE.Group();
+    this.frenchieFaceGroup.visible = false;
+    for (const wy of [0.162, 0.194, 0.222]) {
+      const wrinkle = new THREE.Mesh(wrinkleGeo, inkLineMat);
+      wrinkle.position.set(0, wy, -0.215);
+      wrinkle.rotation.x = 0.26;
+      wrinkle.rotation.z = Math.PI * 0.14;
+      this.frenchieFaceGroup.add(wrinkle);
+    }
+    for (const side of [-1, 1]) {
+      const jowl = new THREE.Mesh(maskGeo, this.darkMaskMat);
+      jowl.position.set(side * 0.108, -0.095, -0.215);
+      jowl.scale.set(0.76, 0.68, 0.62);
+      addCartoonOutline(jowl, 1.08);
+      this.frenchieFaceGroup.add(jowl);
+
+      // Cute peeking lower underbite fang!
+      const fang = new THREE.Mesh(fangGeo, whiteMat);
+      fang.position.set(side * 0.068, -0.10, -0.285);
+      fang.rotation.x = -0.18;
+      fang.rotation.z = side * -0.12;
+      addCartoonOutline(fang, 1.12);
+      this.frenchieFaceGroup.add(fang);
+    }
+    this.headGroup.add(this.frenchieFaceGroup);
+
+    // --- SIBERIAN HUSKY FACE: iconic 3-point charcoal widow's-peak cap & snow-white wolf mask! ---
+    this.huskyFaceGroup = new THREE.Group();
+    this.huskyFaceGroup.visible = false;
+    const huskySlateMat = this.breedPrimaryMats.husky;
+    const huskyBlaze = new THREE.Mesh(maskGeo, huskyWhiteMat);
+    huskyBlaze.position.set(0, 0.09, -0.19);
+    huskyBlaze.scale.set(0.24, 0.92, 0.72);
+    this.huskyFaceGroup.add(huskyBlaze);
+    const widowsPeak = new THREE.Mesh(maskGeo, huskySlateMat);
+    widowsPeak.position.set(0, 0.155, -0.22);
+    widowsPeak.scale.set(0.32, 0.56, 0.45);
+    this.huskyFaceGroup.add(widowsPeak);
+    for (const side of [-1, 1]) {
+      const maskCheek = new THREE.Mesh(maskGeo, huskyWhiteMat);
+      maskCheek.position.set(side * 0.12, -0.012, -0.178);
+      maskCheek.scale.set(0.95, 1.02, 0.78);
+      this.huskyFaceGroup.add(maskCheek);
+
+      const cheekFluff = new THREE.Mesh(maskGeo, huskyWhiteMat);
+      cheekFluff.position.set(side * 0.21, -0.055, -0.07);
+      cheekFluff.scale.set(0.75, 0.76, 0.85);
+      this.huskyFaceGroup.add(cheekFluff);
+    }
+    this.headGroup.add(this.huskyFaceGroup);
 
     // Glossy rounded black button nose + specular glint dot
     const nose = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), noseMat);
@@ -682,6 +813,7 @@ export class Totoro {
 
     // Oversized expressive cartoon eyes (with optional bright ice-blue iris ring for Husky)
     const irisGeo = getSharedGeometry('totoro:husky_eye_iris', () => new THREE.SphereGeometry(0.062, 10, 10));
+    const eyelinerGeo = getSharedGeometry('totoro:husky_eyeliner', () => new THREE.TorusGeometry(0.088, 0.015, 6, 14));
     const makeEye = (side: number): { sclera: THREE.Mesh; pupilGroup: THREE.Group } => {
       const holder = new THREE.Group();
       holder.position.set(side * 0.112, 0.072, -0.215);
@@ -690,6 +822,13 @@ export class Totoro {
       sclera.scale.set(0.95, 1.24, 0.62);
       addCartoonOutline(sclera, 1.11);
       holder.add(sclera);
+
+      const eyeliner = new THREE.Mesh(eyelinerGeo, inkLineMat);
+      eyeliner.scale.set(0.98, 1.24, 0.72);
+      eyeliner.position.set(0, 0.002, -0.014);
+      eyeliner.visible = false;
+      holder.add(eyeliner);
+      this.huskyEyelinerMeshes.push(eyeliner);
 
       const pupilGroup = new THREE.Group();
       pupilGroup.position.set(side * -0.008, -0.004, -0.042);
@@ -800,9 +939,14 @@ export class Totoro {
     }
     this.headGroup.add(this.sweatDropsGroup);
 
-    // 3 ear silhouettes per pivot (floppy for Dachshund, upright pointed for Corgi/Shiba/Husky, bat for Frenchie)
-    const uprightOuterGeo = getSharedGeometry('totoro:ear_upright_outer', () => new THREE.ConeGeometry(0.145, 0.34, 8));
-    const uprightInnerGeo = getSharedGeometry('totoro:ear_upright_inner', () => new THREE.ConeGeometry(0.095, 0.23, 8));
+    // 5 dedicated breed ear silhouettes per pivot (zero GPU leaks via shared cached geometries)
+    const corgiEarOuterGeo = getSharedGeometry('totoro:ear_corgi_outer', () => new THREE.SphereGeometry(0.165, 12, 10));
+    const corgiEarInnerGeo = getSharedGeometry('totoro:ear_corgi_inner', () => new THREE.SphereGeometry(0.125, 10, 8));
+    const corgiTuftGeo = getSharedGeometry('totoro:ear_corgi_tuft', () => new THREE.SphereGeometry(0.068, 8, 8));
+    const shibaEarOuterGeo = getSharedGeometry('totoro:ear_shiba_outer', () => new THREE.ConeGeometry(0.125, 0.25, 8));
+    const shibaEarInnerGeo = getSharedGeometry('totoro:ear_shiba_inner', () => new THREE.ConeGeometry(0.078, 0.16, 8));
+    const huskyEarOuterGeo = getSharedGeometry('totoro:ear_husky_outer', () => new THREE.ConeGeometry(0.118, 0.36, 8));
+    const huskyEarInnerGeo = getSharedGeometry('totoro:ear_husky_inner', () => new THREE.ConeGeometry(0.076, 0.25, 8));
     const batOuterGeo = getSharedGeometry('totoro:ear_bat_outer', () => new THREE.SphereGeometry(0.16, 12, 10));
     const batInnerGeo = getSharedGeometry('totoro:ear_bat_inner', () => new THREE.SphereGeometry(0.118, 10, 8));
 
@@ -810,7 +954,7 @@ export class Totoro {
       const pivot = new THREE.Group();
       pivot.position.set(side * 0.22, 0.12, 0.03);
 
-      // Floppy Dachshund ear
+      // 1. Dachshund (Totoro): classic long sweeping floppy ears
       const floppyGroup = new THREE.Group();
       const earOuter = new THREE.Mesh(new THREE.SphereGeometry(0.175, 12, 12), blackMat);
       earOuter.scale.set(0.32, 1.72, 1.05);
@@ -836,55 +980,100 @@ export class Totoro {
       this.innerEarMeshes.push(earInner);
 
       pivot.add(floppyGroup);
-      this.earStyleGroups.floppy.push(floppyGroup);
+      this.earBreedGroups.dachshund.push(floppyGroup);
 
-      // Upright pointed ear (Corgi, Shiba, Husky)
-      const uprightGroup = new THREE.Group();
-      uprightGroup.visible = false;
-      const upOuter = new THREE.Mesh(uprightOuterGeo, blackMat);
-      upOuter.scale.set(0.95, 1.0, 0.42);
-      upOuter.position.set(side * 0.04, 0.13, 0.01);
-      upOuter.rotation.z = side * -0.24;
-      upOuter.rotation.x = 0.08;
-      upOuter.castShadow = true;
-      addCartoonOutline(upOuter, 1.1);
-      uprightGroup.add(upOuter);
-      this.primaryCoatMeshes.push(upOuter);
+      // 2. Corgi (Biscuit): huge wide rounded-tip fox ears angled outward + fluffy white base tufts!
+      const corgiEarGroup = new THREE.Group();
+      corgiEarGroup.visible = false;
+      const cOuter = new THREE.Mesh(corgiEarOuterGeo, this.breedPrimaryMats.corgi);
+      cOuter.scale.set(0.86, 1.48, 0.34);
+      cOuter.position.set(side * 0.075, 0.16, 0.0);
+      cOuter.rotation.z = side * -0.44;
+      cOuter.rotation.x = 0.05;
+      cOuter.castShadow = true;
+      addCartoonOutline(cOuter, 1.09);
+      corgiEarGroup.add(cOuter);
 
-      const upInner = new THREE.Mesh(uprightInnerGeo, innerEarMat);
-      upInner.scale.set(0.84, 0.90, 0.26);
-      upInner.position.set(side * 0.04, 0.12, -0.046);
-      upInner.rotation.z = side * -0.24;
-      upInner.rotation.x = 0.08;
-      uprightGroup.add(upInner);
-      this.innerEarMeshes.push(upInner);
+      const cInner = new THREE.Mesh(corgiEarInnerGeo, this.breedInnerEarMats.corgi);
+      cInner.scale.set(0.74, 1.24, 0.22);
+      cInner.position.set(side * 0.07, 0.155, -0.044);
+      cInner.rotation.z = side * -0.44;
+      cInner.rotation.x = 0.05;
+      corgiEarGroup.add(cInner);
 
-      pivot.add(uprightGroup);
-      this.earStyleGroups.upright.push(uprightGroup);
+      const cTuft = new THREE.Mesh(corgiTuftGeo, corgiCreamMat);
+      cTuft.scale.set(0.95, 1.15, 0.65);
+      cTuft.position.set(side * 0.032, 0.06, -0.048);
+      corgiEarGroup.add(cTuft);
 
-      // Wide rounded upright bat ear (French Bulldog)
+      pivot.add(corgiEarGroup);
+      this.earBreedGroups.corgi.push(corgiEarGroup);
+
+      // 3. Shiba Inu (Mochi): compact thick plush forward-tilted fox triangles!
+      const shibaEarGroup = new THREE.Group();
+      shibaEarGroup.visible = false;
+      const sOuter = new THREE.Mesh(shibaEarOuterGeo, this.breedPrimaryMats.shiba);
+      sOuter.scale.set(1.02, 1.0, 0.56);
+      sOuter.position.set(side * 0.03, 0.105, -0.015);
+      sOuter.rotation.z = side * -0.22;
+      sOuter.rotation.x = -0.14;
+      sOuter.castShadow = true;
+      addCartoonOutline(sOuter, 1.11);
+      shibaEarGroup.add(sOuter);
+
+      const sInner = new THREE.Mesh(shibaEarInnerGeo, this.breedInnerEarMats.shiba);
+      sInner.scale.set(0.86, 0.90, 0.30);
+      sInner.position.set(side * 0.032, 0.095, -0.062);
+      sInner.rotation.z = side * -0.22;
+      sInner.rotation.x = -0.14;
+      shibaEarGroup.add(sInner);
+
+      pivot.add(shibaEarGroup);
+      this.earBreedGroups.shiba.push(shibaEarGroup);
+
+      // 4. French Bulldog (Puddles): huge iconic wide rounded bat ears high on square head corners!
       const batGroup = new THREE.Group();
       batGroup.visible = false;
-      const batOuter = new THREE.Mesh(batOuterGeo, blackMat);
-      batOuter.scale.set(0.90, 1.38, 0.34);
-      batOuter.position.set(side * 0.055, 0.145, 0.01);
-      batOuter.rotation.z = side * -0.34;
+      const batOuter = new THREE.Mesh(batOuterGeo, this.breedPrimaryMats.frenchie);
+      batOuter.scale.set(0.98, 1.44, 0.34);
+      batOuter.position.set(side * 0.068, 0.155, 0.01);
+      batOuter.rotation.z = side * -0.30;
       batOuter.rotation.x = 0.06;
       batOuter.castShadow = true;
       addCartoonOutline(batOuter, 1.09);
       batGroup.add(batOuter);
-      this.primaryCoatMeshes.push(batOuter);
 
-      const batInner = new THREE.Mesh(batInnerGeo, innerEarMat);
-      batInner.scale.set(0.76, 1.18, 0.22);
-      batInner.position.set(side * 0.055, 0.14, -0.044);
-      batInner.rotation.z = side * -0.34;
+      const batInner = new THREE.Mesh(batInnerGeo, this.breedInnerEarMats.frenchie);
+      batInner.scale.set(0.82, 1.24, 0.22);
+      batInner.position.set(side * 0.066, 0.15, -0.044);
+      batInner.rotation.z = side * -0.30;
       batInner.rotation.x = 0.06;
       batGroup.add(batInner);
-      this.innerEarMeshes.push(batInner);
 
       pivot.add(batGroup);
-      this.earStyleGroups.bat.push(batGroup);
+      this.earBreedGroups.frenchie.push(batGroup);
+
+      // 5. Siberian Husky (Luna): tall narrow close-set upright pointed wolf ears!
+      const huskyEarGroup = new THREE.Group();
+      huskyEarGroup.visible = false;
+      const hOuter = new THREE.Mesh(huskyEarOuterGeo, this.breedPrimaryMats.husky);
+      hOuter.scale.set(0.88, 1.04, 0.44);
+      hOuter.position.set(side * 0.016, 0.16, 0.01);
+      hOuter.rotation.z = side * -0.10;
+      hOuter.rotation.x = 0.04;
+      hOuter.castShadow = true;
+      addCartoonOutline(hOuter, 1.1);
+      huskyEarGroup.add(hOuter);
+
+      const hInner = new THREE.Mesh(huskyEarInnerGeo, huskyWhiteMat);
+      hInner.scale.set(0.76, 0.94, 0.26);
+      hInner.position.set(side * 0.016, 0.145, -0.042);
+      hInner.rotation.z = side * -0.10;
+      hInner.rotation.x = 0.04;
+      huskyEarGroup.add(hInner);
+
+      pivot.add(huskyEarGroup);
+      this.earBreedGroups.husky.push(huskyEarGroup);
 
       return pivot;
     };
@@ -1645,12 +1834,13 @@ export class Totoro {
       this.thighTanMeshes[i].position.set(side * 0.12, spec.thighY, spec.thighZ);
     }
 
-    // Distinct legs & stance
+    // Distinct legs & stance (Frenchie uses wider muscular front shoulders + slightly narrower rear!)
+    const backX = spec.backLegX ?? spec.legX;
     const legs: Array<[THREE.Group, number, number]> = [
       [this.frontLeftLeg, -spec.legX, spec.frontLegZ],
       [this.frontRightLeg, spec.legX, spec.frontLegZ],
-      [this.backLeftLeg, -spec.legX, spec.backLegZ],
-      [this.backRightLeg, spec.legX, spec.backLegZ],
+      [this.backLeftLeg, -backX, spec.backLegZ],
+      [this.backRightLeg, backX, spec.backLegZ],
     ];
     for (const [leg, lx, lz] of legs) {
       leg.position.set(lx, spec.legY, lz);
@@ -1670,18 +1860,26 @@ export class Totoro {
     this.breedNoseGlintPos.set(...spec.noseGlintPos);
     this.resetNosePose();
 
-    // Breed-specific extra details
-    this.corgiRuffGroup.visible = Boolean(spec.showCorgiRuff);
-    this.huskyMaskGroup.visible = Boolean(spec.showHuskyMask);
-    this.frenchieDetailsGroup.visible = Boolean(spec.showFrenchieDetails);
+    // Dedicated breed body & facial anatomy groups
+    this.corgiBodyGroup.visible = Boolean(spec.showCorgiAnatomy);
+    this.corgiFaceGroup.visible = Boolean(spec.showCorgiAnatomy);
+    this.shibaBodyGroup.visible = Boolean(spec.showShibaAnatomy);
+    this.shibaFaceGroup.visible = Boolean(spec.showShibaAnatomy);
+    this.frenchieBodyGroup.visible = Boolean(spec.showFrenchieAnatomy);
+    this.frenchieFaceGroup.visible = Boolean(spec.showFrenchieAnatomy);
+    this.huskyBodyGroup.visible = Boolean(spec.showHuskyAnatomy);
+    this.huskyFaceGroup.visible = Boolean(spec.showHuskyAnatomy);
     for (const iris of this.eyeIrisMeshes) {
-      iris.visible = Boolean(spec.showHuskyIceEyes);
+      iris.visible = Boolean(spec.showHuskyAnatomy);
+    }
+    for (const liner of this.huskyEyelinerMeshes) {
+      liner.visible = Boolean(spec.showHuskyAnatomy);
     }
 
-    // Ear style visibility, offset & scale
-    for (const style of ['floppy', 'upright', 'bat'] as const) {
-      const show = style === spec.earStyle;
-      for (const grp of this.earStyleGroups[style]) {
+    // 5 dedicated breed ear silhouettes
+    for (const id of ['dachshund', 'corgi', 'shiba', 'frenchie', 'husky'] as const) {
+      const show = id === breedId;
+      for (const grp of this.earBreedGroups[id]) {
         grp.visible = show;
       }
     }
@@ -1930,6 +2128,254 @@ export class Totoro {
     this.tailTipPivot.rotation.set(0, wag * 0.55, 0);
     const earTwitch = Math.sin(t * 3.5) * 0.08;
     this.setEarRotations(0.08, 0, -0.14 - earTwitch, 0.08, 0, 0.14 + earTwitch);
+  }
+
+  /**
+   * Signature live 3D Character Select showcase pose & emote animation.
+   * Plays a punchy 1.65s signature action whenever a breed is selected/previewed,
+   * then settles smoothly into a lively breathing showcase idle.
+   */
+  public setPoseShowcase(breedId: DogBreedId, emoteTime: number, idleTime: number): void {
+    this.isIceSkatingVisual = false;
+    this.resetNosePose();
+    this.squashPivot.visible = true;
+    this.burrowMoundGroup.visible = false;
+    this.acmeRocketGroup.visible = false;
+    this.exclamationGroup.visible = false;
+    this.starHaloGroup.visible = false;
+    this.auraRing.visible = false;
+    this.bubbleShieldGroup.visible = false;
+    this.setJumpHeight(0);
+
+    if (this.currentAccessory === 'propeller') {
+      this.propellerRotor.rotation.y = idleTime * 7.5;
+    }
+
+    const dur = SHOWCASE_EMOTE_DURATION_SEC;
+    const p = Math.max(0, Math.min(1, emoteTime / dur));
+    const inEmote = emoteTime < dur;
+    const smoothstep = (t: number): number => {
+      const c = Math.max(0, Math.min(1, t));
+      return c * c * (3 - 2 * c);
+    };
+
+    // Charming lively idle baseline (used after emote ends & blended cleanly)
+    const breathe = Math.sin(idleTime * 3.0) * 0.022;
+    const idleWag = Math.sin(idleTime * 11) * 0.48;
+    const idleEar = Math.sin(idleTime * 3.2) * 0.07;
+
+    if (!inEmote) {
+      this.applyFacialExpression('happy', idleTime);
+      this.squashPivot.rotation.set(0, Math.sin(idleTime * 0.7) * 0.10, 0);
+      this.squashPivot.scale.set(1, 1, 1);
+      this.bodyGroup.position.set(0, 0.04 + breathe, 0);
+      this.bodyGroup.rotation.set(0.08, 0, 0);
+      this.setHeadPosition(0, 0.01, 0);
+      this.headGroup.rotation.set(
+        -0.06 + Math.sin(idleTime * 1.9) * 0.04,
+        Math.sin(idleTime * 0.9) * 0.10,
+        Math.sin(idleTime * 1.3) * 0.06
+      );
+      this.frontLeftLeg.rotation.set(-0.08, 0, 0.04);
+      this.frontRightLeg.rotation.set(-0.08, 0, -0.04);
+      this.backLeftLeg.rotation.set(0.06, 0, 0.04);
+      this.backRightLeg.rotation.set(0.06, 0, -0.04);
+      this.tailPivot.rotation.set(0.14, idleWag, 0);
+      this.tailTipPivot.rotation.set(0, idleWag * 0.55, 0);
+      this.setEarRotations(0.10, 0, -0.15 - idleEar, 0.10, 0, 0.15 + idleEar);
+      return;
+    }
+
+    if (breedId === 'husky') {
+      // Dramatic Wolf-Moon Howl!
+      const rise = smoothstep(p / 0.24);
+      const fall = p > 0.78 ? smoothstep((p - 0.78) / 0.22) : 0;
+      const howlEnv = rise * (1 - fall);
+      const vibrato = Math.sin(p * Math.PI * 16) * 0.035 * howlEnv;
+      this.applyFacialExpression('excited', emoteTime, howlEnv > 0.22);
+
+      this.squashPivot.rotation.set(0, Math.sin(p * Math.PI) * 0.12, 0);
+      this.squashPivot.scale.set(1 - howlEnv * 0.04, 1 + howlEnv * 0.10, 1);
+      this.bodyGroup.position.set(0, 0.16 * howlEnv + breathe, 0);
+      this.bodyGroup.rotation.set(0.46 * howlEnv, 0, 0);
+      this.setHeadPosition(0, 0.08 * howlEnv, 0.04 * howlEnv);
+      this.headGroup.rotation.set(0.76 * howlEnv + vibrato, Math.sin(p * Math.PI * 2) * 0.06 * howlEnv, 0);
+      this.frontLeftLeg.rotation.set(-0.48 * howlEnv, 0, 0.08);
+      this.frontRightLeg.rotation.set(-0.48 * howlEnv, 0, -0.08);
+      this.backLeftLeg.rotation.set(-1.12 * howlEnv, 0.22 * howlEnv, 0.12);
+      this.backRightLeg.rotation.set(-1.12 * howlEnv, -0.22 * howlEnv, -0.12);
+      const plumeWag = Math.sin(p * Math.PI * 6) * 0.45 * howlEnv + idleWag * (1 - howlEnv);
+      this.tailPivot.rotation.set(0.26 * howlEnv + 0.12, plumeWag, 0);
+      this.tailTipPivot.rotation.set(0, plumeWag * 0.5, 0);
+      this.setEarRotations(
+        0.12 - 0.14 * howlEnv,
+        0,
+        -0.12 - 0.10 * howlEnv,
+        0.12 - 0.14 * howlEnv,
+        0,
+        0.12 + 0.10 * howlEnv
+      );
+      return;
+    }
+
+    if (breedId === 'corgi') {
+      // Hilarious Corgi peach-butt wiggle showcase!
+      const turnOut = p < 0.20 ? smoothstep(p / 0.20) : p > 0.78 ? 1 - smoothstep((p - 0.78) / 0.22) : 1;
+      const wiggleOsc = Math.sin(p * Math.PI * 14);
+      const hopReturn = p > 0.76 ? Math.sin(smoothstep((p - 0.76) / 0.24) * Math.PI) * 0.26 : 0;
+      this.applyFacialExpression('excited', emoteTime, false);
+
+      this.squashPivot.rotation.set(0, 2.45 * turnOut, 0);
+      this.squashPivot.scale.set(1 + Math.abs(wiggleOsc) * 0.07 * turnOut, 1 - Math.abs(wiggleOsc) * 0.05 * turnOut, 1);
+      this.bodyGroup.position.set(wiggleOsc * 0.10 * turnOut, 0.04 + hopReturn, 0);
+      this.bodyGroup.rotation.set(0.06, wiggleOsc * 0.28 * turnOut, wiggleOsc * 0.16 * turnOut);
+      this.setHeadPosition(0, 0.01, 0);
+      this.headGroup.rotation.set(
+        -0.08 + hopReturn * 0.4,
+        -0.38 * turnOut + wiggleOsc * 0.10 * turnOut,
+        wiggleOsc * 0.10
+      );
+      const stomp = Math.sin(p * Math.PI * 14) * 0.24 * turnOut;
+      this.frontLeftLeg.rotation.set(stomp, 0, 0.08);
+      this.frontRightLeg.rotation.set(-stomp, 0, -0.08);
+      this.backLeftLeg.rotation.set(-stomp * 1.2, 0, 0.10);
+      this.backRightLeg.rotation.set(stomp * 1.2, 0, -0.10);
+      this.tailPivot.rotation.set(0.18 + Math.abs(wiggleOsc) * 0.25, wiggleOsc * 0.95, 0);
+      this.tailTipPivot.rotation.set(0, wiggleOsc * 0.5, 0);
+      this.setEarRotations(0.08, 0, -0.18 - Math.abs(wiggleOsc) * 0.18, 0.08, 0, 0.18 + Math.abs(wiggleOsc) * 0.18);
+      return;
+    }
+
+    if (breedId === 'shiba') {
+      // Quizzical Shiba head-tilt -> crisp athletic 360° donut-tail spin!
+      this.applyFacialExpression('excited', emoteTime, false);
+      if (p < 0.36) {
+        const tp = p / 0.36;
+        const tilt = Math.sin(tp * Math.PI * 2) * 0.44;
+        this.squashPivot.rotation.set(0, 0, 0);
+        this.squashPivot.scale.set(1, 1, 1);
+        this.bodyGroup.position.set(0, 0.04 + breathe, 0);
+        this.bodyGroup.rotation.set(0.06, 0, tilt * -0.12);
+        this.setHeadPosition(0, 0.02, 0);
+        this.headGroup.rotation.set(0.08, tilt * 0.25, tilt);
+        this.frontLeftLeg.rotation.set(-0.08, 0, 0.04);
+        this.frontRightLeg.rotation.set(-0.08, 0, -0.04);
+        this.backLeftLeg.rotation.set(0.06, 0, 0.04);
+        this.backRightLeg.rotation.set(0.06, 0, -0.04);
+        this.tailPivot.rotation.set(0.18, Math.sin(tp * Math.PI * 6) * 0.5, 0);
+        this.setEarRotations(0.08, 0, -0.14 - Math.abs(tilt) * 0.12, 0.08, 0, 0.14 + Math.abs(tilt) * 0.12);
+      } else {
+        const sp = smoothstep((p - 0.36) / 0.64);
+        const hopY = Math.sin(sp * Math.PI) * 0.52;
+        this.squashPivot.rotation.set(0, sp * Math.PI * 2, 0);
+        this.squashPivot.scale.set(0.95, 1.08 - Math.abs(sp - 0.5) * 0.12, 1.02);
+        this.bodyGroup.position.set(0, 0.04 + hopY, 0);
+        this.bodyGroup.rotation.set(-0.14 * Math.sin(sp * Math.PI), 0, 0);
+        this.setHeadPosition(0, 0.02, 0);
+        this.headGroup.rotation.set(0.12 * Math.sin(sp * Math.PI), 0, 0);
+        this.frontLeftLeg.rotation.set(-0.55 * Math.sin(sp * Math.PI), 0, 0.10);
+        this.frontRightLeg.rotation.set(-0.55 * Math.sin(sp * Math.PI), 0, -0.10);
+        this.backLeftLeg.rotation.set(0.55 * Math.sin(sp * Math.PI), 0, 0.10);
+        this.backRightLeg.rotation.set(0.55 * Math.sin(sp * Math.PI), 0, -0.10);
+        const wag = Math.sin(sp * Math.PI * 8) * 0.65;
+        this.tailPivot.rotation.set(0.24, wag, 0);
+        this.setEarRotations(0.20, 0, -0.22, 0.20, 0, 0.22);
+      }
+      return;
+    }
+
+    if (breedId === 'frenchie') {
+      // Stocky bulldog chest-puff + twin chunky snort-bounces with big bat-ear flaps!
+      const bounce = Math.abs(Math.sin(p * Math.PI * 3));
+      const snort = p < 0.35 ? Math.sin((p / 0.35) * Math.PI) : 0;
+      const sway = Math.sin(p * Math.PI * 6) * 0.14;
+      this.applyFacialExpression('excited', emoteTime, snort > 0.35);
+
+      this.squashPivot.rotation.set(0, sway * 1.4, 0);
+      this.squashPivot.scale.set(
+        1 + (1 - bounce) * 0.12 + snort * 0.08,
+        1 - (1 - bounce) * 0.10 + bounce * 0.06,
+        1 + snort * 0.06
+      );
+      this.bodyGroup.position.set(0, 0.04 + bounce * 0.24, 0);
+      this.bodyGroup.rotation.set(-0.08 * bounce + snort * 0.14, 0, sway);
+      this.setHeadPosition(0, 0.02 + snort * 0.03, -0.02 * snort);
+      this.headGroup.rotation.set(-0.10 + snort * 0.22, -sway * 1.2, sway * 1.5);
+      const kick = Math.sin(p * Math.PI * 6) * 0.34;
+      this.frontLeftLeg.rotation.set(-0.22 * bounce + kick * 0.5, 0, 0.16);
+      this.frontRightLeg.rotation.set(-0.22 * bounce - kick * 0.5, 0, -0.16);
+      this.backLeftLeg.rotation.set(0.24 * bounce, 0, 0.12);
+      this.backRightLeg.rotation.set(0.24 * bounce, 0, -0.12);
+      this.tailPivot.rotation.set(0.18, Math.sin(p * Math.PI * 16) * 0.9, 0);
+      const batFlap = Math.sin(p * Math.PI * 10) * 0.55;
+      this.setEarRotations(0.10 + snort * 0.3, 0, -0.25 - Math.abs(batFlap), 0.10 + snort * 0.3, 0, 0.25 + Math.abs(batFlap));
+      return;
+    }
+
+    // Classic Dachshund (Totoro): playful play-bow -> joyful 360° sausage spin -> happy double bark!
+    const bark = p > 0.72 && Math.sin((p - 0.72) * Math.PI * 12) > 0;
+    this.applyFacialExpression('excited', emoteTime, bark);
+    if (p < 0.26) {
+      const bow = Math.sin((p / 0.26) * Math.PI);
+      this.squashPivot.rotation.set(0, 0, 0);
+      this.squashPivot.scale.set(1 + bow * 0.06, 1 - bow * 0.08, 1 + bow * 0.05);
+      this.bodyGroup.position.set(0, 0.04, 0);
+      this.bodyGroup.rotation.set(-0.28 * bow, 0, 0);
+      this.setHeadPosition(0, -0.04 * bow, -0.04 * bow);
+      this.headGroup.rotation.set(0.28 * bow, 0, 0);
+      this.frontLeftLeg.rotation.set(-0.62 * bow, 0, 0.14);
+      this.frontRightLeg.rotation.set(-0.62 * bow, 0, -0.14);
+      this.backLeftLeg.rotation.set(0.18 * bow, 0, 0.05);
+      this.backRightLeg.rotation.set(0.18 * bow, 0, -0.05);
+      this.tailPivot.rotation.set(0.32, Math.sin(p * Math.PI * 18) * 0.75, 0);
+      this.setEarRotations(0.28, 0, -0.45 * bow, 0.28, 0, 0.45 * bow);
+    } else if (p < 0.72) {
+      const sp = smoothstep((p - 0.26) / 0.46);
+      const hopY = Math.sin(sp * Math.PI) * 0.44;
+      this.squashPivot.rotation.set(0, sp * Math.PI * 2, 0);
+      this.squashPivot.scale.set(0.94, 1.08, 1.04);
+      this.bodyGroup.position.set(0, 0.04 + hopY, 0);
+      this.bodyGroup.rotation.set(0, 0, 0);
+      this.setHeadPosition(0, 0.02, 0);
+      this.headGroup.rotation.set(0.10, 0, 0);
+      this.frontLeftLeg.rotation.set(-0.48, 0, 0.14);
+      this.frontRightLeg.rotation.set(-0.48, 0, -0.14);
+      this.backLeftLeg.rotation.set(0.48, 0, 0.14);
+      this.backRightLeg.rotation.set(0.48, 0, -0.14);
+      this.tailPivot.rotation.set(0.18, Math.sin(sp * Math.PI * 10) * 0.7, 0);
+      this.setEarRotations(0.32, 0, -1.05, 0.32, 0, 1.05);
+    } else {
+      const bp = (p - 0.72) / 0.28;
+      const bHop = Math.abs(Math.sin(bp * Math.PI * 2)) * 0.18;
+      this.squashPivot.rotation.set(0, 0, 0);
+      this.squashPivot.scale.set(1, 1 + bHop * 0.35, 1);
+      this.bodyGroup.position.set(0, 0.04 + bHop, 0);
+      this.bodyGroup.rotation.set(0.18 * (bark ? 1 : 0.3), 0, 0);
+      this.setHeadPosition(0, 0.02, 0);
+      this.headGroup.rotation.set(bark ? 0.30 : 0.05, 0, 0);
+      this.frontLeftLeg.rotation.set(-0.22, 0, 0.06);
+      this.frontRightLeg.rotation.set(-0.22, 0, -0.06);
+      this.backLeftLeg.rotation.set(0.12, 0, 0.04);
+      this.backRightLeg.rotation.set(0.12, 0, -0.04);
+      this.tailPivot.rotation.set(0.22, Math.sin(bp * Math.PI * 12) * 0.85, 0);
+      this.setEarRotations(0.22, 0, bark ? -0.58 : -0.18, 0.22, 0, bark ? 0.58 : 0.18);
+    }
+  }
+
+  public getShowcasePoseDebug(): {
+    pivotYawY: number;
+    bodyPosY: number;
+    bodyRotX: number;
+    headRotX: number;
+    mouthOpen: boolean;
+  } {
+    return {
+      pivotYawY: this.squashPivot.rotation.y,
+      bodyPosY: this.bodyGroup.position.y,
+      bodyRotX: this.bodyGroup.rotation.x,
+      headRotX: this.headGroup.rotation.x,
+      mouthOpen: this.shockedMouthGroup.visible,
+    };
   }
 
   public setPoseIntroDash(t: number): void {

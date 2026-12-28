@@ -72,6 +72,7 @@ import {
   evaluateDetourSpline,
   FAST_DROP_VELOCITY,
   getContinueBoneCost,
+  getDogBreedDef,
   getPowerChargeTargetForDistance,
   getPowerStatsForLevel,
   getPowerUpDef,
@@ -143,7 +144,8 @@ import {
   advanceMissions,
   assignPowerToSlot,
   buyConsumablePack,
-  canAffordAnyClosetItem,
+  canAffordAnyAccessory,
+  canAffordAnyDogBreed,
   consumeItem,
   ensureStageMissions,
   equipDogBreedInProfile,
@@ -350,6 +352,9 @@ export class GameEngine {
   private bestScore: number;
   private bank: TreatBank;
   private dogRoster: DogRosterProfile;
+  private dogsSelectOpen = false;
+  private previewBreedId: DogBreedId = 'dachshund';
+  private showcaseEmoteTimer = 0;
   private missionState: MissionProgressState;
   private stampProfile: StampProfile;
 
@@ -522,6 +527,7 @@ export class GameEngine {
     this.bestScore = Number(localStorage.getItem(STORAGE_KEYS.bestScore) ?? '0') || 0;
     this.bank = this.loadSavedBank();
     this.dogRoster = loadDogRosterProfile();
+    this.previewBreedId = this.dogRoster.equipped;
     this.missionState = loadMissionState(this.stageProfile.selected);
     this.stampProfile = loadStampProfile();
     this.qualityBudget = this.detectWebGLQualityBudget();
@@ -649,6 +655,10 @@ export class GameEngine {
       onSelectAccessory: (id) => this.unlockOrEquipAccessory(id),
       onEquipDogBreed: (id) => this.equipDogBreed(id),
       onUnlockDogBreed: (id, instantTest) => this.unlockDogBreed(id, instantTest),
+      onOpenDogsSelect: () => this.openDogsSelect(),
+      onPreviewDogBreed: (id) => this.previewDogBreed(id),
+      onReplayDogEmote: () => this.triggerBreedShowcaseEmote(this.previewBreedId),
+      onCloseDogsSelect: () => this.closeDogsSelect(),
       onRollMissions: () => this.rollNewMissions(),
       onBoneTap: () => this.startIntroFromReady(),
       onToggleMute: () => {
@@ -1138,15 +1148,59 @@ export class GameEngine {
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
+  private openDogsSelect(): void {
+    if (this.state !== 'READY') return;
+    this.dogsSelectOpen = true;
+    this.previewBreedId = this.dogRoster.equipped;
+    this.readyBone.group.visible = false;
+    this.dogcatcher.root.visible = false;
+    this.totoro.setBreed(this.previewBreedId);
+    this.triggerBreedShowcaseEmote(this.previewBreedId);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private previewDogBreed(id: DogBreedId): void {
+    this.previewBreedId = id;
+    this.totoro.setBreed(id);
+    this.triggerBreedShowcaseEmote(id);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private closeDogsSelect(): void {
+    if (!this.dogsSelectOpen) return;
+    this.dogsSelectOpen = false;
+    this.previewBreedId = this.dogRoster.equipped;
+    this.totoro.setBreed(this.dogRoster.equipped);
+    this.totoro.resetPose();
+    this.readyBone.group.visible = true;
+    this.dogcatcher.root.visible = true;
+    this.hud.clearPopups();
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private triggerBreedShowcaseEmote(id: DogBreedId): void {
+    this.showcaseEmoteTimer = 0;
+    this.sound.unlock();
+    this.sound.playBreedEmote(id);
+    const def = getDogBreedDef(id);
+    this.hud.spawnPopup(def.emotePopup, '#ffd43b', new THREE.Vector3(0, 1.48, 0), 1.15);
+    this.particles.spawnTreatBurst(new THREE.Vector3(0, 0.95, 0), 0xffd43b);
+  }
+
   private equipDogBreed(id: DogBreedId): void {
     this.sound.unlock();
     const res = equipDogBreedInProfile(this.dogRoster, id);
     if (!res.ok) return;
     this.dogRoster = res.profile;
     saveDogRosterProfile(this.dogRoster);
+    this.previewBreedId = id;
     this.totoro.setBreed(id);
-    this.sound.playCollectBone(3);
-    this.particles.spawnTreatBurst(new THREE.Vector3(0, 0.95, 0), 0xffd43b);
+    if (this.dogsSelectOpen) {
+      this.triggerBreedShowcaseEmote(id);
+    } else {
+      this.sound.playCollectBone(3);
+      this.particles.spawnTreatBurst(new THREE.Vector3(0, 0.95, 0), 0xffd43b);
+    }
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
@@ -1160,9 +1214,14 @@ export class GameEngine {
     }
     this.dogRoster = res.profile;
     saveDogRosterProfile(this.dogRoster);
+    this.previewBreedId = id;
     this.totoro.setBreed(id);
-    this.sound.playCollectSalmon();
-    this.particles.spawnTreatBurst(new THREE.Vector3(0, 0.95, 0), 0xffd43b);
+    if (this.dogsSelectOpen) {
+      this.triggerBreedShowcaseEmote(id);
+    } else {
+      this.sound.playCollectSalmon();
+      this.particles.spawnTreatBurst(new THREE.Vector3(0, 0.95, 0), 0xffd43b);
+    }
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
@@ -1798,6 +1857,8 @@ export class GameEngine {
 
   private resetToReady(): void {
     this.state = 'READY';
+    this.dogsSelectOpen = false;
+    this.previewBreedId = this.dogRoster.equipped;
     this.resetRunState();
     if (replaceCompletedMissions(this.missionState, this.stageProfile.selected)) {
       saveMissionState(this.missionState);
@@ -1807,10 +1868,12 @@ export class GameEngine {
     this.dogcatcher.resetNetMode();
 
     this.readyBone.group.visible = true;
+    this.dogcatcher.root.visible = true;
     this.totoroWorldPos.set(0, 0, 0);
     this.totoro.root.position.set(0, 0, 0);
     this.totoro.root.rotation.set(0, 0, 0);
     this.totoro.root.scale.setScalar(1);
+    this.totoro.setBreed(this.dogRoster.equipped);
     this.totoro.setAccessory(this.bank.equipped);
     this.totoro.setPoseReady(0);
 
@@ -1985,6 +2048,13 @@ export class GameEngine {
 
   private startIntroFromReady(): void {
     if (this.state !== 'READY') return;
+    if (this.dogsSelectOpen) {
+      this.dogsSelectOpen = false;
+      this.previewBreedId = this.dogRoster.equipped;
+      this.totoro.setBreed(this.dogRoster.equipped);
+      this.readyBone.group.visible = true;
+      this.dogcatcher.root.visible = true;
+    }
     this.unlockAudio();
     this.renderer.domElement.focus({ preventScroll: true });
     this.state = 'INTRO';
@@ -2444,6 +2514,16 @@ export class GameEngine {
   }
 
   private updateReady(dt: number): void {
+    if (this.dogsSelectOpen) {
+      this.showcaseEmoteTimer += dt;
+      this.totoro.setPoseShowcase(this.previewBreedId, this.showcaseEmoteTimer, this.elapsed);
+      this.particles.update(dt);
+      this.trackManager.updateReadyScenery(dt, this.elapsed, this.activeSegment);
+      this.updateLightsAround(new THREE.Vector3(0, 0, 0));
+      this.applyCharacterSelectCamera(dt);
+      return;
+    }
+
     this.totoro.setPoseReady(this.elapsed);
     this.dogcatcher.setPosePeek(this.elapsed);
 
@@ -5415,6 +5495,26 @@ export class GameEngine {
     this.camera.lookAt(this.camLook);
   }
 
+  private applyCharacterSelectCamera(dt: number): void {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const isPortrait = aspect < 1;
+    const sway = Math.sin(this.elapsed * 0.7) * 0.08;
+
+    const targetPos = isPortrait
+      ? new THREE.Vector3(1.65 + sway, 1.46, -3.55)
+      : new THREE.Vector3(1.55 + sway, 1.28, -3.0);
+    const targetLook = isPortrait
+      ? new THREE.Vector3(0, 0.36, 0.05)
+      : new THREE.Vector3(0, 0.44, 0.05);
+
+    const f = 1 - Math.exp(-7 * dt);
+    this.camPos.lerp(targetPos, f);
+    this.camLook.lerp(targetLook, f);
+
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+  }
+
   private applyIntroOrbitCamera(rawProgress: number): void {
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     const isPortrait = aspect < 1;
@@ -5660,7 +5760,8 @@ export class GameEngine {
           }
         : null;
 
-    const canAffordAnyUnlock = canAffordAnyClosetItem(this.bank, this.dogRoster);
+    const canAffordAnyAccessoryFlag = canAffordAnyAccessory(this.bank);
+    const canAffordAnyDogFlag = canAffordAnyDogBreed(this.bank, this.dogRoster);
 
     return {
       state: this.state,
@@ -5685,7 +5786,10 @@ export class GameEngine {
         unlocked: [...this.dogRoster.unlocked],
         equipped: this.dogRoster.equipped,
       },
-      canAffordAnyUnlock,
+      previewBreedId: this.previewBreedId,
+      canAffordAnyDog: canAffordAnyDogFlag,
+      canAffordAnyAccessory: canAffordAnyAccessoryFlag,
+      canAffordAnyUnlock: canAffordAnyAccessoryFlag || canAffordAnyDogFlag,
       nextUnlock: this.buildNextUnlockSummary(),
       missions: this.missionState.missions.map((m) => ({ ...m })),
       missionsCompletedTotal: this.missionState.completedTotal,
