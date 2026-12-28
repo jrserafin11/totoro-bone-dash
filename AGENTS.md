@@ -69,6 +69,8 @@ Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult 
 - **Secret Detour "?" Mystery Cues**: Cached golden-yellow `?` road-arrow decals and chunky wooden `?` signposts at off-road detour forks across all 4 biomes (zero neon glow / zero "BONUS" text).
 - **7-Superpower Lv 1→5 Upgrades & Distance-Tiered Charge**: Permanent Lv 1→5 upgrade curves in `#power-modal`, distance-tiered charge scaling (`35→40→45→50` at `2.5km / 5km / 7.5km`), Buried Treasure Burrow, and Sonic WOOF! `+1` bone combo identity.
 - **2-Mode Relentless Pace & Solvable Endgame Escalation**: Streamlined 2-mode pace (`Classic 14.5→46` & `Turbo 18.5→52` with `+15%` score, legacy `chill→classic` migration) plus `computeEndgameIntensity` / `isObstacleRowSolvable` fair late-run obstacle escalation.
+- **Tabbed `POWERS | BOOST PACKS` Shop**: Inside `#power-modal` with `1x/5x/10x` consumable packs, bulk discounts, and `{1,1,1}` starter gift.
+- **Live Consumable Boosts**: `⚡ Instant Power Battery` (`#btn-use-battery`), `🍪 Golden Biscuit Continue` (`#btn-continue-biscuit`), and `🚀 500m Rocket Headstart` (`#btn-use-headstart`, ACME Rocket backpack, auto-turns, `42m` safe landing).
 
 ---
 

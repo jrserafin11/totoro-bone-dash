@@ -53,6 +53,27 @@ export interface AccessoryDef {
   costSalmon: number;
 }
 
+export type DogBreedId = 'dachshund' | 'corgi' | 'shiba' | 'frenchie' | 'husky';
+
+export interface DogBreedDef {
+  id: DogBreedId;
+  name: string;
+  breedLabel: string;
+  flavor: string;
+  costBones: number;
+  coatPrimary: string;
+  coatSecondary: string;
+  coatAccent: string;
+  earStyle: 'floppy' | 'upright' | 'bat';
+  tailStyle: 'rat' | 'nub' | 'donut' | 'stub' | 'plume';
+  eyeIrisColor?: string;
+}
+
+export interface DogRosterProfile {
+  unlocked: DogBreedId[];
+  equipped: DogBreedId;
+}
+
 export interface TreatBank {
   bones: number;
   chickens: number;
@@ -529,6 +550,7 @@ export interface HudSnapshot {
   nextMilestoneDist: number;
   zoneBanner: { visible: boolean; title: string; subtitle: string };
   bank: TreatBank;
+  dogRoster: DogRosterProfile;
   canAffordAnyUnlock: boolean;
   nextUnlock: { name: string; icon: string; summary: string; pct: number; ready: boolean } | null;
   missions: ActiveMission[];

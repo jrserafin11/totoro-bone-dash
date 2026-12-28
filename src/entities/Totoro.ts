@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AccessoryId } from '../game/types';
+import type { AccessoryId, DogBreedId } from '../game/types';
 import {
   addCartoonOutline,
   createTotoroBlackFurTexture,
@@ -11,6 +11,317 @@ import {
 
 export type TotoroMood = 'happy' | 'excited' | 'nervous' | 'panicked';
 
+type BreedEarStyle = 'floppy' | 'upright' | 'bat';
+type BreedTailStyle = 'rat' | 'nub' | 'donut' | 'stub' | 'plume';
+
+interface Breed3DSpec {
+  earStyle: BreedEarStyle;
+  tailStyle: BreedTailStyle;
+  primaryHex: number;
+  secondaryHex: number;
+  innerEarHex: number;
+  useDachshundFurTextures: boolean;
+  muzzleUsesDarkMask?: boolean;
+  showCorgiRuff?: boolean;
+  showHuskyMask?: boolean;
+  showHuskyIceEyes?: boolean;
+  showFrenchieDetails?: boolean;
+  showSnoutBridge: boolean;
+  torsoPos: [number, number, number];
+  torsoScale: [number, number, number];
+  chestPos: [number, number, number];
+  chestScale: [number, number, number];
+  rumpPos: [number, number, number];
+  rumpScale: [number, number, number];
+  chestLobeY: number;
+  chestLobeZ: number;
+  throatY: number;
+  throatZ: number;
+  thighY: number;
+  thighZ: number;
+  legX: number;
+  frontLegZ: number;
+  backLegZ: number;
+  legY: number;
+  legScale: [number, number, number];
+  headPos: [number, number, number];
+  headScale: number;
+  skullScale: [number, number, number];
+  muzzlePos: [number, number, number];
+  muzzleScale: [number, number, number];
+  nosePos: [number, number, number];
+  noseScale: [number, number, number];
+  noseGlintPos: [number, number, number];
+  earOffset: [number, number, number];
+  earScale: [number, number, number];
+  tailPos: [number, number, number];
+  bandanaPos: [number, number, number];
+  bandanaScale: [number, number, number];
+  bowtiePos: [number, number, number];
+  gogglesPos: [number, number, number];
+  gogglesScale: number;
+  propellerPos: [number, number, number];
+  propellerScale: number;
+  crownPos: [number, number, number];
+  crownScale: number;
+  rocketPos: [number, number, number];
+  rocketScale: [number, number, number];
+  bubbleCenterY: number;
+}
+
+const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
+  dachshund: {
+    earStyle: 'floppy',
+    tailStyle: 'rat',
+    primaryHex: 0xffffff,
+    secondaryHex: 0xffffff,
+    innerEarHex: 0xc57d47,
+    useDachshundFurTextures: true,
+    showSnoutBridge: true,
+    torsoPos: [0, 0.42, 0.05],
+    torsoScale: [1, 1, 1],
+    chestPos: [0, 0.44, -0.36],
+    chestScale: [0.98, 1.02, 1.06],
+    rumpPos: [0, 0.41, 0.48],
+    rumpScale: [0.98, 0.96, 1.05],
+    chestLobeY: 0.36,
+    chestLobeZ: -0.50,
+    throatY: 0.48,
+    throatZ: -0.49,
+    thighY: 0.28,
+    thighZ: 0.34,
+    legX: 0.18,
+    frontLegZ: -0.32,
+    backLegZ: 0.38,
+    legY: 0.27,
+    legScale: [1, 1, 1],
+    headPos: [0, 0.69, -0.54],
+    headScale: 1.07,
+    skullScale: [0.96, 0.96, 1.06],
+    muzzlePos: [0, -0.055, -0.27],
+    muzzleScale: [1.06, 0.85, 1.0],
+    nosePos: [0, -0.005, -0.47],
+    noseScale: [1.18, 0.86, 0.92],
+    noseGlintPos: [-0.022, 0.022, -0.525],
+    earOffset: [0.22, 0.12, 0.03],
+    earScale: [1, 1, 1],
+    tailPos: [0, 0.46, 0.63],
+    bandanaPos: [0, 0, 0],
+    bandanaScale: [1, 1, 1],
+    bowtiePos: [0, 0.45, -0.57],
+    gogglesPos: [0, 0, 0],
+    gogglesScale: 1,
+    propellerPos: [0, 0.22, -0.02],
+    propellerScale: 1,
+    crownPos: [0.03, 0.24, -0.02],
+    crownScale: 1,
+    rocketPos: [0, 0, 0],
+    rocketScale: [1, 1, 1],
+    bubbleCenterY: 0.48,
+  },
+  corgi: {
+    earStyle: 'upright',
+    tailStyle: 'nub',
+    primaryHex: 0xd97c2b,
+    secondaryHex: 0xfff8eb,
+    innerEarHex: 0xf6b2a6,
+    useDachshundFurTextures: false,
+    showCorgiRuff: true,
+    showSnoutBridge: true,
+    torsoPos: [0, 0.41, 0.03],
+    torsoScale: [1.20, 0.84, 1.08],
+    chestPos: [0, 0.43, -0.30],
+    chestScale: [1.14, 1.06, 1.04],
+    rumpPos: [0, 0.43, 0.39],
+    rumpScale: [1.18, 1.04, 1.08],
+    chestLobeY: 0.38,
+    chestLobeZ: -0.45,
+    throatY: 0.50,
+    throatZ: -0.44,
+    thighY: 0.28,
+    thighZ: 0.28,
+    legX: 0.20,
+    frontLegZ: -0.27,
+    backLegZ: 0.32,
+    legY: 0.22,
+    legScale: [1.06, 0.80, 1.08],
+    headPos: [0, 0.68, -0.46],
+    headScale: 1.08,
+    skullScale: [1.06, 0.96, 1.00],
+    muzzlePos: [0, -0.055, -0.22],
+    muzzleScale: [0.96, 0.68, 0.90],
+    nosePos: [0, -0.01, -0.39],
+    noseScale: [1.10, 0.82, 0.88],
+    noseGlintPos: [-0.020, 0.016, -0.442],
+    earOffset: [0.18, 0.20, 0.04],
+    earScale: [1.24, 1.24, 1.08],
+    tailPos: [0, 0.48, 0.57],
+    bandanaPos: [0, 0.01, 0.05],
+    bandanaScale: [1.14, 1.0, 1.08],
+    bowtiePos: [0, 0.47, -0.52],
+    gogglesPos: [0, 0.01, 0.01],
+    gogglesScale: 1.06,
+    propellerPos: [0, 0.23, -0.02],
+    propellerScale: 0.95,
+    crownPos: [0, 0.25, -0.01],
+    crownScale: 0.94,
+    rocketPos: [0, 0.06, 0.02],
+    rocketScale: [1.12, 1.0, 0.92],
+    bubbleCenterY: 0.48,
+  },
+  shiba: {
+    earStyle: 'upright',
+    tailStyle: 'donut',
+    primaryHex: 0xd66524,
+    secondaryHex: 0xfff2d6,
+    innerEarHex: 0xf4c49c,
+    useDachshundFurTextures: false,
+    showSnoutBridge: true,
+    torsoPos: [0, 0.50, 0.02],
+    torsoScale: [0.98, 0.72, 0.96],
+    chestPos: [0, 0.52, -0.26],
+    chestScale: [0.98, 1.02, 0.96],
+    rumpPos: [0, 0.50, 0.30],
+    rumpScale: [0.94, 0.96, 0.94],
+    chestLobeY: 0.46,
+    chestLobeZ: -0.39,
+    throatY: 0.56,
+    throatZ: -0.39,
+    thighY: 0.36,
+    thighZ: 0.22,
+    legX: 0.17,
+    frontLegZ: -0.24,
+    backLegZ: 0.28,
+    legY: 0.34,
+    legScale: [0.96, 1.18, 0.96],
+    headPos: [0, 0.78, -0.40],
+    headScale: 1.06,
+    skullScale: [1.04, 0.98, 0.98],
+    muzzlePos: [0, -0.055, -0.23],
+    muzzleScale: [0.88, 0.72, 0.88],
+    nosePos: [0, -0.012, -0.405],
+    noseScale: [1.05, 0.80, 0.86],
+    noseGlintPos: [-0.018, 0.012, -0.456],
+    earOffset: [0.16, 0.20, 0.04],
+    earScale: [0.96, 0.96, 0.96],
+    tailPos: [0, 0.58, 0.48],
+    bandanaPos: [0, 0.09, 0.11],
+    bandanaScale: [1.0, 1.0, 1.0],
+    bowtiePos: [0, 0.54, -0.47],
+    gogglesPos: [0, 0.01, 0.02],
+    gogglesScale: 1.03,
+    propellerPos: [0, 0.23, -0.01],
+    propellerScale: 0.92,
+    crownPos: [0, 0.25, -0.01],
+    crownScale: 0.92,
+    rocketPos: [0, 0.08, 0.02],
+    rocketScale: [0.98, 1.0, 0.82],
+    bubbleCenterY: 0.54,
+  },
+  frenchie: {
+    earStyle: 'bat',
+    tailStyle: 'stub',
+    primaryHex: 0xd8b68c,
+    secondaryHex: 0xf8f1e4,
+    innerEarHex: 0xf2a7b0,
+    useDachshundFurTextures: false,
+    muzzleUsesDarkMask: true,
+    showFrenchieDetails: true,
+    showSnoutBridge: false,
+    torsoPos: [0, 0.45, 0.02],
+    torsoScale: [1.26, 0.60, 1.12],
+    chestPos: [0, 0.47, -0.22],
+    chestScale: [1.24, 1.08, 0.96],
+    rumpPos: [0, 0.45, 0.28],
+    rumpScale: [1.06, 0.94, 0.90],
+    chestLobeY: 0.42,
+    chestLobeZ: -0.37,
+    throatY: 0.52,
+    throatZ: -0.36,
+    thighY: 0.31,
+    thighZ: 0.22,
+    legX: 0.22,
+    frontLegZ: -0.20,
+    backLegZ: 0.22,
+    legY: 0.27,
+    legScale: [1.14, 0.96, 1.10],
+    headPos: [0, 0.72, -0.32],
+    headScale: 1.12,
+    skullScale: [1.14, 1.02, 0.94],
+    muzzlePos: [0, -0.068, -0.19],
+    muzzleScale: [1.22, 0.44, 0.90],
+    nosePos: [0, -0.018, -0.305],
+    noseScale: [1.28, 0.86, 0.72],
+    noseGlintPos: [-0.022, 0.008, -0.352],
+    earOffset: [0.20, 0.19, 0.03],
+    earScale: [1.14, 1.16, 1.06],
+    tailPos: [0, 0.46, 0.44],
+    bandanaPos: [0, 0.03, 0.16],
+    bandanaScale: [1.22, 1.0, 1.02],
+    bowtiePos: [0, 0.49, -0.43],
+    gogglesPos: [0, 0.01, 0.03],
+    gogglesScale: 1.12,
+    propellerPos: [0, 0.25, -0.01],
+    propellerScale: 0.96,
+    crownPos: [0, 0.26, -0.01],
+    crownScale: 0.96,
+    rocketPos: [0, 0.07, 0.03],
+    rocketScale: [1.18, 1.0, 0.76],
+    bubbleCenterY: 0.50,
+  },
+  husky: {
+    earStyle: 'upright',
+    tailStyle: 'plume',
+    primaryHex: 0x7b8b9c,
+    secondaryHex: 0xf8fafc,
+    innerEarHex: 0xe6bcc4,
+    useDachshundFurTextures: false,
+    showHuskyMask: true,
+    showHuskyIceEyes: true,
+    showSnoutBridge: true,
+    torsoPos: [0, 0.52, 0.03],
+    torsoScale: [1.04, 0.84, 1.04],
+    chestPos: [0, 0.54, -0.30],
+    chestScale: [1.04, 1.04, 1.00],
+    rumpPos: [0, 0.51, 0.36],
+    rumpScale: [0.98, 0.98, 1.00],
+    chestLobeY: 0.47,
+    chestLobeZ: -0.44,
+    throatY: 0.59,
+    throatZ: -0.43,
+    thighY: 0.37,
+    thighZ: 0.26,
+    legX: 0.19,
+    frontLegZ: -0.29,
+    backLegZ: 0.35,
+    legY: 0.36,
+    legScale: [1.0, 1.24, 1.02],
+    headPos: [0, 0.81, -0.45],
+    headScale: 1.09,
+    skullScale: [1.02, 0.98, 1.04],
+    muzzlePos: [0, -0.055, -0.25],
+    muzzleScale: [0.94, 0.82, 0.94],
+    nosePos: [0, -0.008, -0.435],
+    noseScale: [1.10, 0.82, 0.88],
+    noseGlintPos: [-0.020, 0.016, -0.488],
+    earOffset: [0.16, 0.21, 0.04],
+    earScale: [1.08, 1.20, 1.0],
+    tailPos: [0, 0.59, 0.56],
+    bandanaPos: [0, 0.10, 0.06],
+    bandanaScale: [1.06, 1.0, 1.02],
+    bowtiePos: [0, 0.56, -0.52],
+    gogglesPos: [0, 0.01, 0.01],
+    gogglesScale: 1.04,
+    propellerPos: [0, 0.23, -0.02],
+    propellerScale: 0.95,
+    crownPos: [0, 0.25, -0.01],
+    crownScale: 0.94,
+    rocketPos: [0, 0.11, 0.02],
+    rocketScale: [1.04, 1.0, 0.90],
+    bubbleCenterY: 0.56,
+  },
+};
+
 export class Totoro {
   public readonly root: THREE.Group;
   public readonly squashPivot: THREE.Group;
@@ -19,12 +330,50 @@ export class Totoro {
   private readonly headGroup: THREE.Group;
   private readonly leftEarPivot: THREE.Group;
   private readonly rightEarPivot: THREE.Group;
+  private readonly earStyleGroups: Record<BreedEarStyle, THREE.Group[]> = {
+    floppy: [],
+    upright: [],
+    bat: [],
+  };
   private readonly tailPivot: THREE.Group;
   private readonly tailTipPivot: THREE.Group;
+  private readonly tailStyleGroups: Record<BreedTailStyle, THREE.Group>;
+  private readonly burrowTailStyleGroups: Record<BreedTailStyle, THREE.Group>;
   private readonly frontLeftLeg: THREE.Group;
   private readonly frontRightLeg: THREE.Group;
   private readonly backLeftLeg: THREE.Group;
   private readonly backRightLeg: THREE.Group;
+
+  // Swappable breed coat references
+  private readonly primaryCoatMeshes: THREE.Mesh[] = [];
+  private readonly secondaryCoatMeshes: THREE.Mesh[] = [];
+  private readonly innerEarMeshes: THREE.Mesh[] = [];
+  private readonly eyeIrisMeshes: THREE.Mesh[] = [];
+  private readonly torsoMesh: THREE.Mesh;
+  private readonly chestBarrelMesh: THREE.Mesh;
+  private readonly rumpMesh: THREE.Mesh;
+  private readonly chestLobeMeshes: THREE.Mesh[] = [];
+  private readonly throatPatchMesh: THREE.Mesh;
+  private readonly thighTanMeshes: THREE.Mesh[] = [];
+  private readonly skullMesh: THREE.Mesh;
+  private readonly muzzleLowerMesh: THREE.Mesh;
+  private readonly snoutBridgeMesh: THREE.Mesh;
+  private readonly corgiRuffGroup: THREE.Group;
+  private readonly huskyMaskGroup: THREE.Group;
+  private readonly frenchieDetailsGroup: THREE.Group;
+  private readonly dachshundBlackMat: THREE.Material;
+  private readonly dachshundTanMat: THREE.Material;
+  private readonly darkMaskMat: THREE.Material;
+  private readonly breedPrimaryMats: Record<DogBreedId, THREE.Material>;
+  private readonly breedSecondaryMats: Record<DogBreedId, THREE.Material>;
+  private readonly breedInnerEarMats: Record<DogBreedId, THREE.Material>;
+
+  private currentBreed: DogBreedId = 'dachshund';
+  private earAnimMode: BreedEarStyle = 'floppy';
+  private readonly breedHeadPos = new THREE.Vector3(0, 0.69, -0.54);
+  private readonly breedNosePos = new THREE.Vector3(0, -0.005, -0.47);
+  private readonly breedNoseScale = new THREE.Vector3(1.18, 0.86, 0.92);
+  private readonly breedNoseGlintPos = new THREE.Vector3(-0.022, 0.022, -0.525);
 
   private readonly leftEyeSclera: THREE.Mesh;
   private readonly rightEyeSclera: THREE.Mesh;
@@ -84,6 +433,30 @@ export class Totoro {
     const blackMat = getToonMaterial(0xffffff, { map: createTotoroBlackFurTexture() });
     const tanMat = getToonMaterial(0xffffff, { map: createTotoroTanFurTexture() });
     const innerEarMat = getToonMaterial(0xc57d47);
+    this.dachshundBlackMat = blackMat;
+    this.dachshundTanMat = tanMat;
+    this.darkMaskMat = getToonMaterial(0x25232b);
+    this.breedPrimaryMats = {
+      dachshund: blackMat,
+      corgi: getToonMaterial(BREED_3D_SPECS.corgi.primaryHex),
+      shiba: getToonMaterial(BREED_3D_SPECS.shiba.primaryHex),
+      frenchie: getToonMaterial(BREED_3D_SPECS.frenchie.primaryHex),
+      husky: getToonMaterial(BREED_3D_SPECS.husky.primaryHex),
+    };
+    this.breedSecondaryMats = {
+      dachshund: tanMat,
+      corgi: getToonMaterial(BREED_3D_SPECS.corgi.secondaryHex),
+      shiba: getToonMaterial(BREED_3D_SPECS.shiba.secondaryHex),
+      frenchie: getToonMaterial(BREED_3D_SPECS.frenchie.secondaryHex),
+      husky: getToonMaterial(BREED_3D_SPECS.husky.secondaryHex),
+    };
+    this.breedInnerEarMats = {
+      dachshund: innerEarMat,
+      corgi: getToonMaterial(BREED_3D_SPECS.corgi.innerEarHex),
+      shiba: getToonMaterial(BREED_3D_SPECS.shiba.innerEarHex),
+      frenchie: getToonMaterial(BREED_3D_SPECS.frenchie.innerEarHex),
+      husky: getToonMaterial(BREED_3D_SPECS.husky.innerEarHex),
+    };
     const darkPadMat = getToonMaterial(0x14121c);
     const blushMat = getToonMaterial(0xf26b7a);
     const whiteMat = getToonMaterial(0xffffff);
@@ -92,6 +465,7 @@ export class Totoro {
     const tongueMat = getToonMaterial(0xff6b8b);
     const dropMat = getToonMaterial(0xbef0ff, { emissive: 0x7bdff2, emissiveIntensity: 0.25 });
     const inkLineMat = getToonMaterial(0x161221);
+    const iceBlueMat = getSharedBasicMaterial({ color: 0x38bdf8 });
 
     // Subtle ground contact shadow disc beneath Totoro (stays on ground during jumps!)
     this.groundShadow = new THREE.Mesh(
@@ -109,6 +483,8 @@ export class Totoro {
     torso.castShadow = true;
     addCartoonOutline(torso, 1.07);
     this.bodyGroup.add(torso);
+    this.torsoMesh = torso;
+    this.primaryCoatMeshes.push(torso);
 
     // Sculpted chest barrel & rounded hindquarters
     const chestBarrel = new THREE.Mesh(new THREE.SphereGeometry(0.258, 14, 12), blackMat);
@@ -117,6 +493,8 @@ export class Totoro {
     chestBarrel.castShadow = true;
     addCartoonOutline(chestBarrel, 1.06);
     this.bodyGroup.add(chestBarrel);
+    this.chestBarrelMesh = chestBarrel;
+    this.primaryCoatMeshes.push(chestBarrel);
 
     const rump = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 12), blackMat);
     rump.scale.set(0.98, 0.96, 1.05);
@@ -124,6 +502,8 @@ export class Totoro {
     rump.castShadow = true;
     addCartoonOutline(rump, 1.06);
     this.bodyGroup.add(rump);
+    this.rumpMesh = rump;
+    this.primaryCoatMeshes.push(rump);
 
     // Distinct caramel-tan two-lobe chest V-patch sweeping up to throat
     for (const side of [-1, 1]) {
@@ -132,11 +512,15 @@ export class Totoro {
       chestLobe.position.set(side * 0.10, 0.36, -0.50);
       chestLobe.rotation.z = side * -0.22;
       this.bodyGroup.add(chestLobe);
+      this.chestLobeMeshes.push(chestLobe);
+      this.secondaryCoatMeshes.push(chestLobe);
     }
     const throatPatch = new THREE.Mesh(new THREE.CapsuleGeometry(0.112, 0.20, 6, 10), tanMat);
     throatPatch.rotation.x = 0.42;
     throatPatch.position.set(0, 0.48, -0.49);
     this.bodyGroup.add(throatPatch);
+    this.throatPatchMesh = throatPatch;
+    this.secondaryCoatMeshes.push(throatPatch);
 
     // Subtle caramel-tan underside highlights on inner thighs
     for (const side of [-1, 1]) {
@@ -144,7 +528,30 @@ export class Totoro {
       thighTan.scale.set(0.7, 0.9, 1.1);
       thighTan.position.set(side * 0.12, 0.28, 0.34);
       this.bodyGroup.add(thighTan);
+      this.thighTanMeshes.push(thighTan);
+      this.secondaryCoatMeshes.push(thighTan);
     }
+
+    // Corgi fluffy cream-white chest ruff & bread-loaf hip fluffs (shared cached geometries -> 0 GPU leaks)
+    this.corgiRuffGroup = new THREE.Group();
+    this.corgiRuffGroup.visible = false;
+    const corgiCreamMat = this.breedSecondaryMats.corgi;
+    const ruffFluffGeo = getSharedGeometry('totoro:corgi_ruff_puff', () => new THREE.SphereGeometry(0.16, 10, 8));
+    for (const [rx, ry, rz, sx, sy, sz] of [
+      [0, 0.46, -0.47, 1.45, 1.05, 0.85],
+      [-0.17, 0.43, -0.42, 0.88, 0.95, 0.92],
+      [0.17, 0.43, -0.42, 0.88, 0.95, 0.92],
+      [-0.22, 0.42, 0.39, 0.72, 0.78, 0.95],
+      [0.22, 0.42, 0.39, 0.72, 0.78, 0.95],
+      [0, 0.40, 0.56, 1.08, 0.76, 0.65],
+    ] as Array<[number, number, number, number, number, number]>) {
+      const puff = new THREE.Mesh(ruffFluffGeo, corgiCreamMat);
+      puff.position.set(rx, ry, rz);
+      puff.scale.set(sx, sy, sz);
+      addCartoonOutline(puff, 1.08);
+      this.corgiRuffGroup.add(puff);
+    }
+    this.bodyGroup.add(this.corgiRuffGroup);
 
     // Head assembly (slightly larger expressive cartoon proportions matching reference art)
     this.headGroup = new THREE.Group();
@@ -157,6 +564,8 @@ export class Totoro {
     skull.castShadow = true;
     addCartoonOutline(skull, 1.07);
     this.headGroup.add(skull);
+    this.skullMesh = skull;
+    this.primaryCoatMeshes.push(skull);
 
     // Elongated dachshund snout: caramel-tan muzzle with a black bridge along the top
     const muzzleLower = new THREE.Mesh(new THREE.CapsuleGeometry(0.118, 0.27, 8, 12), tanMat);
@@ -166,6 +575,7 @@ export class Totoro {
     muzzleLower.castShadow = true;
     addCartoonOutline(muzzleLower, 1.07);
     this.headGroup.add(muzzleLower);
+    this.muzzleLowerMesh = muzzleLower;
 
     const snoutBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.25, 6, 10), blackMat);
     snoutBridge.rotation.x = Math.PI * 0.50;
@@ -173,6 +583,45 @@ export class Totoro {
     snoutBridge.position.set(0, 0.008, -0.27);
     addCartoonOutline(snoutBridge, 1.08);
     this.headGroup.add(snoutBridge);
+    this.snoutBridgeMesh = snoutBridge;
+    this.primaryCoatMeshes.push(snoutBridge);
+
+    // Husky snow-white face mask & forehead blaze
+    this.huskyMaskGroup = new THREE.Group();
+    this.huskyMaskGroup.visible = false;
+    const huskyWhiteMat = this.breedSecondaryMats.husky;
+    const maskGeo = getSharedGeometry('totoro:husky_mask_blob', () => new THREE.SphereGeometry(0.145, 10, 10));
+    const blaze = new THREE.Mesh(maskGeo, huskyWhiteMat);
+    blaze.position.set(0, 0.12, -0.18);
+    blaze.scale.set(0.32, 0.92, 0.72);
+    this.huskyMaskGroup.add(blaze);
+    for (const side of [-1, 1]) {
+      const facePatch = new THREE.Mesh(maskGeo, huskyWhiteMat);
+      facePatch.position.set(side * 0.115, -0.008, -0.182);
+      facePatch.scale.set(0.88, 0.98, 0.74);
+      this.huskyMaskGroup.add(facePatch);
+    }
+    this.headGroup.add(this.huskyMaskGroup);
+
+    // French Bulldog forehead wrinkle & broad tuxedo muzzle accents
+    this.frenchieDetailsGroup = new THREE.Group();
+    this.frenchieDetailsGroup.visible = false;
+    const wrinkleGeo = getSharedGeometry('totoro:frenchie_wrinkle', () => new THREE.TorusGeometry(0.095, 0.011, 5, 10, Math.PI * 0.72));
+    for (const wy of [0.165, 0.195]) {
+      const wrinkle = new THREE.Mesh(wrinkleGeo, inkLineMat);
+      wrinkle.position.set(0, wy, -0.21);
+      wrinkle.rotation.x = 0.25;
+      wrinkle.rotation.z = Math.PI * 0.14;
+      this.frenchieDetailsGroup.add(wrinkle);
+    }
+    const frenchieJowlGeo = getSharedGeometry('totoro:frenchie_jowl', () => new THREE.SphereGeometry(0.09, 8, 8));
+    for (const side of [-1, 1]) {
+      const jowl = new THREE.Mesh(frenchieJowlGeo, this.darkMaskMat);
+      jowl.position.set(side * 0.092, -0.088, -0.24);
+      jowl.scale.set(0.86, 0.72, 0.68);
+      this.frenchieDetailsGroup.add(jowl);
+    }
+    this.headGroup.add(this.frenchieDetailsGroup);
 
     // Glossy rounded black button nose + specular glint dot
     const nose = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), noseMat);
@@ -193,6 +642,7 @@ export class Totoro {
       cheek.scale.set(0.95, 0.95, 1.1);
       cheek.position.set(side * 0.14, -0.08, -0.14);
       this.headGroup.add(cheek);
+      this.secondaryCoatMeshes.push(cheek);
 
       const blush = new THREE.Mesh(new THREE.SphereGeometry(0.064, 8, 8), blushMat);
       blush.scale.set(0.55, 0.72, 1.0);
@@ -224,12 +674,14 @@ export class Totoro {
       brow.position.set(side * 0.098, 0.175, -0.21);
       brow.rotation.z = side * -0.16;
       this.headGroup.add(brow);
+      this.secondaryCoatMeshes.push(brow);
       return brow;
     };
     this.leftBrow = makeBrowPip(-1);
     this.rightBrow = makeBrowPip(1);
 
-    // Oversized expressive cartoon eyes
+    // Oversized expressive cartoon eyes (with optional bright ice-blue iris ring for Husky)
+    const irisGeo = getSharedGeometry('totoro:husky_eye_iris', () => new THREE.SphereGeometry(0.062, 10, 10));
     const makeEye = (side: number): { sclera: THREE.Mesh; pupilGroup: THREE.Group } => {
       const holder = new THREE.Group();
       holder.position.set(side * 0.112, 0.072, -0.215);
@@ -241,6 +693,13 @@ export class Totoro {
 
       const pupilGroup = new THREE.Group();
       pupilGroup.position.set(side * -0.008, -0.004, -0.042);
+
+      const iris = new THREE.Mesh(irisGeo, iceBlueMat);
+      iris.scale.set(0.98, 1.20, 0.56);
+      iris.position.set(0, 0, 0.01);
+      iris.visible = false;
+      pupilGroup.add(iris);
+      this.eyeIrisMeshes.push(iris);
 
       const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 10), noseMat);
       pupil.scale.set(0.95, 1.18, 0.65);
@@ -341,30 +800,91 @@ export class Totoro {
     }
     this.headGroup.add(this.sweatDropsGroup);
 
-    // Broader sweeping vintage floppy ears (black outer + warm tan inner lining)
+    // 3 ear silhouettes per pivot (floppy for Dachshund, upright pointed for Corgi/Shiba/Husky, bat for Frenchie)
+    const uprightOuterGeo = getSharedGeometry('totoro:ear_upright_outer', () => new THREE.ConeGeometry(0.145, 0.34, 8));
+    const uprightInnerGeo = getSharedGeometry('totoro:ear_upright_inner', () => new THREE.ConeGeometry(0.095, 0.23, 8));
+    const batOuterGeo = getSharedGeometry('totoro:ear_bat_outer', () => new THREE.SphereGeometry(0.16, 12, 10));
+    const batInnerGeo = getSharedGeometry('totoro:ear_bat_inner', () => new THREE.SphereGeometry(0.118, 10, 8));
+
     const makeEar = (side: number): THREE.Group => {
       const pivot = new THREE.Group();
       pivot.position.set(side * 0.22, 0.12, 0.03);
 
+      // Floppy Dachshund ear
+      const floppyGroup = new THREE.Group();
       const earOuter = new THREE.Mesh(new THREE.SphereGeometry(0.175, 12, 12), blackMat);
       earOuter.scale.set(0.32, 1.72, 1.05);
       earOuter.position.set(side * 0.08, -0.25, 0.05);
       earOuter.rotation.z = side * 0.28;
       earOuter.castShadow = true;
       addCartoonOutline(earOuter, [1.14, 1.06, 1.08]);
-      pivot.add(earOuter);
+      floppyGroup.add(earOuter);
+      this.primaryCoatMeshes.push(earOuter);
 
       const earTip = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 10), blackMat);
       earTip.scale.set(0.30, 1.08, 1.12);
       earTip.position.set(side * 0.125, -0.43, 0.09);
       addCartoonOutline(earTip, 1.1);
-      pivot.add(earTip);
+      floppyGroup.add(earTip);
+      this.primaryCoatMeshes.push(earTip);
 
       const earInner = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 10), innerEarMat);
       earInner.scale.set(0.19, 1.50, 0.84);
       earInner.position.set(side * 0.048, -0.25, 0.05);
       earInner.rotation.z = side * 0.28;
-      pivot.add(earInner);
+      floppyGroup.add(earInner);
+      this.innerEarMeshes.push(earInner);
+
+      pivot.add(floppyGroup);
+      this.earStyleGroups.floppy.push(floppyGroup);
+
+      // Upright pointed ear (Corgi, Shiba, Husky)
+      const uprightGroup = new THREE.Group();
+      uprightGroup.visible = false;
+      const upOuter = new THREE.Mesh(uprightOuterGeo, blackMat);
+      upOuter.scale.set(0.95, 1.0, 0.42);
+      upOuter.position.set(side * 0.04, 0.13, 0.01);
+      upOuter.rotation.z = side * -0.24;
+      upOuter.rotation.x = 0.08;
+      upOuter.castShadow = true;
+      addCartoonOutline(upOuter, 1.1);
+      uprightGroup.add(upOuter);
+      this.primaryCoatMeshes.push(upOuter);
+
+      const upInner = new THREE.Mesh(uprightInnerGeo, innerEarMat);
+      upInner.scale.set(0.84, 0.90, 0.26);
+      upInner.position.set(side * 0.04, 0.12, -0.046);
+      upInner.rotation.z = side * -0.24;
+      upInner.rotation.x = 0.08;
+      uprightGroup.add(upInner);
+      this.innerEarMeshes.push(upInner);
+
+      pivot.add(uprightGroup);
+      this.earStyleGroups.upright.push(uprightGroup);
+
+      // Wide rounded upright bat ear (French Bulldog)
+      const batGroup = new THREE.Group();
+      batGroup.visible = false;
+      const batOuter = new THREE.Mesh(batOuterGeo, blackMat);
+      batOuter.scale.set(0.90, 1.38, 0.34);
+      batOuter.position.set(side * 0.055, 0.145, 0.01);
+      batOuter.rotation.z = side * -0.34;
+      batOuter.rotation.x = 0.06;
+      batOuter.castShadow = true;
+      addCartoonOutline(batOuter, 1.09);
+      batGroup.add(batOuter);
+      this.primaryCoatMeshes.push(batOuter);
+
+      const batInner = new THREE.Mesh(batInnerGeo, innerEarMat);
+      batInner.scale.set(0.76, 1.18, 0.22);
+      batInner.position.set(side * 0.055, 0.14, -0.044);
+      batInner.rotation.z = side * -0.34;
+      batInner.rotation.x = 0.06;
+      batGroup.add(batInner);
+      this.innerEarMeshes.push(batInner);
+
+      pivot.add(batGroup);
+      this.earStyleGroups.bat.push(batGroup);
 
       return pivot;
     };
@@ -373,10 +893,11 @@ export class Totoro {
     this.rightEarPivot = makeEar(1);
     this.headGroup.add(this.leftEarPivot, this.rightEarPivot);
 
-    // Sleek, pronounced curved tapered dachshund "rat tail" (~1.04u arc length)
+    // 5 distinct tail silhouettes on tailPivot (all pre-allocated shared geometries -> 0 GPU leaks)
     this.tailPivot = new THREE.Group();
     this.tailPivot.position.set(0, 0.46, 0.63);
 
+    const ratTailGroup = new THREE.Group();
     const tailBase = new THREE.Mesh(
       new THREE.CylinderGeometry(0.044, 0.072, 0.46, 10),
       blackMat
@@ -385,7 +906,8 @@ export class Totoro {
     tailBase.rotation.x = 0.84;
     tailBase.castShadow = true;
     addCartoonOutline(tailBase, 1.15);
-    this.tailPivot.add(tailBase);
+    ratTailGroup.add(tailBase);
+    this.primaryCoatMeshes.push(tailBase);
 
     // Subtle caramel-tan underside/base accent hugging the lower curve
     const tailTanUnder = new THREE.Mesh(
@@ -394,7 +916,8 @@ export class Totoro {
     );
     tailTanUnder.position.set(0, 0.068, 0.129);
     tailTanUnder.rotation.x = 0.84;
-    this.tailPivot.add(tailTanUnder);
+    ratTailGroup.add(tailTanUnder);
+    this.secondaryCoatMeshes.push(tailTanUnder);
 
     this.tailTipPivot = new THREE.Group();
     this.tailTipPivot.position.set(0, 0.30, 0.34);
@@ -402,6 +925,7 @@ export class Totoro {
     const tailBaseJoint = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 8), blackMat);
     addCartoonOutline(tailBaseJoint, 1.15);
     this.tailTipPivot.add(tailBaseJoint);
+    this.primaryCoatMeshes.push(tailBaseJoint);
 
     const tailMid = new THREE.Mesh(
       new THREE.CylinderGeometry(0.026, 0.044, 0.30, 8),
@@ -412,11 +936,13 @@ export class Totoro {
     tailMid.castShadow = true;
     addCartoonOutline(tailMid, 1.17);
     this.tailTipPivot.add(tailMid);
+    this.primaryCoatMeshes.push(tailMid);
 
     const tailMidJoint = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), blackMat);
     tailMidJoint.position.set(0, 0.26, 0.149);
     addCartoonOutline(tailMidJoint, 1.16);
     this.tailTipPivot.add(tailMidJoint);
+    this.primaryCoatMeshes.push(tailMidJoint);
 
     const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.28, 8), blackMat);
     tailTip.position.set(0, 0.397, 0.180);
@@ -424,11 +950,90 @@ export class Totoro {
     tailTip.castShadow = true;
     addCartoonOutline(tailTip, 1.2);
     this.tailTipPivot.add(tailTip);
+    this.primaryCoatMeshes.push(tailTip);
 
-    this.tailPivot.add(this.tailTipPivot);
+    ratTailGroup.add(this.tailTipPivot);
+    this.tailPivot.add(ratTailGroup);
+
+    // Shared tail geometries for Corgi nub, Shiba donut, Frenchie stub, and Husky plume
+    const nubGeo = getSharedGeometry('totoro:tail_nub', () => new THREE.SphereGeometry(0.115, 10, 10));
+    const donutGeo = getSharedGeometry('totoro:tail_donut', () => new THREE.TorusGeometry(0.18, 0.078, 8, 16, Math.PI * 1.48));
+    const donutTipGeo = getSharedGeometry('totoro:tail_donut_tip', () => new THREE.SphereGeometry(0.09, 8, 8));
+    const stubGeo = getSharedGeometry('totoro:tail_stub', () => new THREE.CapsuleGeometry(0.068, 0.07, 6, 8));
+    const plumeBaseGeo = getSharedGeometry('totoro:tail_plume_base', () => new THREE.CapsuleGeometry(0.105, 0.36, 8, 10));
+    const plumeTipGeo = getSharedGeometry('totoro:tail_plume_tip', () => new THREE.SphereGeometry(0.145, 10, 10));
+
+    // Corgi fluffy ginger-and-white nub
+    const corgiNubTailGroup = new THREE.Group();
+    corgiNubTailGroup.visible = false;
+    const corgiNub = new THREE.Mesh(nubGeo, this.breedPrimaryMats.corgi);
+    corgiNub.scale.set(1.05, 0.92, 1.18);
+    corgiNub.position.set(0, 0.03, 0.06);
+    addCartoonOutline(corgiNub, 1.1);
+    const corgiNubTip = new THREE.Mesh(nubGeo, this.breedSecondaryMats.corgi);
+    corgiNubTip.scale.set(0.66, 0.60, 0.72);
+    corgiNubTip.position.set(0, 0.04, 0.14);
+    corgiNubTailGroup.add(corgiNub, corgiNubTip);
+    this.tailPivot.add(corgiNubTailGroup);
+
+    // Shiba high-set curled donut tail
+    const shibaDonutTailGroup = new THREE.Group();
+    shibaDonutTailGroup.visible = false;
+    const donutArc = new THREE.Mesh(donutGeo, this.breedPrimaryMats.shiba);
+    donutArc.rotation.set(Math.PI * 0.08, Math.PI * 0.5, 0.55);
+    donutArc.position.set(0, 0.24, -0.02);
+    donutArc.castShadow = true;
+    addCartoonOutline(donutArc, 1.1);
+    const donutCream = new THREE.Mesh(donutTipGeo, this.breedSecondaryMats.shiba);
+    donutCream.scale.set(1.02, 1.1, 1.25);
+    donutCream.position.set(0, 0.34, -0.14);
+    addCartoonOutline(donutCream, 1.09);
+    shibaDonutTailGroup.add(donutArc, donutCream);
+    this.tailPivot.add(shibaDonutTailGroup);
+
+    // Frenchie tiny stubby wiggle tail
+    const frenchieStubTailGroup = new THREE.Group();
+    frenchieStubTailGroup.visible = false;
+    const frenchieStub = new THREE.Mesh(stubGeo, this.breedPrimaryMats.frenchie);
+    frenchieStub.rotation.x = 0.85;
+    frenchieStub.position.set(0, 0.01, 0.05);
+    addCartoonOutline(frenchieStub, 1.12);
+    frenchieStubTailGroup.add(frenchieStub);
+    this.tailPivot.add(frenchieStubTailGroup);
+
+    // Husky big dramatic curved fluffy plume tail
+    const huskyPlumeTailGroup = new THREE.Group();
+    huskyPlumeTailGroup.visible = false;
+    const plumeLower = new THREE.Mesh(plumeBaseGeo, this.breedPrimaryMats.husky);
+    plumeLower.position.set(0, 0.20, 0.14);
+    plumeLower.rotation.x = 0.52;
+    plumeLower.castShadow = true;
+    addCartoonOutline(plumeLower, 1.09);
+    const plumeUnder = new THREE.Mesh(plumeBaseGeo, this.breedSecondaryMats.husky);
+    plumeUnder.scale.set(0.76, 0.88, 0.65);
+    plumeUnder.position.set(0, 0.16, 0.18);
+    plumeUnder.rotation.x = 0.52;
+    const plumeCurl = new THREE.Mesh(plumeTipGeo, this.breedSecondaryMats.husky);
+    plumeCurl.scale.set(0.95, 1.15, 1.38);
+    plumeCurl.position.set(0, 0.43, 0.20);
+    plumeCurl.rotation.x = -0.32;
+    addCartoonOutline(plumeCurl, 1.09);
+    const plumeTipCap = new THREE.Mesh(plumeTipGeo, this.breedPrimaryMats.husky);
+    plumeTipCap.scale.set(0.72, 0.68, 0.88);
+    plumeTipCap.position.set(0, 0.48, 0.10);
+    huskyPlumeTailGroup.add(plumeLower, plumeUnder, plumeCurl, plumeTipCap);
+    this.tailPivot.add(huskyPlumeTailGroup);
+
+    this.tailStyleGroups = {
+      rat: ratTailGroup,
+      nub: corgiNubTailGroup,
+      donut: shibaDonutTailGroup,
+      stub: frenchieStubTailGroup,
+      plume: huskyPlumeTailGroup,
+    };
     this.bodyGroup.add(this.tailPivot);
 
-    // Four short dachshund legs with tan lower legs, dark paw pads & front claws
+    // Four short legs with coat-swappable uppers, lowers, and paws
     const makeLeg = (x: number, z: number): THREE.Group => {
       const pivot = new THREE.Group();
       pivot.position.set(x, 0.27, z);
@@ -438,18 +1043,21 @@ export class Totoro {
       upper.castShadow = true;
       addCartoonOutline(upper, 1.1);
       pivot.add(upper);
+      this.primaryCoatMeshes.push(upper);
 
       const lower = new THREE.Mesh(new THREE.CapsuleGeometry(0.066, 0.10, 6, 8), tanMat);
       lower.position.set(0, -0.15, -0.01);
       lower.castShadow = true;
       addCartoonOutline(lower, 1.1);
       pivot.add(lower);
+      this.secondaryCoatMeshes.push(lower);
 
       const paw = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), tanMat);
       paw.scale.set(1.02, 0.68, 1.35);
       paw.position.set(0, -0.23, -0.045);
       addCartoonOutline(paw, 1.09);
       pivot.add(paw);
+      this.secondaryCoatMeshes.push(paw);
 
       const mainPad = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), darkPadMat);
       mainPad.scale.set(1.0, 0.32, 1.05);
@@ -612,10 +1220,11 @@ export class Totoro {
       this.burrowClods.push(clod);
     }
 
-    // Sleek, longer tapered black-and-tan dachshund "rat tail" peeking & wagging out of the mound
+    // 5 breed peeking tails on burrowTailPivot (shared cached geometries -> 0 GPU leaks)
     this.burrowTailPivot = new THREE.Group();
     this.burrowTailPivot.position.set(0, 0.36, 0.33);
 
+    const burrowRatTailGroup = new THREE.Group();
     const peekBase = new THREE.Mesh(
       new THREE.CylinderGeometry(0.040, 0.064, 0.38, 10),
       blackMat
@@ -655,7 +1264,71 @@ export class Totoro {
     peekTip.castShadow = true;
     addCartoonOutline(peekTip, 1.2);
 
-    this.burrowTailPivot.add(peekBase, peekTan, peekJoint, peekMid, peekMidJoint, peekTip);
+    burrowRatTailGroup.add(peekBase, peekTan, peekJoint, peekMid, peekMidJoint, peekTip);
+    this.burrowTailPivot.add(burrowRatTailGroup);
+
+    // Peeking Corgi nub
+    const burrowNubGroup = new THREE.Group();
+    burrowNubGroup.visible = false;
+    const bNub = new THREE.Mesh(nubGeo, this.breedPrimaryMats.corgi);
+    bNub.scale.set(1.12, 1.18, 1.05);
+    bNub.position.set(0, 0.10, 0.02);
+    addCartoonOutline(bNub, 1.1);
+    const bNubTip = new THREE.Mesh(nubGeo, this.breedSecondaryMats.corgi);
+    bNubTip.scale.set(0.72, 0.72, 0.72);
+    bNubTip.position.set(0, 0.21, 0.04);
+    burrowNubGroup.add(bNub, bNubTip);
+    this.burrowTailPivot.add(burrowNubGroup);
+
+    // Peeking Shiba donut tail
+    const burrowDonutGroup = new THREE.Group();
+    burrowDonutGroup.visible = false;
+    const bDonut = new THREE.Mesh(donutGeo, this.breedPrimaryMats.shiba);
+    bDonut.rotation.set(Math.PI * 0.08, Math.PI * 0.5, 0.55);
+    bDonut.position.set(0, 0.24, 0.02);
+    addCartoonOutline(bDonut, 1.1);
+    const bDonutTip = new THREE.Mesh(donutTipGeo, this.breedSecondaryMats.shiba);
+    bDonutTip.scale.set(1.02, 1.1, 1.2);
+    bDonutTip.position.set(0, 0.34, -0.09);
+    addCartoonOutline(bDonutTip, 1.09);
+    burrowDonutGroup.add(bDonut, bDonutTip);
+    this.burrowTailPivot.add(burrowDonutGroup);
+
+    // Peeking Frenchie stub tail
+    const burrowStubGroup = new THREE.Group();
+    burrowStubGroup.visible = false;
+    const bStub = new THREE.Mesh(stubGeo, this.breedPrimaryMats.frenchie);
+    bStub.rotation.x = 0.24;
+    bStub.position.set(0, 0.11, 0.02);
+    addCartoonOutline(bStub, 1.12);
+    burrowStubGroup.add(bStub);
+    this.burrowTailPivot.add(burrowStubGroup);
+
+    // Peeking Husky fluffy plume tail
+    const burrowPlumeGroup = new THREE.Group();
+    burrowPlumeGroup.visible = false;
+    const bPlume = new THREE.Mesh(plumeBaseGeo, this.breedPrimaryMats.husky);
+    bPlume.position.set(0, 0.24, 0.04);
+    bPlume.rotation.x = 0.18;
+    addCartoonOutline(bPlume, 1.09);
+    const bPlumeUnder = new THREE.Mesh(plumeBaseGeo, this.breedSecondaryMats.husky);
+    bPlumeUnder.scale.set(0.74, 0.88, 0.65);
+    bPlumeUnder.position.set(0, 0.24, 0.08);
+    bPlumeUnder.rotation.x = 0.18;
+    const bPlumeCurl = new THREE.Mesh(plumeTipGeo, this.breedSecondaryMats.husky);
+    bPlumeCurl.scale.set(0.95, 1.18, 1.25);
+    bPlumeCurl.position.set(0, 0.48, 0.06);
+    addCartoonOutline(bPlumeCurl, 1.09);
+    burrowPlumeGroup.add(bPlume, bPlumeUnder, bPlumeCurl);
+    this.burrowTailPivot.add(burrowPlumeGroup);
+
+    this.burrowTailStyleGroups = {
+      rat: burrowRatTailGroup,
+      nub: burrowNubGroup,
+      donut: burrowDonutGroup,
+      stub: burrowStubGroup,
+      plume: burrowPlumeGroup,
+    };
     this.burrowMoundGroup.add(this.burrowTailPivot);
 
     this.root.add(this.burrowMoundGroup);
@@ -926,6 +1599,205 @@ export class Totoro {
     }
   }
 
+  public getBreed(): DogBreedId {
+    return this.currentBreed;
+  }
+
+  public setBreed(breedId: DogBreedId): void {
+    const spec = BREED_3D_SPECS[breedId] ?? BREED_3D_SPECS.dachshund;
+    this.currentBreed = breedId;
+    this.earAnimMode = spec.earStyle;
+
+    const primaryMat = spec.useDachshundFurTextures
+      ? this.dachshundBlackMat
+      : this.breedPrimaryMats[breedId];
+    const secondaryMat = spec.useDachshundFurTextures
+      ? this.dachshundTanMat
+      : this.breedSecondaryMats[breedId];
+    const innerEarMat = this.breedInnerEarMats[breedId];
+
+    for (const mesh of this.primaryCoatMeshes) {
+      mesh.material = primaryMat;
+    }
+    for (const mesh of this.secondaryCoatMeshes) {
+      mesh.material = secondaryMat;
+    }
+    for (const mesh of this.innerEarMeshes) {
+      mesh.material = innerEarMat;
+    }
+    this.muzzleLowerMesh.material = spec.muzzleUsesDarkMask ? this.darkMaskMat : secondaryMat;
+
+    // Distinct body proportions & silhouette
+    this.torsoMesh.position.set(...spec.torsoPos);
+    this.torsoMesh.scale.set(...spec.torsoScale);
+    this.chestBarrelMesh.position.set(...spec.chestPos);
+    this.chestBarrelMesh.scale.set(...spec.chestScale);
+    this.rumpMesh.position.set(...spec.rumpPos);
+    this.rumpMesh.scale.set(...spec.rumpScale);
+
+    for (let i = 0; i < this.chestLobeMeshes.length; i++) {
+      const side = i === 0 ? -1 : 1;
+      this.chestLobeMeshes[i].position.set(side * 0.10, spec.chestLobeY, spec.chestLobeZ);
+    }
+    this.throatPatchMesh.position.set(0, spec.throatY, spec.throatZ);
+    for (let i = 0; i < this.thighTanMeshes.length; i++) {
+      const side = i === 0 ? -1 : 1;
+      this.thighTanMeshes[i].position.set(side * 0.12, spec.thighY, spec.thighZ);
+    }
+
+    // Distinct legs & stance
+    const legs: Array<[THREE.Group, number, number]> = [
+      [this.frontLeftLeg, -spec.legX, spec.frontLegZ],
+      [this.frontRightLeg, spec.legX, spec.frontLegZ],
+      [this.backLeftLeg, -spec.legX, spec.backLegZ],
+      [this.backRightLeg, spec.legX, spec.backLegZ],
+    ];
+    for (const [leg, lx, lz] of legs) {
+      leg.position.set(lx, spec.legY, lz);
+      leg.scale.set(...spec.legScale);
+    }
+
+    // Distinct head, skull, snout & nose anchors
+    this.breedHeadPos.set(...spec.headPos);
+    this.headGroup.position.copy(this.breedHeadPos);
+    this.headGroup.scale.setScalar(spec.headScale);
+    this.skullMesh.scale.set(...spec.skullScale);
+    this.muzzleLowerMesh.position.set(...spec.muzzlePos);
+    this.muzzleLowerMesh.scale.set(...spec.muzzleScale);
+    this.snoutBridgeMesh.visible = spec.showSnoutBridge;
+    this.breedNosePos.set(...spec.nosePos);
+    this.breedNoseScale.set(...spec.noseScale);
+    this.breedNoseGlintPos.set(...spec.noseGlintPos);
+    this.resetNosePose();
+
+    // Breed-specific extra details
+    this.corgiRuffGroup.visible = Boolean(spec.showCorgiRuff);
+    this.huskyMaskGroup.visible = Boolean(spec.showHuskyMask);
+    this.frenchieDetailsGroup.visible = Boolean(spec.showFrenchieDetails);
+    for (const iris of this.eyeIrisMeshes) {
+      iris.visible = Boolean(spec.showHuskyIceEyes);
+    }
+
+    // Ear style visibility, offset & scale
+    for (const style of ['floppy', 'upright', 'bat'] as const) {
+      const show = style === spec.earStyle;
+      for (const grp of this.earStyleGroups[style]) {
+        grp.visible = show;
+      }
+    }
+    this.leftEarPivot.position.set(-spec.earOffset[0], spec.earOffset[1], spec.earOffset[2]);
+    this.rightEarPivot.position.set(spec.earOffset[0], spec.earOffset[1], spec.earOffset[2]);
+    this.leftEarPivot.scale.set(...spec.earScale);
+    this.rightEarPivot.scale.set(...spec.earScale);
+
+    // Tail style visibility & anchor on both main dog & burrow mound
+    this.tailPivot.position.set(...spec.tailPos);
+    for (const style of ['rat', 'nub', 'donut', 'stub', 'plume'] as const) {
+      const show = style === spec.tailStyle;
+      this.tailStyleGroups[style].visible = show;
+      this.burrowTailStyleGroups[style].visible = show;
+    }
+
+    // Accessory anchors per breed
+    const bandana = this.accessoryGroups.get('bandana');
+    if (bandana) {
+      bandana.position.set(...spec.bandanaPos);
+      bandana.scale.set(...spec.bandanaScale);
+    }
+    const bowtie = this.accessoryGroups.get('bowtie');
+    if (bowtie) {
+      bowtie.position.set(...spec.bowtiePos);
+    }
+    const goggles = this.accessoryGroups.get('goggles');
+    if (goggles) {
+      goggles.position.set(...spec.gogglesPos);
+      goggles.scale.setScalar(spec.gogglesScale);
+    }
+    const propeller = this.accessoryGroups.get('propeller');
+    if (propeller) {
+      propeller.position.set(...spec.propellerPos);
+      propeller.scale.setScalar(spec.propellerScale);
+    }
+    const crown = this.accessoryGroups.get('crown');
+    if (crown) {
+      crown.position.set(...spec.crownPos);
+      crown.scale.setScalar(spec.crownScale);
+    }
+
+    // Rocket & Bubble Shield anchors
+    this.acmeRocketGroup.position.set(...spec.rocketPos);
+    this.acmeRocketGroup.scale.set(...spec.rocketScale);
+    this.bubbleShieldGroup.position.y = spec.bubbleCenterY;
+  }
+
+  public getBreedDebugState(): {
+    breedId: DogBreedId;
+    earStyle: BreedEarStyle;
+    tailStyle: BreedTailStyle;
+    headBasePos: [number, number, number];
+    rocketPos: [number, number, number];
+    burrowTailVisibleStyle: BreedTailStyle | null;
+    accessoryAnchorCount: number;
+    huskyIrisVisible: boolean;
+  } {
+    let burrowTailVisibleStyle: BreedTailStyle | null = null;
+    for (const style of ['rat', 'nub', 'donut', 'stub', 'plume'] as const) {
+      if (this.burrowTailStyleGroups[style].visible) {
+        burrowTailVisibleStyle = style;
+        break;
+      }
+    }
+    return {
+      breedId: this.currentBreed,
+      earStyle: this.earAnimMode,
+      tailStyle: BREED_3D_SPECS[this.currentBreed].tailStyle,
+      headBasePos: [this.breedHeadPos.x, this.breedHeadPos.y, this.breedHeadPos.z],
+      rocketPos: [
+        this.acmeRocketGroup.position.x,
+        this.acmeRocketGroup.position.y,
+        this.acmeRocketGroup.position.z,
+      ],
+      burrowTailVisibleStyle,
+      accessoryAnchorCount: this.accessoryGroups.size,
+      huskyIrisVisible: this.eyeIrisMeshes.every((m) => m.visible),
+    };
+  }
+
+  private setHeadPosition(dx = 0, dy = 0, dz = 0): void {
+    this.headGroup.position.set(
+      this.breedHeadPos.x + dx,
+      this.breedHeadPos.y + dy,
+      this.breedHeadPos.z + dz
+    );
+  }
+
+  private setEarRotations(
+    lx: number,
+    ly: number,
+    lz: number,
+    rx: number,
+    ry: number,
+    rz: number
+  ): void {
+    if (this.earAnimMode === 'floppy') {
+      this.leftEarPivot.rotation.set(lx, ly, lz);
+      this.rightEarPivot.rotation.set(rx, ry, rz);
+      return;
+    }
+    // Upright/bat ears stay perked cleanly without folding downward through the skull
+    const scale = this.earAnimMode === 'bat' ? 0.34 : 0.42;
+    this.leftEarPivot.rotation.set(
+      Math.max(-0.22, Math.min(0.45, (lx - 0.18) * scale)),
+      ly * 0.5,
+      Math.max(-0.75, Math.min(0.28, (lz + 0.18) * scale))
+    );
+    this.rightEarPivot.rotation.set(
+      Math.max(-0.22, Math.min(0.45, (rx - 0.18) * scale)),
+      ry * 0.5,
+      Math.max(-0.28, Math.min(0.75, (rz - 0.18) * scale))
+    );
+  }
+
   public setJumpHeight(posY: number): void {
     const scale = Math.max(0.35, 1 - posY * 0.22);
     this.groundShadow.scale.setScalar(scale);
@@ -995,9 +1867,9 @@ export class Totoro {
   }
 
   private resetNosePose(): void {
-    this.noseMesh.position.set(0, -0.005, -0.47);
-    this.noseMesh.scale.set(1.18, 0.86, 0.92);
-    this.noseGlint.position.set(-0.022, 0.022, -0.525);
+    this.noseMesh.position.copy(this.breedNosePos);
+    this.noseMesh.scale.copy(this.breedNoseScale);
+    this.noseGlint.position.copy(this.breedNoseGlintPos);
   }
 
   public getIceSkatingVisualState(): {
@@ -1045,7 +1917,7 @@ export class Totoro {
     this.bodyGroup.position.set(0, 0.14 + breathe, 0);
     this.bodyGroup.rotation.set(0.42, 0, 0);
 
-    this.headGroup.position.set(0, 0.70, -0.54);
+    this.setHeadPosition(0, 0.01, 0);
     this.headGroup.rotation.set(-0.34 + Math.sin(t * 2.1) * 0.04, 0, Math.sin(t * 1.4) * 0.07);
 
     this.frontLeftLeg.rotation.set(-0.42, 0, 0.06);
@@ -1057,8 +1929,7 @@ export class Totoro {
     this.tailPivot.rotation.set(0.18, wag, 0);
     this.tailTipPivot.rotation.set(0, wag * 0.55, 0);
     const earTwitch = Math.sin(t * 3.5) * 0.08;
-    this.leftEarPivot.rotation.set(0.08, 0, -0.14 - earTwitch);
-    this.rightEarPivot.rotation.set(0.08, 0, 0.14 + earTwitch);
+    this.setEarRotations(0.08, 0, -0.14 - earTwitch, 0.08, 0, 0.14 + earTwitch);
   }
 
   public setPoseIntroDash(t: number): void {
@@ -1081,7 +1952,7 @@ export class Totoro {
     this.squashPivot.scale.set(0.92, 1.06, 1.12);
     this.bodyGroup.position.set(0, Math.abs(Math.sin(t * 24)) * 0.12, 0);
     this.bodyGroup.rotation.set(-0.08, 0, 0);
-    this.headGroup.position.set(0, 0.69, -0.54);
+    this.setHeadPosition(0, 0, 0);
     this.headGroup.rotation.set(0.08, 0, 0);
 
     const stride = Math.sin(t * 26) * 0.95;
@@ -1090,8 +1961,7 @@ export class Totoro {
     this.backLeftLeg.rotation.set(-stride, 0, 0);
     this.backRightLeg.rotation.set(stride, 0, 0);
 
-    this.leftEarPivot.rotation.set(0.72, 0, -0.28);
-    this.rightEarPivot.rotation.set(0.72, 0, 0.28);
+    this.setEarRotations(0.72, 0, -0.28, 0.72, 0, 0.28);
     const wag = Math.sin(t * 18) * 0.45;
     this.tailPivot.rotation.set(-0.22, wag, 0);
     this.tailTipPivot.rotation.set(0, wag * 0.5, 0);
@@ -1120,11 +1990,10 @@ export class Totoro {
     this.bodyGroup.position.set(0, 0.22 + bounce, 0);
     this.bodyGroup.rotation.set(0.12, 0, 0);
 
-    this.headGroup.position.set(0, 0.72, -0.52);
+    this.setHeadPosition(0, 0.03, 0.02);
     this.headGroup.rotation.set(-0.15, Math.sin(pop * Math.PI * 0.5) * 1.45, 0.15);
 
-    this.leftEarPivot.rotation.set(0.35, 0, -2.35);
-    this.rightEarPivot.rotation.set(0.35, 0, 2.35);
+    this.setEarRotations(0.35, 0, -2.35, 0.35, 0, 2.35);
 
     const spin = t * 42;
     this.frontLeftLeg.rotation.set(spin, 0, 0);
@@ -1248,7 +2117,7 @@ export class Totoro {
       const hoverOsc = Math.sin(this.rocketPhase * 0.22) * 0.05;
       this.bodyGroup.position.set(0, 0.08 + hoverOsc, 0);
       this.bodyGroup.rotation.set(-0.08, 0, -laneVelocity * 0.045);
-      this.headGroup.position.set(0, 0.69, -0.58);
+      this.setHeadPosition(0, 0, -0.04);
       this.headGroup.rotation.set(0.12, 0, -laneVelocity * 0.03);
 
       // Heroic Superman-dachshund flight pose: front paws stretched ahead, hind paws streamlined back
@@ -1259,8 +2128,14 @@ export class Totoro {
 
       // Ears streaming back in the slipstream
       const earFlutter = Math.sin(this.rocketPhase * 0.9) * 0.18;
-      this.leftEarPivot.rotation.set(1.18 + earFlutter, 0, -0.45 - Math.abs(earFlutter) * 0.5);
-      this.rightEarPivot.rotation.set(1.18 - earFlutter, 0, 0.45 + Math.abs(earFlutter) * 0.5);
+      this.setEarRotations(
+        1.18 + earFlutter,
+        0,
+        -0.45 - Math.abs(earFlutter) * 0.5,
+        1.18 - earFlutter,
+        0,
+        0.45 + Math.abs(earFlutter) * 0.5
+      );
 
       const wag = Math.sin(this.rocketPhase * 0.65) * 0.35;
       this.tailPivot.rotation.set(-0.28, wag, 0);
@@ -1288,7 +2163,7 @@ export class Totoro {
       this.isIceSkatingVisual = false;
       this.bodyGroup.position.set(0, -0.05, 0);
       this.bodyGroup.rotation.set(0.02, 0, -laneVelocity * 0.025);
-      this.headGroup.position.set(0, 0.58, -0.60);
+      this.setHeadPosition(0, -0.11, -0.06);
       this.headGroup.rotation.set(0.08, 0, 0);
 
       this.frontLeftLeg.rotation.set(-1.35, 0, 0.18);
@@ -1296,8 +2171,7 @@ export class Totoro {
       this.backLeftLeg.rotation.set(1.38, 0, 0.22);
       this.backRightLeg.rotation.set(1.38, 0, -0.22);
 
-      this.leftEarPivot.rotation.set(1.25, 0, -0.45);
-      this.rightEarPivot.rotation.set(1.25, 0, 0.45);
+      this.setEarRotations(1.25, 0, -0.45, 1.25, 0, 0.45);
       const wag = Math.sin(this.runPhase * 1.4) * 0.2;
       this.tailPivot.rotation.set(-0.35, wag, 0);
       this.tailTipPivot.rotation.set(0, wag * 0.4, 0);
@@ -1309,7 +2183,7 @@ export class Totoro {
         const flapAmp = 0.42 + glideFlapBoost * 0.35;
         this.bodyGroup.position.set(0, 0.08 + flap * 0.03, 0);
         this.bodyGroup.rotation.set(-0.08, 0, -laneVelocity * 0.04);
-        this.headGroup.position.set(0, 0.72, -0.56);
+        this.setHeadPosition(0, 0.03, -0.02);
         this.headGroup.rotation.set(0.06, 0, -laneVelocity * 0.02);
 
         // Outstretched joyful soaring superdog paws
@@ -1319,15 +2193,21 @@ export class Totoro {
         this.backRightLeg.rotation.set(1.16, 0, -0.16);
 
         // Airplane-wing floppy ear flap
-        this.leftEarPivot.rotation.set(0.22, 0.18, -1.48 - flap * flapAmp);
-        this.rightEarPivot.rotation.set(0.22, -0.18, 1.48 + flap * flapAmp);
+        this.setEarRotations(
+          0.22,
+          0.18,
+          -1.48 - flap * flapAmp,
+          0.22,
+          -0.18,
+          1.48 + flap * flapAmp
+        );
         const wag = Math.sin(this.runPhase * 1.4) * 0.35;
         this.tailPivot.rotation.set(-0.08, wag, 0);
         this.tailTipPivot.rotation.set(0, wag * 0.45, 0);
       } else {
         this.bodyGroup.position.set(0, 0.06, 0);
         this.bodyGroup.rotation.set(-0.18, 0, -laneVelocity * 0.03);
-        this.headGroup.position.set(0, 0.70, -0.54);
+        this.setHeadPosition(0, 0.01, 0);
         this.headGroup.rotation.set(0.12, 0, 0);
 
         this.frontLeftLeg.rotation.set(-0.78, 0, 0.08);
@@ -1337,8 +2217,7 @@ export class Totoro {
 
         const earLift = mood === 'panicked' ? -1.45 : -0.62;
         const earSweep = mood === 'panicked' ? 0.95 : 0.42;
-        this.leftEarPivot.rotation.set(earSweep, 0, earLift);
-        this.rightEarPivot.rotation.set(earSweep, 0, -earLift);
+        this.setEarRotations(earSweep, 0, earLift, earSweep, 0, -earLift);
         const wag = Math.sin(this.runPhase) * 0.3;
         this.tailPivot.rotation.set(-0.2, wag, 0);
         this.tailTipPivot.rotation.set(0, wag * 0.5, 0);
@@ -1357,7 +2236,7 @@ export class Totoro {
         sway * 0.18,
         sway * 0.26 - laneVelocity * 0.045
       );
-      this.headGroup.position.set(sway * 0.05, 0.72, -0.54);
+      this.setHeadPosition(sway * 0.05, 0.03, 0);
       this.headGroup.rotation.set(
         0.10 + Math.sin(skate * 2.2) * 0.06,
         -sway * 0.22,
@@ -1371,18 +2250,16 @@ export class Totoro {
       this.backRightLeg.rotation.set(windmill * 1.05 + 0.32, 0, -0.52 - Math.abs(sway) * 0.20);
 
       // Asymmetrical flopping ears whipping out sideways with each slide
-      this.leftEarPivot.rotation.set(
+      this.setEarRotations(
         0.35 + Math.abs(sway) * 0.38,
         0,
-        -0.78 - Math.max(0, sway) * 0.65
-      );
-      this.rightEarPivot.rotation.set(
+        -0.78 - Math.max(0, sway) * 0.65,
         0.35 + Math.abs(sway) * 0.38,
         0,
         0.78 + Math.max(0, -sway) * 0.65
       );
 
-      // Helicopter balance spin on the tapered dachshund rat tail!
+      // Helicopter balance spin on the tail!
       const tailSpin = skate * 2.6;
       this.tailPivot.rotation.set(
         -0.18 + Math.sin(tailSpin) * 0.36,
@@ -1406,7 +2283,7 @@ export class Totoro {
         mood === 'excited' || zoomiesActive || barkActive ? Math.sin(this.runPhase * 0.8) * 0.08 : 0;
       const headGlance =
         mood === 'nervous' && !zoomiesActive ? Math.sin(this.runPhase * 0.28) * 0.22 : 0;
-      this.headGroup.position.set(0, 0.69 + bounce * 0.35, -0.54);
+      this.setHeadPosition(0, bounce * 0.35, 0);
       this.headGroup.rotation.set(
         -Math.cos(this.runPhase) * 0.06 + headBob,
         headGlance,
@@ -1426,8 +2303,7 @@ export class Totoro {
             : 0.25 + Math.abs(gallop) * 0.52;
       this.earLag += (targetEarFlap - this.earLag) * Math.min(1, dt * 14);
       const sweepPitch = mood === 'panicked' && !zoomiesActive ? 1.15 : mood === 'nervous' && !zoomiesActive ? 0.78 : 0.52;
-      this.leftEarPivot.rotation.set(sweepPitch, 0, -0.26 - this.earLag);
-      this.rightEarPivot.rotation.set(sweepPitch, 0, 0.26 + this.earLag);
+      this.setEarRotations(sweepPitch, 0, -0.26 - this.earLag, sweepPitch, 0, 0.26 + this.earLag);
 
       const wagSpeed = zoomiesActive ? 2.2 : mood === 'excited' || barkActive ? 1.9 : mood === 'happy' ? 1.45 : 0.9;
       const wagAmp = zoomiesActive ? 0.72 : mood === 'excited' || barkActive ? 0.65 : mood === 'happy' ? 0.48 : 0.14;
@@ -1442,22 +2318,31 @@ export class Totoro {
       : barkPulseStrength;
     if (sustainedBark > 0.01) {
       this.headGroup.rotation.x += sustainedBark * 0.32;
-      this.leftEarPivot.rotation.x += sustainedBark * 0.4;
-      this.leftEarPivot.rotation.z -= sustainedBark * 0.22;
-      this.rightEarPivot.rotation.x += sustainedBark * 0.4;
-      this.rightEarPivot.rotation.z += sustainedBark * 0.22;
+      const earScale = this.earAnimMode === 'floppy' ? 1 : 0.4;
+      this.leftEarPivot.rotation.x += sustainedBark * 0.4 * earScale;
+      this.leftEarPivot.rotation.z -= sustainedBark * 0.22 * earScale;
+      this.rightEarPivot.rotation.x += sustainedBark * 0.4 * earScale;
+      this.rightEarPivot.rotation.z += sustainedBark * 0.22 * earScale;
     }
 
     if (slowmoActive) {
       this.sniffPhase += dt * 34;
       const sniffBob = Math.sin(this.sniffPhase) * 0.024;
-      this.noseMesh.position.set(0, -0.005 + sniffBob, -0.47);
-      this.noseMesh.scale.set(
-        1.18 + Math.sin(this.sniffPhase) * 0.12,
-        0.86 - Math.sin(this.sniffPhase) * 0.08,
-        0.92 + Math.cos(this.sniffPhase) * 0.08
+      this.noseMesh.position.set(
+        this.breedNosePos.x,
+        this.breedNosePos.y + sniffBob,
+        this.breedNosePos.z
       );
-      this.noseGlint.position.set(-0.022, 0.022 + sniffBob, -0.525);
+      this.noseMesh.scale.set(
+        this.breedNoseScale.x + Math.sin(this.sniffPhase) * 0.12,
+        this.breedNoseScale.y - Math.sin(this.sniffPhase) * 0.08,
+        this.breedNoseScale.z + Math.cos(this.sniffPhase) * 0.08
+      );
+      this.noseGlint.position.set(
+        this.breedNoseGlintPos.x,
+        this.breedNoseGlintPos.y + sniffBob,
+        this.breedNoseGlintPos.z
+      );
       this.headGroup.rotation.x -= 0.06 + Math.sin(this.sniffPhase * 0.5) * 0.05;
     } else {
       this.resetNosePose();
@@ -1542,11 +2427,17 @@ export class Totoro {
     this.bodyGroup.position.set(0, 0.06 + impactHop, 0.12);
     this.bodyGroup.rotation.set(0.08, squirm * 0.22, squirm * 0.10);
 
-    this.headGroup.position.set(0, 0.64, -0.54);
+    this.setHeadPosition(0, -0.05, 0);
     this.headGroup.rotation.set(-0.34, squirm * 0.34, squirm * -0.08);
 
-    this.leftEarPivot.rotation.set(0.55, 0, -1.35 + squirm * 0.24);
-    this.rightEarPivot.rotation.set(0.55, 0, 1.35 - squirm * 0.24);
+    this.setEarRotations(
+      0.55,
+      0,
+      -1.35 + squirm * 0.24,
+      0.55,
+      0,
+      1.35 - squirm * 0.24
+    );
 
     // Paws splayed out scrambling inside the clear net
     this.frontLeftLeg.rotation.set(-0.85 + scramble * 0.45, 0, 0.42);
@@ -1572,10 +2463,9 @@ export class Totoro {
     this.squashPivot.scale.set(1, 1, 1);
     this.bodyGroup.position.set(0, 0, 0);
     this.bodyGroup.rotation.set(0, 0, 0);
-    this.headGroup.position.set(0, 0.69, -0.54);
+    this.setHeadPosition(0, 0, 0);
     this.headGroup.rotation.set(0, 0, 0);
-    this.leftEarPivot.rotation.set(0.18, 0, -0.22);
-    this.rightEarPivot.rotation.set(0.18, 0, 0.22);
+    this.setEarRotations(0.18, 0, -0.22, 0.18, 0, 0.22);
     this.frontLeftLeg.rotation.set(0, 0, 0);
     this.frontRightLeg.rotation.set(0, 0, 0);
     this.backLeftLeg.rotation.set(0, 0, 0);
@@ -1655,11 +2545,17 @@ export class Totoro {
     );
     this.bodyGroup.rotation.set(0.06 * env - crouchReady * 0.9, bodyRoll * 0.4, bodyRoll);
 
-    this.headGroup.position.set(0, 0.69 + dropSettle * 0.5, -0.54);
+    this.setHeadPosition(0, dropSettle * 0.5, 0);
     this.headGroup.rotation.set(-0.08 * env, headYaw, headRoll);
 
-    this.leftEarPivot.rotation.set(0.28 + 0.35 * env, 0, -0.26 - Math.max(-0.5, earWhip));
-    this.rightEarPivot.rotation.set(0.28 + 0.35 * env, 0, 0.26 - Math.min(0.5, earWhip));
+    this.setEarRotations(
+      0.28 + 0.35 * env,
+      0,
+      -0.26 - Math.max(-0.5, earWhip),
+      0.28 + 0.35 * env,
+      0,
+      0.26 - Math.min(0.5, earWhip)
+    );
 
     // Sturdy braced paws during the shake-off
     this.frontLeftLeg.rotation.set(-0.18 * env, 0, 0.14 * env);
@@ -1725,11 +2621,17 @@ export class Totoro {
       this.bodyGroup.position.set(0, 0.06 * w, 0);
       this.bodyGroup.rotation.set(0.18 * w, -0.06 * w, -0.14 * w);
 
-      this.headGroup.position.set(0.03 * w, 0.67, -0.54);
+      this.setHeadPosition(0.03 * w, -0.02, 0);
       this.headGroup.rotation.set(0.08 * w, -0.18 * w, 0.28 * w);
 
-      this.leftEarPivot.rotation.set(0.18, 0, -0.22 - 0.10 * w);
-      this.rightEarPivot.rotation.set(0.28 + scratchOsc * 0.20 * w, 0, 0.34 + Math.abs(scratchOsc) * 0.28 * w);
+      this.setEarRotations(
+        0.18,
+        0,
+        -0.22 - 0.10 * w,
+        0.28 + scratchOsc * 0.20 * w,
+        0,
+        0.34 + Math.abs(scratchOsc) * 0.28 * w
+      );
 
       this.frontLeftLeg.rotation.set(-0.22 * w, 0, 0.08 * w);
       this.frontRightLeg.rotation.set(-0.18 * w, 0, -0.08 * w);
@@ -1750,11 +2652,17 @@ export class Totoro {
       this.bodyGroup.position.set(0, hopY, 0);
       this.bodyGroup.rotation.set(-0.08 * env, 0, shake * 0.25);
 
-      this.headGroup.position.set(0, 0.69, -0.54);
+      this.setHeadPosition(0, 0, 0);
       this.headGroup.rotation.set(0.06 * env, shake * 0.4, shake);
 
-      this.leftEarPivot.rotation.set(0.32, 0, -0.26 - Math.abs(shake) * 0.75);
-      this.rightEarPivot.rotation.set(0.32, 0, 0.26 + Math.abs(shake) * 0.75);
+      this.setEarRotations(
+        0.32,
+        0,
+        -0.26 - Math.abs(shake) * 0.75,
+        0.32,
+        0,
+        0.26 + Math.abs(shake) * 0.75
+      );
 
       this.frontLeftLeg.rotation.set(-0.35 * env, 0, 0);
       this.frontRightLeg.rotation.set(-0.35 * env, 0, 0);
@@ -1794,14 +2702,13 @@ export class Totoro {
       this.squashPivot.scale.set(0.94, 1.08, 0.96);
       this.bodyGroup.position.set(0, 0.06 + beatOsc * 0.03, 0);
       this.bodyGroup.rotation.set(-0.16, 0, 0);
-      this.headGroup.position.set(0, 0.70, -0.54);
+      this.setHeadPosition(0, 0.01, 0);
       this.headGroup.rotation.set(0.10, 0, 0);
       this.frontLeftLeg.rotation.set(-0.75, 0, 0.08);
       this.frontRightLeg.rotation.set(-0.62, 0, -0.08);
       this.backLeftLeg.rotation.set(0.84, 0, 0.08);
       this.backRightLeg.rotation.set(0.94, 0, -0.08);
-      this.leftEarPivot.rotation.set(0.42, 0, -0.62 - earBob);
-      this.rightEarPivot.rotation.set(0.42, 0, 0.62 + earBob);
+      this.setEarRotations(0.42, 0, -0.62 - earBob, 0.42, 0, 0.62 + earBob);
       const wag = Math.sin(p * Math.PI * 8) * 0.32;
       this.tailPivot.rotation.set(-0.2, wag, 0);
       this.tailTipPivot.rotation.set(0, wag * 0.5, 0);
@@ -1811,14 +2718,20 @@ export class Totoro {
     this.squashPivot.scale.set(1 + beatOsc * 0.06, 1 - beatOsc * 0.06, 1 + beatOsc * 0.04);
     this.bodyGroup.position.set(0, beatOsc * 0.06, 0);
     this.bodyGroup.rotation.set(0.06 * beatOsc, 0, 0);
-    this.headGroup.position.set(0, 0.69 + beatOsc * 0.03, -0.54);
+    this.setHeadPosition(0, beatOsc * 0.03, 0);
     this.headGroup.rotation.set(-0.08 * beatOsc, 0, 0);
     this.frontLeftLeg.rotation.set(-0.28 * beatOsc, 0, 0);
     this.frontRightLeg.rotation.set(-0.28 * beatOsc, 0, 0);
     this.backLeftLeg.rotation.set(0.26 * beatOsc, 0, 0);
     this.backRightLeg.rotation.set(0.26 * beatOsc, 0, 0);
-    this.leftEarPivot.rotation.set(0.22 + beatOsc * 0.14, 0, -0.24 - beatOsc * 0.18);
-    this.rightEarPivot.rotation.set(0.22 + beatOsc * 0.14, 0, 0.24 + beatOsc * 0.18);
+    this.setEarRotations(
+      0.22 + beatOsc * 0.14,
+      0,
+      -0.24 - beatOsc * 0.18,
+      0.22 + beatOsc * 0.14,
+      0,
+      0.24 + beatOsc * 0.18
+    );
     const wag = Math.sin(p * Math.PI * 9) * 0.48;
     this.tailPivot.rotation.set(-0.18, wag, 0);
     this.tailTipPivot.rotation.set(0, wag * 0.5, 0);

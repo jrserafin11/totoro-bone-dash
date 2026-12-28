@@ -1354,17 +1354,21 @@ div.picker-option.power-card.is-locked {
 /* CLOSET / WARDROBE MODAL */
 .closet-card {
   width: min(520px, 100%);
-  max-height: 90vh;
+  max-height: min(88vh, 660px);
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 18px;
+  padding: 16px 16px 14px;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .closet-wallet {
   display: flex;
   justify-content: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .wallet-chip {
@@ -1377,13 +1381,178 @@ div.picker-option.power-card.is-locked {
   font-variant-numeric: tabular-nums;
 }
 
+.closet-modal-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 4px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: #ede9fe;
+  box-shadow: inset 0 2px 0 rgba(24, 24, 27, 0.08);
+  flex-shrink: 0;
+}
+
+.closet-tab-btn {
+  border: 2.5px solid transparent;
+  border-radius: 10px;
+  padding: 7px 8px;
+  background: transparent;
+  color: #4c3f68;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.1s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.closet-tab-btn.is-active {
+  background: linear-gradient(180deg, #ffe066 0%, #fbbf24 100%);
+  color: var(--ink);
+  border-color: var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.closet-tab-btn:active {
+  transform: translateY(1px);
+}
+
+.dogs-roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 4px 6px 2px;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.dog-breed-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 10px 9px;
+  background: #fffdf5;
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.dog-breed-card.is-equipped {
+  background: #fff7cc;
+}
+
+.dog-breed-card.is-locked {
+  background: #f3eff7;
+}
+
+.dog-top-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dog-breed-preview {
+  width: 54px;
+  height: 54px;
+  flex-shrink: 0;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: radial-gradient(circle at 35% 30%, #fffdf5 0%, #e0f2fe 100%);
+  box-shadow: 0 3px 0 var(--ink);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.dog-breed-preview svg {
+  width: 48px;
+  height: 48px;
+  display: block;
+}
+
+.dog-breed-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.dog-breed-title-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dog-breed-name {
+  font-size: 14.5px;
+  font-weight: 900;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+.dog-breed-sub {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #5c5174;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.dog-breed-flavor {
+  font-size: 11px;
+  font-weight: 700;
+  color: #463c5c;
+  line-height: 1.25;
+  margin-top: 2px;
+}
+
+.dog-breed-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.dog-breed-actions .ci-btn {
+  flex: 1 1 130px;
+  min-width: 0;
+  width: auto;
+  white-space: nowrap;
+}
+
+.dog-breed-card .dog-test-btn {
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 6px 9px;
+  font-size: 10px;
+  line-height: 1.15;
+}
+
 .closet-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  max-height: 52vh;
-  padding: 2px;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 4px 6px 2px;
+  box-sizing: border-box;
   text-align: left;
 }
 

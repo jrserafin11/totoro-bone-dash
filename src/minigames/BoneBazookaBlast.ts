@@ -15,9 +15,47 @@ import {
   BAZOOKA_STREAK_BONUS,
   BAZOOKA_STREAK_MIN,
   BAZOOKA_TARGET_SCORE,
+  getDogBreedDef,
 } from '../game/config';
-import type { BiomeId } from '../game/types';
+import type { BiomeId, DogBreedId } from '../game/types';
 import type { MinigameHandle, MinigameModule, MinigameResult } from './MinigameHost';
+
+export function getBazookaBreedStyle(breedId: DogBreedId = 'dachshund'): {
+  id: DogBreedId;
+  primary: string;
+  secondary: string;
+  accent: string;
+  innerEar: string;
+  muzzle: string;
+  earStyle: 'floppy' | 'upright' | 'bat';
+  tailStyle: 'rat' | 'nub' | 'donut' | 'stub' | 'plume';
+  eyeIrisColor?: string;
+  shortSnout: boolean;
+} {
+  const def = getDogBreedDef(breedId);
+  const innerEar =
+    breedId === 'corgi'
+      ? '#f6b2a6'
+      : breedId === 'shiba'
+        ? '#f4c49c'
+        : breedId === 'frenchie'
+          ? '#f2a7b0'
+          : breedId === 'husky'
+            ? '#e6bcc4'
+            : '#c57d47';
+  return {
+    id: def.id,
+    primary: def.coatPrimary,
+    secondary: def.coatSecondary,
+    accent: def.coatAccent,
+    innerEar,
+    muzzle: breedId === 'frenchie' ? '#25232b' : def.coatSecondary,
+    earStyle: def.earStyle,
+    tailStyle: def.tailStyle,
+    eyeIrisColor: def.eyeIrisColor,
+    shortSnout: breedId === 'frenchie',
+  };
+}
 
 export type BazookaTargetKind = 'catcher' | 'golden' | 'bomb';
 export type BazookaPhase = 'lead_in' | 'playing' | 'ended';
@@ -92,6 +130,7 @@ export interface BazookaSmokeRing {
 }
 
 export interface BoneBazookaState {
+  breedId: DogBreedId;
   score: number;
   targetScore: number;
   bonusBonesEarned: number;
@@ -162,8 +201,9 @@ function clampRange(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
-export function createBazookaState(): BoneBazookaState {
+export function createBazookaState(breedId: DogBreedId = 'dachshund'): BoneBazookaState {
   return {
+    breedId,
     score: 0,
     targetScore: BAZOOKA_TARGET_SCORE,
     bonusBonesEarned: 0,
@@ -1640,6 +1680,7 @@ function drawTotoroBazooka(
   h: number,
   state: BoneBazookaState
 ): void {
+  const breedStyle = getBazookaBreedStyle(state.breedId);
   const scale = Math.min(w, h * 0.85) / 410;
   const lineW = Math.max(2.3, 3.0 * scale);
   const isJackpot = state.phase === 'ended' && state.endReason === 'jackpot';
@@ -1702,8 +1743,9 @@ function drawTotoroBazooka(
   ctx.rotate(bodyTilt);
   ctx.scale(squashX, squashY);
 
-  // Thin, pronounced tapered black-and-tan dachshund "rat tail" wagging at rear
+  // Breed-matched wagging tail at rear (preserves TNT soot bristling gag!)
   const tailSide = state.totoroLean > 0.15 ? -1 : 1;
+  const coatFill = sootRatio > 0 ? '#2b2d34' : breedStyle.primary;
   ctx.save();
   ctx.translate(tailSide * 20 * scale, -3 * scale);
   ctx.rotate(tailSide * (0.34 + tailWag * 0.85));
@@ -1720,30 +1762,79 @@ function drawTotoroBazooka(
     ctx.lineTo(tailSide * 4 * scale, -26 * scale);
     ctx.lineTo(tailSide * 6 * scale, 4 * scale);
     ctx.closePath();
+    ctx.fillStyle = coatFill;
+    ctx.fill();
+    ctx.lineWidth = lineW * 0.85;
+    ctx.strokeStyle = '#18181b';
+    ctx.stroke();
+  } else if (breedStyle.tailStyle === 'nub') {
+    ctx.fillStyle = coatFill;
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = lineW * 0.85;
+    ctx.beginPath();
+    ctx.ellipse(tailSide * 8 * scale, -10 * scale, 12 * scale, 10 * scale, tailSide * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = breedStyle.secondary;
+    ctx.beginPath();
+    ctx.arc(tailSide * 13 * scale, -13 * scale, 6.5 * scale, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (breedStyle.tailStyle === 'donut') {
+    ctx.fillStyle = coatFill;
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = lineW * 0.85;
+    ctx.beginPath();
+    ctx.arc(tailSide * 10 * scale, -20 * scale, 16 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = breedStyle.secondary;
+    ctx.beginPath();
+    ctx.arc(tailSide * 10 * scale, -20 * scale, 8 * scale, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (breedStyle.tailStyle === 'stub') {
+    ctx.fillStyle = coatFill;
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = lineW * 0.85;
+    ctx.beginPath();
+    ctx.ellipse(tailSide * 7 * scale, -8 * scale, 8.5 * scale, 7 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (breedStyle.tailStyle === 'plume') {
+    ctx.fillStyle = coatFill;
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = lineW * 0.85;
+    ctx.beginPath();
+    ctx.ellipse(tailSide * 18 * scale, -30 * scale, 14 * scale, 28 * scale, tailSide * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = breedStyle.secondary;
+    ctx.beginPath();
+    ctx.ellipse(tailSide * 22 * scale, -38 * scale, 9 * scale, 18 * scale, tailSide * 0.38, 0, Math.PI * 2);
+    ctx.fill();
   } else {
     ctx.beginPath();
     ctx.moveTo(-5 * scale, 1 * scale);
     ctx.quadraticCurveTo(tailSide * 21 * scale, -18 * scale, tailSide * 32 * scale, -58 * scale);
     ctx.quadraticCurveTo(tailSide * 14 * scale, -24 * scale, 6 * scale, 4 * scale);
     ctx.closePath();
+    ctx.fillStyle = coatFill;
+    ctx.fill();
+    ctx.lineWidth = lineW * 0.85;
+    ctx.strokeStyle = '#18181b';
+    ctx.stroke();
+    // Subtle secondary underside base accent
+    ctx.fillStyle = breedStyle.secondary;
+    ctx.beginPath();
+    ctx.ellipse(tailSide * 5 * scale, -6 * scale, 4 * scale, 9 * scale, tailSide * 0.55, 0, Math.PI * 2);
+    ctx.fill();
   }
-  ctx.fillStyle = '#1f1f24';
-  ctx.fill();
-  ctx.lineWidth = lineW * 0.85;
-  ctx.strokeStyle = '#18181b';
-  ctx.stroke();
-  // Subtle tan underside base accent
-  ctx.fillStyle = '#d98236';
-  ctx.beginPath();
-  ctx.ellipse(tailSide * 5 * scale, -6 * scale, 4 * scale, 9 * scale, tailSide * 0.55, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 
-  // Stubby tan hind paws planted firmly below torso with ink toe ticks
+  // Stubby hind paws planted firmly below torso with ink toe ticks
   for (const sx of [-1, 1]) {
     const px = sx * 22 * scale;
     const py = 12 * scale;
-    ctx.fillStyle = '#d98236';
+    ctx.fillStyle = breedStyle.id === 'frenchie' ? breedStyle.primary : breedStyle.secondary;
     ctx.strokeStyle = '#18181b';
     ctx.lineWidth = lineW * 0.92;
     ctx.beginPath();
@@ -1760,8 +1851,8 @@ function drawTotoroBazooka(
     ctx.stroke();
   }
 
-  // Full chunky rounded black-and-tan dachshund torso
-  ctx.fillStyle = sootRatio > 0 ? '#2b2d34' : '#1f1f24';
+  // Full chunky rounded breed-matched torso
+  ctx.fillStyle = coatFill;
   ctx.strokeStyle = '#18181b';
   ctx.lineWidth = lineW;
   ctx.beginPath();
@@ -1773,21 +1864,21 @@ function drawTotoroBazooka(
   ctx.fill();
   ctx.stroke();
 
-  // Warm charcoal cel-highlight crescent so Totoro pops cleanly on dark Canyon mine floors
+  // Warm cel-highlight crescent
   ctx.fillStyle = 'rgba(255, 240, 210, 0.14)';
   ctx.beginPath();
   ctx.ellipse(-10 * scale, -12 * scale, 11 * scale, 17 * scale, -0.25, 0, Math.PI * 2);
   ctx.fill();
 
-  // Warm caramel-tan flank & chest patch accents
+  // Breed-matched flank & chest patch accents
   for (const sx of [-1, 1]) {
-    ctx.fillStyle = '#d98236';
+    ctx.fillStyle = breedStyle.secondary;
     ctx.beginPath();
     ctx.ellipse(sx * 24 * scale, -4 * scale, 6.5 * scale, 11 * scale, sx * 0.25, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Expressive turning head (peeks snout, brow & tan cheek when leaning left/right!)
+  // Expressive turning head (peeks snout, brow & cheek when leaning left/right!)
   const headX = state.totoroLean * 7 * scale;
   const headY = -46 * scale + recoil * 5 * scale;
   const headRot = state.totoroLean * 0.14 + headShake;
@@ -1800,24 +1891,30 @@ function drawTotoroBazooka(
   const peekStrength = Math.abs(state.totoroLean);
   if (peekStrength > 0.14) {
     const dir = Math.sign(state.totoroLean);
-    const snoutReach = (14 + peekStrength * 14) * scale;
-    ctx.fillStyle = '#d98236';
+    const snoutReach = ((breedStyle.shortSnout ? 9 : 14) + peekStrength * (breedStyle.shortSnout ? 8 : 14)) * scale;
+    ctx.fillStyle = breedStyle.muzzle;
     ctx.strokeStyle = '#18181b';
     ctx.lineWidth = lineW * 0.9;
     ctx.beginPath();
-    ctx.ellipse(dir * snoutReach, 2 * scale, 10 * scale, 7.5 * scale, dir * -0.1, 0, Math.PI * 2);
+    ctx.ellipse(dir * snoutReach, 2 * scale, (breedStyle.shortSnout ? 7.5 : 10) * scale, 7.5 * scale, dir * -0.1, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     // Glossy black nose tip
     drawOutlinedCircle(ctx, dir * (snoutReach + 7 * scale), 0, 4.2 * scale, '#111017', lineW * 0.65);
-    // Tan eyebrow & cheek dot peeking on turned side
-    ctx.fillStyle = '#f0a253';
+    // Eyebrow & cheek dot peeking on turned side
+    ctx.fillStyle = breedStyle.secondary;
     ctx.beginPath();
     ctx.ellipse(dir * (16 * scale), -11 * scale, 4.5 * scale, 2.8 * scale, dir * 0.3, 0, Math.PI * 2);
     ctx.fill();
-    // Shocked white eye peek during TNT soot gag
+    // Shocked white eye peek during TNT soot gag (with Husky ice-blue iris)
     if (sootRatio > 0) {
       drawOutlinedCircle(ctx, dir * (17 * scale), -4 * scale, 5.2 * scale, '#fff', lineW * 0.65);
+      if (breedStyle.eyeIrisColor) {
+        ctx.fillStyle = breedStyle.eyeIrisColor;
+        ctx.beginPath();
+        ctx.arc(dir * (18 * scale), -4 * scale, 3.2 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.fillStyle = '#18181b';
       ctx.beginPath();
       ctx.arc(dir * (18.5 * scale), -4 * scale, 2.0 * scale, 0, Math.PI * 2);
@@ -1826,37 +1923,81 @@ function drawTotoroBazooka(
   }
 
   // Head dome
-  drawOutlinedCircle(ctx, 0, 0, 26 * scale, sootRatio > 0 ? '#2b2d34' : '#1f1f24', lineW);
+  drawOutlinedCircle(ctx, 0, 0, 26 * scale, coatFill, lineW);
   // Subtle head rim highlight
   ctx.fillStyle = 'rgba(255, 240, 210, 0.16)';
   ctx.beginPath();
   ctx.ellipse(-7 * scale, -11 * scale, 9 * scale, 5 * scale, -0.4, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle tan cheek peeks on back-of-head collar line
+  // Subtle cheek peeks on back-of-head collar line
   for (const sx of [-1, 1]) {
-    ctx.fillStyle = '#d98236';
+    ctx.fillStyle = breedStyle.secondary;
     ctx.beginPath();
     ctx.arc(sx * 16 * scale, 13 * scale, 6.5 * scale, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Big floppy dachshund ears with inertia, recoil flap & victory lift
+  // Breed-matched ears with inertia, recoil flap & victory lift
   for (const side of [-1, 1]) {
     ctx.save();
-    ctx.translate(side * 21 * scale, -7 * scale);
-    const earSwing =
-      side * (0.34 + recoil * 0.28 + Math.sin(state.animTime * 4.5) * 0.04) +
-      state.earInertia * 0.65 +
-      side * victoryEarLift;
-    ctx.rotate(earSwing);
-    ctx.fillStyle = '#18181c';
-    ctx.strokeStyle = '#18181b';
-    ctx.lineWidth = lineW * 0.95;
-    ctx.beginPath();
-    ctx.ellipse(side * 5 * scale, 20 * scale, 10.5 * scale, 24 * scale, side * 0.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (breedStyle.earStyle === 'upright') {
+      ctx.translate(side * 16 * scale, -18 * scale);
+      const earSwing =
+        side * (0.14 + recoil * 0.12 + Math.sin(state.animTime * 4.5) * 0.03) +
+        state.earInertia * 0.35 +
+        side * victoryEarLift * 0.25;
+      ctx.rotate(earSwing);
+      ctx.fillStyle = coatFill;
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = lineW * 0.92;
+      ctx.beginPath();
+      ctx.moveTo(-side * 8 * scale, 6 * scale);
+      ctx.lineTo(side * 12 * scale, 2 * scale);
+      ctx.lineTo(side * 6 * scale, -26 * scale);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = breedStyle.innerEar;
+      ctx.beginPath();
+      ctx.moveTo(-side * 3 * scale, 3 * scale);
+      ctx.lineTo(side * 8 * scale, 0);
+      ctx.lineTo(side * 5 * scale, -17 * scale);
+      ctx.closePath();
+      ctx.fill();
+    } else if (breedStyle.earStyle === 'bat') {
+      ctx.translate(side * 19 * scale, -18 * scale);
+      const earSwing =
+        side * (0.20 + recoil * 0.10 + Math.sin(state.animTime * 4.5) * 0.03) +
+        state.earInertia * 0.3 +
+        side * victoryEarLift * 0.2;
+      ctx.rotate(earSwing);
+      ctx.fillStyle = coatFill;
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = lineW * 0.92;
+      ctx.beginPath();
+      ctx.ellipse(side * 4 * scale, -10 * scale, 12.5 * scale, 19 * scale, side * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = breedStyle.innerEar;
+      ctx.beginPath();
+      ctx.ellipse(side * 4 * scale, -9 * scale, 7.5 * scale, 12 * scale, side * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.translate(side * 21 * scale, -7 * scale);
+      const earSwing =
+        side * (0.34 + recoil * 0.28 + Math.sin(state.animTime * 4.5) * 0.04) +
+        state.earInertia * 0.65 +
+        side * victoryEarLift;
+      ctx.rotate(earSwing);
+      ctx.fillStyle = sootRatio > 0 ? '#2b2d34' : '#18181c';
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = lineW * 0.95;
+      ctx.beginPath();
+      ctx.ellipse(side * 5 * scale, 20 * scale, 10.5 * scale, 24 * scale, side * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -2155,7 +2296,7 @@ export function createBoneBazookaBlastMinigame(): MinigameModule {
     id: 'bone_bazooka_blast',
     label: 'Bone Bazooka Blast!',
     mount(ctx, complete): MinigameHandle {
-      const state = createBazookaState();
+      const state = createBazookaState(ctx.breedId ?? 'dachshund');
       const isPark = ctx.stageId === 'park';
       const isAlley = ctx.stageId === 'alley';
       const isAlps = ctx.stageId === 'alps';

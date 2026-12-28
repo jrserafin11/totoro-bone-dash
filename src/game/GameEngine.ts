@@ -143,11 +143,14 @@ import {
   advanceMissions,
   assignPowerToSlot,
   buyConsumablePack,
+  canAffordAnyClosetItem,
   consumeItem,
   ensureStageMissions,
+  equipDogBreedInProfile,
   formatMissionReward,
   grantTestConsumablePack,
   loadConsumableInventory,
+  loadDogRosterProfile,
   loadMissionState,
   loadPowerLoadoutProfile,
   loadStageProfile,
@@ -156,10 +159,12 @@ import {
   replaceCompletedMissions,
   rollFreshMissionSet,
   saveConsumableInventory,
+  saveDogRosterProfile,
   saveMissionState,
   savePowerLoadoutProfile,
   saveStageProfile,
   saveStampProfile,
+  unlockDogBreedInProfile,
   unlockPowerInProfile,
   unlockSlot2InProfile,
   upgradePowerInProfile,
@@ -172,6 +177,8 @@ import type {
   ConsumableId,
   ConsumableInventory,
   ConsumablePackQty,
+  DogBreedId,
+  DogRosterProfile,
   GameState,
   HudSnapshot,
   JunctionKind,
@@ -342,6 +349,7 @@ export class GameEngine {
   private currentBiome: BiomeId = 'park';
   private bestScore: number;
   private bank: TreatBank;
+  private dogRoster: DogRosterProfile;
   private missionState: MissionProgressState;
   private stampProfile: StampProfile;
 
@@ -513,6 +521,7 @@ export class GameEngine {
     this.stageProfile = loadStageProfile();
     this.bestScore = Number(localStorage.getItem(STORAGE_KEYS.bestScore) ?? '0') || 0;
     this.bank = this.loadSavedBank();
+    this.dogRoster = loadDogRosterProfile();
     this.missionState = loadMissionState(this.stageProfile.selected);
     this.stampProfile = loadStampProfile();
     this.qualityBudget = this.detectWebGLQualityBudget();
@@ -588,6 +597,7 @@ export class GameEngine {
     this.music = new MusicManager(this.sound);
 
     this.totoro = new Totoro();
+    this.totoro.setBreed(this.dogRoster.equipped);
     this.totoro.setAccessory(this.bank.equipped);
     this.scene.add(this.totoro.root);
 
@@ -637,6 +647,8 @@ export class GameEngine {
       onSelectStage: (stage) => this.selectStage(stage),
       onUnlockStage: (stage, instantTest) => this.unlockStage(stage, instantTest),
       onSelectAccessory: (id) => this.unlockOrEquipAccessory(id),
+      onEquipDogBreed: (id) => this.equipDogBreed(id),
+      onUnlockDogBreed: (id, instantTest) => this.unlockDogBreed(id, instantTest),
       onRollMissions: () => this.rollNewMissions(),
       onBoneTap: () => this.startIntroFromReady(),
       onToggleMute: () => {
@@ -1123,6 +1135,34 @@ export class GameEngine {
 
     this.sound.playCollectSalmon();
     this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private equipDogBreed(id: DogBreedId): void {
+    this.sound.unlock();
+    const res = equipDogBreedInProfile(this.dogRoster, id);
+    if (!res.ok) return;
+    this.dogRoster = res.profile;
+    saveDogRosterProfile(this.dogRoster);
+    this.totoro.setBreed(id);
+    this.sound.playCollectBone(3);
+    this.particles.spawnTreatBurst(new THREE.Vector3(0, 0.95, 0), 0xffd43b);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private unlockDogBreed(id: DogBreedId, instantTest = false): void {
+    this.sound.unlock();
+    const res = unlockDogBreedInProfile(this.dogRoster, id, this.bank.bones, instantTest);
+    if (!res.ok) return;
+    if (res.bonesSpent > 0) {
+      this.bank.bones = Math.max(0, this.bank.bones - res.bonesSpent);
+      this.saveBank();
+    }
+    this.dogRoster = res.profile;
+    saveDogRosterProfile(this.dogRoster);
+    this.totoro.setBreed(id);
+    this.sound.playCollectSalmon();
+    this.particles.spawnTreatBurst(new THREE.Vector3(0, 0.95, 0), 0xffd43b);
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
@@ -3722,7 +3762,8 @@ export class GameEngine {
           bankMult,
           this.sound,
           (result) => this.handleMinigameComplete(result),
-          preferredId
+          preferredId,
+          this.dogRoster.equipped
         );
       }
       return;
@@ -5619,9 +5660,7 @@ export class GameEngine {
           }
         : null;
 
-    const canAffordAnyUnlock = ACCESSORIES.some(
-      (a) => !this.bank.unlocked.includes(a.id) && this.canAffordAccessory(a)
-    );
+    const canAffordAnyUnlock = canAffordAnyClosetItem(this.bank, this.dogRoster);
 
     return {
       state: this.state,
@@ -5642,6 +5681,10 @@ export class GameEngine {
         subtitle: this.zoneBannerSubtitle,
       },
       bank: { ...this.bank, unlocked: [...this.bank.unlocked] },
+      dogRoster: {
+        unlocked: [...this.dogRoster.unlocked],
+        equipped: this.dogRoster.equipped,
+      },
       canAffordAnyUnlock,
       nextUnlock: this.buildNextUnlockSummary(),
       missions: this.missionState.missions.map((m) => ({ ...m })),

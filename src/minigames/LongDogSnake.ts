@@ -1,4 +1,5 @@
 import {
+  getDogBreedDef,
   SNAKE_DURATION_SEC,
   SNAKE_GRID_SIZE,
   SNAKE_JACKPOT_BONUS_BONES,
@@ -12,7 +13,49 @@ import {
   SNAKE_SWIPE_THRESHOLD_PX,
   SNAKE_TARGET_BONES,
 } from '../game/config';
+import type { DogBreedId } from '../game/types';
 import type { MinigameHandle, MinigameModule, MinigameResult } from './MinigameHost';
+
+export interface MinigameBreedVisualStyle {
+  id: DogBreedId;
+  primary: string;
+  secondary: string;
+  accent: string;
+  innerEar: string;
+  muzzle: string;
+  paw: string;
+  earStyle: 'floppy' | 'upright' | 'bat';
+  tailStyle: 'rat' | 'nub' | 'donut' | 'stub' | 'plume';
+  eyeIrisColor?: string;
+  shortSnout: boolean;
+}
+
+export function getSnakeBreedStyle(breedId: DogBreedId = 'dachshund'): MinigameBreedVisualStyle {
+  const def = getDogBreedDef(breedId);
+  const innerEar =
+    breedId === 'corgi'
+      ? '#f6b2a6'
+      : breedId === 'shiba'
+        ? '#f4c49c'
+        : breedId === 'frenchie'
+          ? '#f2a7b0'
+          : breedId === 'husky'
+            ? '#e6bcc4'
+            : '#c57d47';
+  return {
+    id: def.id,
+    primary: def.coatPrimary,
+    secondary: def.coatSecondary,
+    accent: def.coatAccent,
+    innerEar,
+    muzzle: breedId === 'frenchie' ? '#25232b' : def.coatSecondary,
+    paw: breedId === 'frenchie' ? def.coatPrimary : def.coatSecondary,
+    earStyle: def.earStyle,
+    tailStyle: def.tailStyle,
+    eyeIrisColor: def.eyeIrisColor,
+    shortSnout: breedId === 'frenchie',
+  };
+}
 
 export type SnakeDir = 'up' | 'down' | 'left' | 'right';
 
@@ -461,6 +504,7 @@ export function createLongDogSnakeMinigame(): MinigameModule {
       };
       resizeCanvas();
 
+      const breedStyle = getSnakeBreedStyle(ctx.breedId ?? 'dachshund');
       const sparkles: SparkleParticle[] = [];
       const popups: FloatingPopup[] = [];
       let paused = false;
@@ -920,7 +964,7 @@ export function createLongDogSnakeMinigame(): MinigameModule {
         }
         ctx2d.stroke();
 
-        // Wagging tail behind final segment
+        // Wagging breed-matched tail behind final segment
         if (points.length >= 2) {
           const tail = points[points.length - 1];
           const prev = points[points.length - 2];
@@ -929,23 +973,69 @@ export function createLongDogSnakeMinigame(): MinigameModule {
           ctx2d.save();
           ctx2d.translate(tail.x, tail.y);
           ctx2d.rotate(tailAng + wag);
-          ctx2d.strokeStyle = '#18181b';
-          ctx2d.lineWidth = tile * 0.24;
-          ctx2d.beginPath();
-          ctx2d.moveTo(0, 0);
-          ctx2d.lineTo(tile * 0.42, 0);
-          ctx2d.stroke();
-          ctx2d.strokeStyle = '#222228';
-          ctx2d.lineWidth = tile * 0.14;
-          ctx2d.beginPath();
-          ctx2d.moveTo(0, 0);
-          ctx2d.lineTo(tile * 0.4, 0);
-          ctx2d.stroke();
+          if (breedStyle.tailStyle === 'nub') {
+            ctx2d.fillStyle = breedStyle.primary;
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = Math.max(2, tile * 0.08);
+            ctx2d.beginPath();
+            ctx2d.ellipse(tile * 0.16, 0, tile * 0.19, tile * 0.15, 0, 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+            ctx2d.fillStyle = breedStyle.secondary;
+            ctx2d.beginPath();
+            ctx2d.ellipse(tile * 0.25, 0, tile * 0.11, tile * 0.10, 0, 0, Math.PI * 2);
+            ctx2d.fill();
+          } else if (breedStyle.tailStyle === 'donut') {
+            ctx2d.fillStyle = breedStyle.primary;
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = Math.max(2, tile * 0.085);
+            ctx2d.beginPath();
+            ctx2d.arc(tile * 0.16, 0, tile * 0.22, 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+            ctx2d.fillStyle = breedStyle.secondary;
+            ctx2d.beginPath();
+            ctx2d.arc(tile * 0.18, 0, tile * 0.11, 0, Math.PI * 2);
+            ctx2d.fill();
+          } else if (breedStyle.tailStyle === 'stub') {
+            ctx2d.fillStyle = breedStyle.primary;
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = Math.max(2, tile * 0.075);
+            ctx2d.beginPath();
+            ctx2d.ellipse(tile * 0.12, 0, tile * 0.13, tile * 0.10, 0, 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+          } else if (breedStyle.tailStyle === 'plume') {
+            ctx2d.fillStyle = breedStyle.primary;
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = Math.max(2, tile * 0.08);
+            ctx2d.beginPath();
+            ctx2d.ellipse(tile * 0.25, 0, tile * 0.29, tile * 0.17, 0.12, 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+            ctx2d.fillStyle = breedStyle.secondary;
+            ctx2d.beginPath();
+            ctx2d.ellipse(tile * 0.34, tile * 0.03, tile * 0.20, tile * 0.12, 0.15, 0, Math.PI * 2);
+            ctx2d.fill();
+          } else {
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = tile * 0.24;
+            ctx2d.beginPath();
+            ctx2d.moveTo(0, 0);
+            ctx2d.lineTo(tile * 0.42, 0);
+            ctx2d.stroke();
+            ctx2d.strokeStyle = breedStyle.primary;
+            ctx2d.lineWidth = tile * 0.14;
+            ctx2d.beginPath();
+            ctx2d.moveTo(0, 0);
+            ctx2d.lineTo(tile * 0.4, 0);
+            ctx2d.stroke();
+          }
           ctx2d.restore();
         }
 
-        // Strictly two stubby tan paw pairs: front shoulders (behind head) + back rump (before tail)
-        ctx2d.fillStyle = '#d98236';
+        // Strictly two stubby paw pairs: front shoulders (behind head) + back rump (before tail)
+        ctx2d.fillStyle = breedStyle.paw;
         ctx2d.strokeStyle = '#18181b';
         ctx2d.lineWidth = Math.max(1.5, tile * 0.06);
         const paws = computeTotoroPawAnchors(points, bodyW, tile, animTime);
@@ -956,7 +1046,7 @@ export function createLongDogSnakeMinigame(): MinigameModule {
           ctx2d.stroke();
         }
 
-        // Continuous ink-outlined black-and-tan dachshund body tube
+        // Continuous ink-outlined breed-matched stretched body tube
         const strokeBodyPath = (): void => {
           ctx2d.beginPath();
           for (let i = points.length - 1; i >= 0; i--) {
@@ -969,21 +1059,21 @@ export function createLongDogSnakeMinigame(): MinigameModule {
         ctx2d.lineWidth = bodyW + 6;
         strokeBodyPath();
 
-        ctx2d.strokeStyle = '#222228';
+        ctx2d.strokeStyle = breedStyle.primary;
         ctx2d.lineWidth = bodyW;
         strokeBodyPath();
 
-        ctx2d.strokeStyle = '#d98236';
+        ctx2d.strokeStyle = breedStyle.secondary;
         ctx2d.lineWidth = bodyW * 0.34;
         strokeBodyPath();
 
-        // Subtle warm tan belly highlight stripe
-        ctx2d.strokeStyle = '#f2aa63';
+        // Subtle accent belly highlight stripe
+        ctx2d.strokeStyle = breedStyle.accent;
         ctx2d.lineWidth = bodyW * 0.12;
         strokeBodyPath();
         ctx2d.restore();
 
-        // Expressive black-and-tan dachshund head
+        // Expressive breed-matched head
         const head = points[0];
         const nearBone =
           state.bone !== null &&
@@ -997,30 +1087,74 @@ export function createLongDogSnakeMinigame(): MinigameModule {
         ctx2d.translate(head.x, head.y);
         ctx2d.rotate(DIR_ANGLES[state.direction]);
 
-        // Floppy bouncing black ears
-        const earFlap = Math.sin(animTime * 16) * 0.16;
+        // Breed-matched ears (floppy, upright pointed, or Frenchie bat ears)
+        const earFlap = Math.sin(animTime * 16) * (breedStyle.earStyle === 'floppy' ? 0.16 : 0.06);
         for (const side of [-1, 1]) {
           ctx2d.save();
-          ctx2d.translate(-tile * 0.06, side * tile * 0.34);
-          ctx2d.rotate(side * (0.45 + earFlap));
-          ctx2d.fillStyle = '#1a1a20';
-          ctx2d.strokeStyle = '#18181b';
-          ctx2d.lineWidth = 2.5;
-          ctx2d.beginPath();
-          ctx2d.ellipse(-tile * 0.1, side * tile * 0.12, tile * 0.28, tile * 0.145, 0, 0, Math.PI * 2);
-          ctx2d.fill();
-          ctx2d.stroke();
+          if (breedStyle.earStyle === 'upright') {
+            ctx2d.translate(-tile * 0.04, side * tile * 0.30);
+            ctx2d.rotate(side * (0.28 + earFlap));
+            ctx2d.fillStyle = breedStyle.primary;
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = 2.4;
+            ctx2d.beginPath();
+            ctx2d.moveTo(-tile * 0.14, 0);
+            ctx2d.lineTo(tile * 0.14, 0);
+            ctx2d.lineTo(-tile * 0.04, side * tile * 0.38);
+            ctx2d.closePath();
+            ctx2d.fill();
+            ctx2d.stroke();
+            ctx2d.fillStyle = breedStyle.innerEar;
+            ctx2d.beginPath();
+            ctx2d.moveTo(-tile * 0.07, side * tile * 0.05);
+            ctx2d.lineTo(tile * 0.07, side * tile * 0.05);
+            ctx2d.lineTo(-tile * 0.02, side * tile * 0.25);
+            ctx2d.closePath();
+            ctx2d.fill();
+          } else if (breedStyle.earStyle === 'bat') {
+            ctx2d.translate(-tile * 0.05, side * tile * 0.36);
+            ctx2d.rotate(side * (0.2 + earFlap));
+            ctx2d.fillStyle = breedStyle.primary;
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = 2.5;
+            ctx2d.beginPath();
+            ctx2d.ellipse(0, side * tile * 0.14, tile * 0.21, tile * 0.19, side * 0.2, 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+            ctx2d.fillStyle = breedStyle.innerEar;
+            ctx2d.beginPath();
+            ctx2d.ellipse(0, side * tile * 0.13, tile * 0.12, tile * 0.11, side * 0.2, 0, Math.PI * 2);
+            ctx2d.fill();
+          } else {
+            ctx2d.translate(-tile * 0.06, side * tile * 0.34);
+            ctx2d.rotate(side * (0.45 + earFlap));
+            ctx2d.fillStyle = breedStyle.primary === '#222228' ? '#1a1a20' : breedStyle.primary;
+            ctx2d.strokeStyle = '#18181b';
+            ctx2d.lineWidth = 2.5;
+            ctx2d.beginPath();
+            ctx2d.ellipse(-tile * 0.1, side * tile * 0.12, tile * 0.28, tile * 0.145, 0, 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+          }
           ctx2d.restore();
         }
 
         // Rounded cranium
-        ctx2d.fillStyle = '#222228';
+        ctx2d.fillStyle = breedStyle.primary;
         ctx2d.strokeStyle = '#18181b';
         ctx2d.lineWidth = 3;
         ctx2d.beginPath();
-        ctx2d.ellipse(0, 0, tile * 0.4, tile * 0.36, 0, 0, Math.PI * 2);
+        ctx2d.ellipse(0, 0, tile * (breedStyle.shortSnout ? 0.37 : 0.4), tile * 0.36, 0, 0, Math.PI * 2);
         ctx2d.fill();
         ctx2d.stroke();
+
+        // Husky white face mask blaze
+        if (breedStyle.id === 'husky') {
+          ctx2d.fillStyle = breedStyle.secondary;
+          ctx2d.beginPath();
+          ctx2d.ellipse(tile * 0.14, 0, tile * 0.22, tile * 0.24, 0, 0, Math.PI * 2);
+          ctx2d.fill();
+        }
 
         // Happy pink tongue peeking past snout when hungry/chomping
         if (showTongue) {
@@ -1029,7 +1163,7 @@ export function createLongDogSnakeMinigame(): MinigameModule {
           ctx2d.lineWidth = 2;
           ctx2d.beginPath();
           ctx2d.ellipse(
-            tile * 0.56,
+            tile * (breedStyle.shortSnout ? 0.44 : 0.56),
             Math.sin(animTime * 18) * tile * 0.03,
             tile * 0.14,
             tile * 0.09,
@@ -1041,34 +1175,43 @@ export function createLongDogSnakeMinigame(): MinigameModule {
           ctx2d.stroke();
         }
 
-        // Long tan dachshund snout / muzzle
-        ctx2d.fillStyle = '#d98236';
+        // Breed-matched snout / muzzle
+        ctx2d.fillStyle = breedStyle.muzzle;
         ctx2d.strokeStyle = '#18181b';
         ctx2d.lineWidth = 2.6;
         ctx2d.beginPath();
-        ctx2d.ellipse(tile * 0.28, 0, tile * 0.26, tile * 0.2, 0, 0, Math.PI * 2);
+        ctx2d.ellipse(
+          tile * (breedStyle.shortSnout ? 0.21 : 0.28),
+          0,
+          tile * (breedStyle.shortSnout ? 0.18 : 0.26),
+          tile * (breedStyle.shortSnout ? 0.21 : 0.2),
+          0,
+          0,
+          Math.PI * 2
+        );
         ctx2d.fill();
         ctx2d.stroke();
 
         // Shiny black button nose
+        const noseX = tile * (breedStyle.shortSnout ? 0.35 : 0.49);
         ctx2d.fillStyle = '#18181b';
         ctx2d.beginPath();
-        ctx2d.ellipse(tile * 0.49, 0, tile * 0.09, tile * 0.08, 0, 0, Math.PI * 2);
+        ctx2d.ellipse(noseX, 0, tile * 0.09, tile * 0.08, 0, 0, Math.PI * 2);
         ctx2d.fill();
         ctx2d.fillStyle = '#ffffff';
         ctx2d.beginPath();
-        ctx2d.arc(tile * 0.47, -tile * 0.028, tile * 0.025, 0, Math.PI * 2);
+        ctx2d.arc(noseX - tile * 0.02, -tile * 0.028, tile * 0.025, 0, Math.PI * 2);
         ctx2d.fill();
 
-        // Tan eyebrows
-        ctx2d.fillStyle = '#d98236';
+        // Breed eyebrows
+        ctx2d.fillStyle = breedStyle.secondary;
         for (const side of [-1, 1]) {
           ctx2d.beginPath();
           ctx2d.ellipse(-tile * 0.04, side * tile * 0.16, tile * 0.075, tile * 0.045, 0, 0, Math.PI * 2);
           ctx2d.fill();
         }
 
-        // Cartoon eyes (spiral X's when bonked, expressive pupils otherwise)
+        // Cartoon eyes (spiral X's when bonked, Husky ice-blue iris when equipped)
         for (const side of [-1, 1]) {
           const ex = tile * 0.09;
           const ey = side * tile * 0.16;
@@ -1089,9 +1232,15 @@ export function createLongDogSnakeMinigame(): MinigameModule {
             ctx2d.arc(ex, ey, tile * 0.085, 0, Math.PI * 2);
             ctx2d.fill();
             ctx2d.stroke();
+            if (breedStyle.eyeIrisColor) {
+              ctx2d.fillStyle = breedStyle.eyeIrisColor;
+              ctx2d.beginPath();
+              ctx2d.arc(ex + tile * 0.02, ey, tile * 0.062, 0, Math.PI * 2);
+              ctx2d.fill();
+            }
             ctx2d.fillStyle = '#18181b';
             ctx2d.beginPath();
-            ctx2d.arc(ex + tile * 0.028, ey, tile * 0.045, 0, Math.PI * 2);
+            ctx2d.arc(ex + tile * 0.028, ey, tile * 0.042, 0, Math.PI * 2);
             ctx2d.fill();
           }
         }

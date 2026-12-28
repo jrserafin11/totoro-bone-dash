@@ -9,6 +9,8 @@ import type {
   ConsumableInventory,
   ConsumablePackQty,
   DirIndex,
+  DogBreedDef,
+  DogBreedId,
   GameState,
   JunctionKind,
   LanePlatformInstance,
@@ -702,7 +704,86 @@ export const STORAGE_KEYS = {
   powerUp: 'totoro_bone_dash_powerup_v1',
   powerLoadout: 'totoro_bone_dash_power_loadout_v1',
   consumables: 'totoro_bone_dash_consumables_v1',
+  dogRoster: 'totoro_bone_dash_dogs_v1',
 } as const;
+
+export const DOG_BREEDS: readonly DogBreedDef[] = [
+  {
+    id: 'dachshund',
+    name: 'Totoro',
+    breedLabel: 'Black-and-Tan Dachshund',
+    flavor: 'The original sleek sausage speedster with floppy ears & rat tail.',
+    costBones: 0,
+    coatPrimary: '#222228',
+    coatSecondary: '#d98236',
+    coatAccent: '#f2aa63',
+    earStyle: 'floppy',
+    tailStyle: 'rat',
+  },
+  {
+    id: 'corgi',
+    name: 'Biscuit',
+    breedLabel: 'Pembroke Corgi',
+    flavor: 'Fluffy ginger-and-white loaf with perky ears & puffy nub tail.',
+    costBones: 25000,
+    coatPrimary: '#d97c2b',
+    coatSecondary: '#fff8eb',
+    coatAccent: '#f4b266',
+    earStyle: 'upright',
+    tailStyle: 'nub',
+  },
+  {
+    id: 'shiba',
+    name: 'Mochi',
+    breedLabel: 'Shiba Inu',
+    flavor: 'Crisp fox-red & cream sprinter with a bouncy curled donut tail.',
+    costBones: 45000,
+    coatPrimary: '#d66524',
+    coatSecondary: '#fff2d6',
+    coatAccent: '#f39c55',
+    earStyle: 'upright',
+    tailStyle: 'donut',
+  },
+  {
+    id: 'frenchie',
+    name: 'Puddles',
+    breedLabel: 'French Bulldog',
+    flavor: 'Stocky fawn tuxedo tank with huge cartoon bat ears & wiggle stub.',
+    costBones: 75000,
+    coatPrimary: '#d8b68c',
+    coatSecondary: '#f8f1e4',
+    coatAccent: '#25232b',
+    earStyle: 'bat',
+    tailStyle: 'stub',
+  },
+  {
+    id: 'husky',
+    name: 'Luna',
+    breedLabel: 'Siberian Husky',
+    flavor: 'Silver-and-snow wolf-dog with ice-blue eyes & fluffy plume tail.',
+    costBones: 120000,
+    coatPrimary: '#7b8b9c',
+    coatSecondary: '#f8fafc',
+    coatAccent: '#38bdf8',
+    earStyle: 'upright',
+    tailStyle: 'plume',
+    eyeIrisColor: '#38bdf8',
+  },
+];
+
+export function isDogBreedId(value: unknown): value is DogBreedId {
+  return (
+    value === 'dachshund' ||
+    value === 'corgi' ||
+    value === 'shiba' ||
+    value === 'frenchie' ||
+    value === 'husky'
+  );
+}
+
+export function getDogBreedDef(id: DogBreedId): DogBreedDef {
+  return DOG_BREEDS.find((d) => d.id === id) ?? DOG_BREEDS[0];
+}
 
 export const CONSUMABLE_IDS: readonly ConsumableId[] = ['battery', 'headstart', 'biscuit'];
 

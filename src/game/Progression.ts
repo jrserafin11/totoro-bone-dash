@@ -1,8 +1,12 @@
 import {
+  ACCESSORIES,
   CONSUMABLE_IDS,
+  DOG_BREEDS,
   getConsumablePackCost,
+  getDogBreedDef,
   getPowerUpDef,
   getPowerUpgradeCost,
+  isDogBreedId,
   PLAYABLE_BIOMES,
   POWER_MAX_LEVEL,
   POWER_UPS,
@@ -16,6 +20,8 @@ import type {
   ConsumableId,
   ConsumableInventory,
   ConsumablePackQty,
+  DogBreedId,
+  DogRosterProfile,
   MissionKind,
   MissionProgressState,
   PowerLoadoutProfile,
@@ -833,4 +839,120 @@ export function grantTestConsumablePack(
     [id]: Math.max(0, Math.floor(inventory[id] ?? 0)) + safeAmount,
   };
 }
+
+export function createDefaultDogRosterProfile(): DogRosterProfile {
+  return {
+    unlocked: ['dachshund'],
+    equipped: 'dachshund',
+  };
+}
+
+export function normalizeDogRosterProfile(raw: unknown): DogRosterProfile {
+  const fallback = createDefaultDogRosterProfile();
+  if (!raw || typeof raw !== 'object') return fallback;
+  const candidate = raw as { unlocked?: unknown; equipped?: unknown };
+  const unlockedSet = new Set<DogBreedId>(['dachshund']);
+  if (Array.isArray(candidate.unlocked)) {
+    for (const item of candidate.unlocked) {
+      if (isDogBreedId(item)) {
+        unlockedSet.add(item);
+      }
+    }
+  }
+  const unlocked = DOG_BREEDS.map((d) => d.id).filter((id) => unlockedSet.has(id));
+  const equipped =
+    isDogBreedId(candidate.equipped) && unlockedSet.has(candidate.equipped)
+      ? candidate.equipped
+      : 'dachshund';
+  return { unlocked, equipped };
+}
+
+export function loadDogRosterProfile(): DogRosterProfile {
+  const fallback = createDefaultDogRosterProfile();
+  if (!hasLocalStorage()) return fallback;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.dogRoster);
+    if (raw === null) return fallback;
+    return normalizeDogRosterProfile(JSON.parse(raw));
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveDogRosterProfile(profile: DogRosterProfile): void {
+  if (!hasLocalStorage()) return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.dogRoster, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota or access errors
+  }
+}
+
+export interface DogUnlockResult {
+  ok: boolean;
+  profile: DogRosterProfile;
+  bonesSpent: number;
+  reason?: 'already_unlocked' | 'insufficient_bones';
+}
+
+export function unlockDogBreedInProfile(
+  profile: DogRosterProfile,
+  breedId: DogBreedId,
+  bankedBones: number,
+  instantTest = false
+): DogUnlockResult {
+  if (profile.unlocked.includes(breedId)) {
+    return { ok: false, profile, bonesSpent: 0, reason: 'already_unlocked' };
+  }
+  const def = getDogBreedDef(breedId);
+  if (!instantTest && bankedBones < def.costBones) {
+    return { ok: false, profile, bonesSpent: 0, reason: 'insufficient_bones' };
+  }
+  const unlockedSet = new Set<DogBreedId>(profile.unlocked);
+  unlockedSet.add('dachshund');
+  unlockedSet.add(breedId);
+  const unlocked = DOG_BREEDS.map((d) => d.id).filter((id) => unlockedSet.has(id));
+  return {
+    ok: true,
+    profile: { unlocked, equipped: breedId },
+    bonesSpent: instantTest ? 0 : def.costBones,
+  };
+}
+
+export function equipDogBreedInProfile(
+  profile: DogRosterProfile,
+  breedId: DogBreedId
+): { ok: boolean; profile: DogRosterProfile } {
+  if (!profile.unlocked.includes(breedId)) {
+    return { ok: false, profile };
+  }
+  return {
+    ok: true,
+    profile: {
+      unlocked: [...profile.unlocked],
+      equipped: breedId,
+    },
+  };
+}
+
+export function canAffordAnyClosetItem(
+  bank: TreatBank,
+  dogRoster: DogRosterProfile
+): boolean {
+  const canAffordAccessory = ACCESSORIES.some(
+    (a) =>
+      !bank.unlocked.includes(a.id) &&
+      bank.bones >= a.costBones &&
+      bank.chickens >= a.costChickens &&
+      bank.salmon >= a.costSalmon
+  );
+  if (canAffordAccessory) return true;
+  return DOG_BREEDS.some(
+    (d) =>
+      !dogRoster.unlocked.includes(d.id) &&
+      d.costBones > 0 &&
+      bank.bones >= d.costBones
+  );
+}
+
 
