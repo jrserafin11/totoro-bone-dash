@@ -52,6 +52,14 @@ import {
   computeSlowmoTimeScale,
   computeTargetLayer3Opacity,
   computeTreatRewards,
+  CAM_FOV_BASE,
+  CAM_FOV_LERP_RATE,
+  CAM_FOV_UPDATE_EPS,
+  CAM_LATERAL_FOLLOW_RATIO,
+  CAM_LATERAL_LAG_RATE,
+  CAM_SHAKE_MAX,
+  CAM_SWIPE_ROLL_MAX,
+  computeDynamicChaseFov,
   computeTurnWindows,
   CONTINUE_AD_MOCK_SEC,
   CONTINUE_COUNTDOWN_SEC,
@@ -94,8 +102,10 @@ import {
   isSkyDropObstacleKind,
   JUMP_BUFFER_WINDOW,
   JUMP_VELOCITY,
-  LANE_SWITCH_SPEED,
   LANE_WIDTH,
+  smoothBlend,
+  stepCameraShake,
+  stepLaneSpring,
   LAYER2_DROPOFF_GRACE_SEC,
   LAYER3_DROPOFF_GRACE_SEC,
   LAYER3_GHOST_OPACITY,
@@ -508,6 +518,12 @@ export class GameEngine {
   private resumePendingMinigamePopup: { text: string; color: string } | null = null;
   private runFinalized = false;
   private cameraShake = 0;
+  private smoothedAnimDt = 1 / 60;
+  private camLateralX = 0;
+  private camRoll = 0;
+  private camTurnRollImpulse = 0;
+  private currentFov = CAM_FOV_BASE;
+  private lastAppliedFov = CAM_FOV_BASE;
   private camYaw = 0;
   private camPos = new THREE.Vector3();
   private camLook = new THREE.Vector3();
@@ -1439,7 +1455,7 @@ export class GameEngine {
     this.tripShockTimer = 0;
     this.dogGap = this.getChaseDist() + 14.0;
     this.excitedTimer = Math.max(this.excitedTimer, 2.5);
-    this.cameraShake = Math.max(this.cameraShake, 0.36);
+    this.addCameraShake(0.22);
 
     this.unlockAudio();
     this.sound.playHeadstartLaunch();
@@ -1564,8 +1580,8 @@ export class GameEngine {
       this.dangerTimer = 0;
       this.tripShockTimer = 0;
       this.dogGap = Math.max(this.dogGap, this.getChaseDist() + 8.5);
-      this.totoro.triggerSquash(1.18, 1.16, 0.84);
-      this.cameraShake = Math.max(this.cameraShake, 0.3);
+      this.totoro.triggerSquashImpulse(1.18, 1.16, 0.84);
+      this.addCameraShake(0.22);
       this.emitSonicStreamRing(true);
       this.sweepSonicBarkStream();
       this.hud.spawnPopup(
@@ -1582,8 +1598,8 @@ export class GameEngine {
       this.dangerLevel = 0;
       this.dangerTimer = 0;
       this.tripShockTimer = 0;
-      this.cameraShake = Math.max(this.cameraShake, 0.22);
-      this.totoro.triggerSquash(1.12, 1.18, 0.88);
+      this.addCameraShake(0.14);
+      this.totoro.triggerSquashImpulse(1.12, 1.18, 0.88);
       this.totoro.setBubbleShieldVisual(this.bubbleHitsLeft, this.elapsed, 0);
       this.particles.spawnBubbleBurst(this.totoroWorldPos, false);
       this.hud.spawnPopup(
@@ -1597,8 +1613,8 @@ export class GameEngine {
       this.slowmoTrailAccum = 0;
       this.timeScale = computeSlowmoTimeScale(this.slowmoTimer, stats.duration);
       this.excitedTimer = Math.max(this.excitedTimer, 2.0);
-      this.cameraShake = Math.max(this.cameraShake, 0.16);
-      this.totoro.triggerSquash(1.12, 0.88, 1.08);
+      this.addCameraShake(0.1);
+      this.totoro.triggerSquashImpulse(1.12, 0.88, 1.08);
       this.particles.spawnGoldenSparkle(
         this.totoroWorldPos.clone().add(new THREE.Vector3(0, 0.55, 0))
       );
@@ -1621,8 +1637,8 @@ export class GameEngine {
       this.velY = Math.max(this.velY, GLIDE_ASCEND_SPEED);
       this.posY = Math.max(this.posY, 0.02);
       this.excitedTimer = Math.max(this.excitedTimer, 2.5);
-      this.cameraShake = Math.max(this.cameraShake, 0.14);
-      this.totoro.triggerSquash(0.88, 1.22, 0.94);
+      this.addCameraShake(0.1);
+      this.totoro.triggerSquashImpulse(0.88, 1.22, 0.94);
       this.particles.spawnWindPuff(this.totoroWorldPos, 10);
       this.hud.spawnPopup(
         '🪽 HOVER FLIGHT!',
@@ -1645,8 +1661,8 @@ export class GameEngine {
       this.dangerTimer = 0;
       this.tripShockTimer = 0;
       this.dogGap = Math.max(this.dogGap, this.getChaseDist() + 8.5);
-      this.cameraShake = Math.max(this.cameraShake, 0.24);
-      this.totoro.triggerSquash(1.24, 0.56, 1.2);
+      this.addCameraShake(0.18);
+      this.totoro.triggerSquashImpulse(1.24, 0.56, 1.2);
       this.particles.spawnDirtBurst(this.totoroWorldPos, 14, 1.1);
       this.hud.spawnPopup(
         '🐾 BURROW!',
@@ -1660,8 +1676,8 @@ export class GameEngine {
       this.dangerLevel = 0;
       this.dangerTimer = 0;
       this.tripShockTimer = 0;
-      this.cameraShake = Math.max(this.cameraShake, 0.25);
-      this.totoro.triggerSquash(0.82, 1.24, 1.18);
+      this.addCameraShake(0.18);
+      this.totoro.triggerSquashImpulse(0.82, 1.24, 1.18);
       this.particles.spawnTreatBurst(this.totoroWorldPos, 0x38bdf8);
       this.hud.spawnPopup(
         '⚡ INVINCIBLE ZOOMIES!',
@@ -1742,7 +1758,7 @@ export class GameEngine {
 
     this.saveBank();
     this.barkPoseTimer = Math.max(this.barkPoseTimer, 0.22);
-    this.cameraShake = Math.max(this.cameraShake, 0.08);
+    this.addCameraShake(0.08);
     if (this.barkBlastSfxCooldown <= 0) {
       this.sound.playBarkBlastPop(this.barkBlastComboCount);
       this.barkBlastSfxCooldown = BARK_BLAST_SFX_COOLDOWN;
@@ -2029,7 +2045,9 @@ export class GameEngine {
     this.resumePendingContinueSource = null;
     this.resumePendingMinigamePopup = null;
     this.runFinalized = false;
-    this.cameraShake = 0;
+    this.clearCameraJuice();
+    this.camLateralX = 0;
+    this.smoothedAnimDt = 1 / 60;
     this.captureSafeS = 0;
     this.captureAnchorLaneX = 0;
     this.captureSurfacePitch = 0;
@@ -2061,7 +2079,7 @@ export class GameEngine {
     this.introTimer = 0;
     this.introChomped = false;
     this.introSpotted = false;
-    this.totoro.triggerSquash(1.22, 0.72, 1.18);
+    this.totoro.triggerSquashImpulse(1.22, 0.72, 1.18);
     this.particles.spawnDustPuff(new THREE.Vector3(0, 0, 0), 8);
     this.syncMusic();
   }
@@ -2069,6 +2087,7 @@ export class GameEngine {
   private pauseIfPlaying = (): void => {
     if (this.state === 'PLAYING') {
       this.state = 'PAUSED';
+      this.clearCameraJuice();
       this.syncMusic();
       this.hud.update(this.buildHudSnapshot(), 0, this.camera);
     } else if (this.state === 'RESUME_COUNTDOWN' && this.resumeCountdownMode === 'pause') {
@@ -2083,6 +2102,7 @@ export class GameEngine {
   private togglePause(): void {
     if (this.state === 'PLAYING') {
       this.state = 'PAUSED';
+      this.clearCameraJuice();
       this.syncMusic();
       this.hud.update(this.buildHudSnapshot(), 0, this.camera);
     } else if (this.state === 'RESUME_COUNTDOWN' && this.resumeCountdownMode === 'pause') {
@@ -2090,6 +2110,7 @@ export class GameEngine {
     } else if (this.state === 'PAUSED') {
       if (this.contextLost) return;
       this.unlockAudio();
+      this.smoothedAnimDt = 1 / 60;
       this.renderer.domElement.focus({ preventScroll: true });
       this.startResumeCountdown('pause');
       this.syncMusic();
@@ -2278,12 +2299,41 @@ export class GameEngine {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   };
 
+  private addCameraShake(amount: number): void {
+    this.cameraShake = Math.min(CAM_SHAKE_MAX, Math.max(this.cameraShake, amount));
+  }
+
+  private clearCameraJuice(): void {
+    this.cameraShake = 0;
+    this.camTurnRollImpulse = 0;
+    this.camRoll = 0;
+  }
+
+  private updateDynamicCameraFov(dt: number, snap: boolean): void {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const preset = PACE_PRESETS[this.pace];
+    const targetFov = computeDynamicChaseFov({
+      aspect,
+      speed: this.speed,
+      baseStartSpeed: preset.startSpeed,
+      endgameMaxSpeed: preset.endgameMaxSpeed,
+      zoomiesActive: this.zoomiesTimer > 0,
+      headstartActive: this.isHeadstartActive(),
+      slowmoActive: this.slowmoTimer > 0,
+      playing: this.state === 'PLAYING',
+    });
+    this.currentFov = snap ? targetFov : smoothBlend(this.currentFov, targetFov, CAM_FOV_LERP_RATE, dt);
+    if (snap || Math.abs(this.currentFov - this.lastAppliedFov) > CAM_FOV_UPDATE_EPS) {
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+      this.lastAppliedFov = this.currentFov;
+    }
+  }
+
   private updateCameraProjection(): void {
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     this.camera.aspect = aspect;
-    const portraitBoost = aspect < 1 ? clamp((1 - aspect) * 20, 0, 14) : 0;
-    this.camera.fov = 58 + portraitBoost;
-    this.camera.updateProjectionMatrix();
+    this.updateDynamicCameraFov(0, true);
   }
 
   private getChaseDist(): number {
@@ -2312,6 +2362,7 @@ export class GameEngine {
     }
 
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
+    this.smoothedAnimDt = clamp(lerp(this.smoothedAnimDt, dt, 0.35), 0.004, 0.034);
 
     if (this.state !== 'PAUSED') {
       this.elapsed += dt;
@@ -2822,8 +2873,8 @@ export class GameEngine {
         this.bank.bones += BURROW_POPUP_BONUS_BONES * bankMult;
         this.recordMissionProgress('grab_bones', BURROW_POPUP_BONUS_BONES);
         this.saveBank();
-        this.totoro.triggerSquash(0.84, 1.32, 0.9);
-        this.cameraShake = Math.max(this.cameraShake, 0.28);
+        this.totoro.triggerSquashImpulse(0.84, 1.32, 0.9);
+        this.addCameraShake(0.2);
         this.sound.playBurrowPopUp();
         this.particles.spawnDirtBurst(this.totoroWorldPos, 12, 1.25);
         this.particles.spawnBurrowTreasureBurst(this.totoroWorldPos, true);
@@ -2963,19 +3014,12 @@ export class GameEngine {
     if (this.magnetTimer > 0) this.magnetTimer = Math.max(0, this.magnetTimer - realDt);
     if (this.superMagnetTimer > 0) this.superMagnetTimer = Math.max(0, this.superMagnetTimer - realDt);
     if (this.multiplierTimer > 0) this.multiplierTimer = Math.max(0, this.multiplierTimer - realDt);
-    if (this.cameraShake > 0) this.cameraShake = Math.max(0, this.cameraShake - realDt * 2.4);
+    this.cameraShake = stepCameraShake(this.cameraShake, realDt);
 
-    // Lateral lane switching
-    const desiredX = this.targetLane * LANE_WIDTH;
-    const prevX = this.lateralX;
-    const maxStep = LANE_SWITCH_SPEED * realDt;
-    const diffX = desiredX - this.lateralX;
-    if (Math.abs(diffX) <= maxStep) {
-      this.lateralX = desiredX;
-    } else {
-      this.lateralX += Math.sign(diffX) * maxStep;
-    }
-    this.lastLaneVelocity = realDt > 0 ? (this.lateralX - prevX) / realDt : 0;
+    // Silky spring-eased lateral lane switching
+    const laneStep = stepLaneSpring(this.lateralX, this.targetLane, realDt);
+    this.lateralX = laneStep.lateralX;
+    this.lastLaneVelocity = laneStep.laneVelX;
 
     // Jump & slide physics (three-level floor support: Layer 3 High Skyway, Layer 2 rooftops, legacy Sky Bridges)
     const updraft = computeGlideHoverTargetY(
@@ -3076,12 +3120,12 @@ export class GameEngine {
         this.glideDiveSlidePending = false;
         this.slideTimer = SLIDE_DURATION;
         this.sound.playSlide();
-        this.totoro.triggerSquash(1.24, 0.62, 1.18);
+        this.totoro.triggerSquashImpulse(1.22, 0.62, 1.18);
         this.particles.spawnDustPuff(this.totoroWorldPos, 5);
       } else if (wasAirborneDrop) {
         this.sound.playLand();
-        this.totoro.triggerSquash(1.18, 0.78, 1.12);
-        this.particles.spawnDustPuff(this.totoroWorldPos, 4);
+        this.totoro.triggerSquashImpulse(1.18, 0.76, 1.18);
+        this.particles.spawnDustPuff(this.totoroWorldPos, 5);
       }
     }
 
@@ -3093,7 +3137,7 @@ export class GameEngine {
         this.slideTimer = 0;
         this.jumpBufferTimer = 0;
         this.sound.playJump();
-        this.totoro.triggerSquash(0.84, 1.26, 0.94);
+        this.totoro.triggerSquashImpulse(0.88, 1.22, 0.88);
         this.particles.spawnDustPuff(this.totoroWorldPos, 5);
       }
     }
@@ -3121,12 +3165,12 @@ export class GameEngine {
           this.glideDiveSlidePending = false;
           this.slideTimer = SLIDE_DURATION;
           this.sound.playSlide();
-          this.totoro.triggerSquash(1.24, 0.62, 1.18);
+          this.totoro.triggerSquashImpulse(1.22, 0.62, 1.18);
           this.particles.spawnDustPuff(this.totoroWorldPos, 5);
         } else {
           this.sound.playLand();
-          this.totoro.triggerSquash(1.18, 0.78, 1.12);
-          this.particles.spawnDustPuff(this.totoroWorldPos, 4);
+          this.totoro.triggerSquashImpulse(1.18, 0.76, 1.18);
+          this.particles.spawnDustPuff(this.totoroWorldPos, 5);
         }
       }
     } else if (!isHeadstartStillActive && this.velY <= 0 && this.posY <= supportY + 0.05) {
@@ -3204,6 +3248,7 @@ export class GameEngine {
         const safeLane = pickSafeReviveLane(this.activeSegment.lanePlatforms, this.totoroS);
         this.targetLane = safeLane;
         this.lateralX = safeLane * LANE_WIDTH;
+        this.camLateralX = this.lateralX;
         this.lastLaneVelocity = 0;
         this.totoroWorldPos.copy(
           this.segmentPointToWorld(this.activeSegment, this.totoroS, this.lateralX, this.posY)
@@ -3217,7 +3262,7 @@ export class GameEngine {
       this.headstartLandingGraceTimer = HEADSTART_LANDING_GRACE_SEC;
       this.velY = -4.5;
       this.excitedTimer = Math.max(this.excitedTimer, 1.8);
-      this.cameraShake = Math.max(this.cameraShake, 0.24);
+      this.addCameraShake(0.18);
       this.particles.spawnTreatBurst(this.totoroWorldPos, 0xffd43b);
       this.particles.spawnDustPuff(this.totoroWorldPos, 8);
       this.hud.spawnPopup(
@@ -3337,7 +3382,7 @@ export class GameEngine {
             : 'happy';
 
     this.totoro.updateRunAnimation(
-      worldDt,
+      this.smoothedAnimDt * this.timeScale,
       effectiveSpeed,
       isJumping,
       isSliding,
@@ -3492,7 +3537,8 @@ export class GameEngine {
       } else if (ev.type === 'anvil_slam') {
         if (ev.playAudio) this.sound.playAnvilSlam();
         this.particles.spawnAnvilImpact(ev.worldPos);
-        this.cameraShake = Math.max(this.cameraShake, 0.24);
+        const dist = ev.worldPos.distanceTo(this.totoroWorldPos);
+        if (dist < 38) this.addCameraShake(0.18 * (1 - dist / 38));
         this.hud.spawnPopup(
           'CLANG!',
           '#ffd43b',
@@ -3504,7 +3550,8 @@ export class GameEngine {
       } else if (ev.type === 'piano_slam') {
         if (ev.playAudio) this.sound.playPianoCrash();
         this.particles.spawnPianoImpact(ev.worldPos);
-        this.cameraShake = Math.max(this.cameraShake, 0.28);
+        const dist = ev.worldPos.distanceTo(this.totoroWorldPos);
+        if (dist < 38) this.addCameraShake(0.22 * (1 - dist / 38));
         this.hud.spawnPopup(
           'CRASH! 🎹',
           '#ffd43b',
@@ -3516,7 +3563,8 @@ export class GameEngine {
       } else if (ev.type === 'icicle_slam') {
         if (ev.playAudio) this.sound.playIcicleShatter();
         this.particles.spawnIceShatter(ev.worldPos);
-        this.cameraShake = Math.max(this.cameraShake, 0.26);
+        const dist = ev.worldPos.distanceTo(this.totoroWorldPos);
+        if (dist < 38) this.addCameraShake(0.2 * (1 - dist / 38));
         this.hud.spawnPopup(
           'SHATTER! 🧊',
           '#7dd3fc',
@@ -3634,7 +3682,7 @@ export class GameEngine {
     this.checkIceDriftStrips(surfaceY);
 
     this.updateLightsAround(this.totoroWorldPos);
-    this.applyChaseCamera(realDt, false);
+    this.applyChaseCamera(this.smoothedAnimDt, false);
   }
 
   private tryTriggerBufferedDetour(): boolean {
@@ -3832,6 +3880,7 @@ export class GameEngine {
       if (alpha >= 1) {
         this.detourPhase = 'active';
         this.detourPhaseTimer = 0;
+        this.clearCameraJuice();
         const mult = this.getScoreMultiplier();
         const bankMult = this.getTreatBankMultiplier();
         const preferredId = this.devPreferredMinigameId;
@@ -4030,9 +4079,18 @@ export class GameEngine {
 
     this.totoroS = delta.dot(newFwd);
     this.lateralX = delta.dot(newRight);
+    this.camLateralX = this.lateralX;
+    this.lastLaneVelocity = 0;
     this.targetLane = clamp(Math.round(this.lateralX / LANE_WIDTH), -1, 1);
 
     this.targetYaw += turnDir === -1 ? Math.PI / 2 : -Math.PI / 2;
+    this.totoro.triggerTurnDrift(turnDir);
+    this.totoro.triggerSquashImpulse(0.92, 1.06, 1.06);
+    this.camTurnRollImpulse = clamp(
+      -turnDir * 0.022,
+      -CAM_SWIPE_ROLL_MAX,
+      CAM_SWIPE_ROLL_MAX
+    );
     this.bufferedTurn = 0;
     this.zoomiesAutoBuffered = false;
     this.zoomiesTurnGrace = false;
@@ -4119,7 +4177,8 @@ export class GameEngine {
       }
 
       this.sound.playTrampolineBoing();
-      this.totoro.triggerSquash(0.76, 1.38, 0.88);
+      this.totoro.triggerSquashImpulse(0.82, 1.28, 0.86);
+      this.addCameraShake(0.18);
       const trampWorld = this.segmentPointToWorld(
         this.activeSegment,
         tramp.s,
@@ -4284,7 +4343,7 @@ export class GameEngine {
             this.elapsed,
             this.bubbleIFrames
           );
-          this.cameraShake = Math.max(this.cameraShake, bubbleHit.popped ? 0.34 : 0.22);
+          this.addCameraShake(bubbleHit.popped ? 0.24 : 0.18);
           this.totoro.triggerSquash(1.22, 0.78, 1.18);
           this.particles.spawnBubbleBurst(this.totoroWorldPos, bubbleHit.popped);
           if (bubbleHit.popped) {
@@ -4366,7 +4425,7 @@ export class GameEngine {
           this.elapsed,
           this.bubbleIFrames
         );
-        this.cameraShake = Math.max(this.cameraShake, bubbleHit.popped ? 0.34 : 0.22);
+        this.addCameraShake(bubbleHit.popped ? 0.24 : 0.18);
         this.totoro.triggerSquash(1.22, 0.78, 1.18);
         this.particles.spawnBubbleBurst(this.totoroWorldPos, bubbleHit.popped);
         if (bubbleHit.popped) {
@@ -4700,7 +4759,7 @@ export class GameEngine {
           obs.anvilState = 'landed';
         }
         this.sound.playSmashObstacle();
-        this.cameraShake = Math.max(this.cameraShake, 0.28);
+        this.addCameraShake(0.2);
         this.score += ZOOMIES_SMASH_SCORE_BONUS * this.getScoreMultiplier();
         if (this.score > this.bestScore) {
           this.bestScore = Math.floor(this.score);
@@ -4722,7 +4781,7 @@ export class GameEngine {
         obs.hit = true;
         obs.mesh.visible = false;
         this.sound.playSmashObstacle();
-        this.cameraShake = Math.max(this.cameraShake, 0.28);
+        this.addCameraShake(0.2);
         this.score += ZOOMIES_SMASH_SCORE_BONUS * this.getScoreMultiplier();
         if (this.score > this.bestScore) {
           this.bestScore = Math.floor(this.score);
@@ -4778,7 +4837,7 @@ export class GameEngine {
             this.elapsed,
             this.bubbleIFrames
           );
-          this.cameraShake = Math.max(this.cameraShake, bubbleHit.popped ? 0.34 : 0.22);
+          this.addCameraShake(bubbleHit.popped ? 0.24 : 0.18);
           this.totoro.triggerSquash(1.22, 0.78, 1.18);
           const hitWorld = this.segmentPointToWorld(
             this.activeSegment,
@@ -4903,8 +4962,8 @@ export class GameEngine {
     this.dangerLevel = (this.dangerLevel + 1) as 1 | 2;
     this.dangerTimer = DANGER_DECAY_DURATION;
     this.tripShockTimer = 1.45;
-    this.cameraShake = 0.45;
-    this.totoro.triggerSquash(1.25, 0.72, 1.25);
+    this.addCameraShake(0.24);
+    this.totoro.triggerSquashImpulse(1.25, 0.72, 1.25);
     this.particles.spawnCrashStars(this.totoroWorldPos);
     this.hud.spawnPopup(
       isHydrant
@@ -5120,7 +5179,9 @@ export class GameEngine {
     this.continueRampTimer = 0;
     this.totoroPitch = 0;
     this.iceDriftTimer = 0;
-    this.cameraShake = 0.65;
+    this.lastLaneVelocity = 0;
+    this.clearCameraJuice();
+    this.cameraShake = 0.24;
     this.zoneBannerTimer = 0;
     this.missionToastTimer = 0;
 
@@ -5228,6 +5289,7 @@ export class GameEngine {
 
     this.camera.position.lerp(closeCam, Math.min(1, dt * 5.8));
     this.camera.lookAt(lookTarget);
+    this.updateDynamicCameraFov(dt, false);
     this.updateLightsAround(this.captureAnchorPos);
 
     if (this.capturedTimer >= 2.35) {
@@ -5493,6 +5555,7 @@ export class GameEngine {
 
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
+    this.updateDynamicCameraFov(dt, snap);
   }
 
   private applyCharacterSelectCamera(dt: number): void {
@@ -5513,6 +5576,7 @@ export class GameEngine {
 
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
+    this.updateDynamicCameraFov(dt, false);
   }
 
   private applyIntroOrbitCamera(rawProgress: number): void {
@@ -5598,14 +5662,24 @@ export class GameEngine {
 
     if (snap) {
       this.camYaw = this.targetYaw;
+      this.camLateralX = this.lateralX;
+      this.camRoll = 0;
+      this.camTurnRollImpulse = 0;
     } else {
-      this.camYaw = lerp(this.camYaw, this.targetYaw, 1 - Math.exp(-9.5 * dt));
+      this.camYaw = smoothBlend(this.camYaw, this.targetYaw, 10.5, dt);
+      this.camLateralX = smoothBlend(this.camLateralX, this.lateralX, CAM_LATERAL_LAG_RATE, dt);
+      this.camTurnRollImpulse = smoothBlend(this.camTurnRollImpulse, 0, 7.5, dt);
+      const targetRoll = clamp(
+        -this.lastLaneVelocity * 0.0014 + this.camTurnRollImpulse,
+        -CAM_SWIPE_ROLL_MAX,
+        CAM_SWIPE_ROLL_MAX
+      );
+      this.camRoll = smoothBlend(this.camRoll, targetRoll, 11.0, dt);
     }
 
     const fwd = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
-    const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
-
-    const baseCenter = this.totoroWorldPos.clone().setY(0);
+    const segCenter = this.segmentPointToWorld(this.activeSegment, this.totoroS, 0, 0);
+    const segRight = dirRight(this.activeSegment.dirIndex);
     const baseCamY =
       camSurfY +
       chaseHeight +
@@ -5616,15 +5690,17 @@ export class GameEngine {
       camSurfY + chaseHeight + relPosY + 0.45,
       this.layer3CamBlend
     );
-    const desiredCamPos = baseCenter
+    const desiredCamPos = segCenter
       .clone()
       .addScaledVector(fwd, -chaseDist)
-      .addScaledVector(right, -this.lateralX * 0.35)
+      .addScaledVector(segRight, this.camLateralX * CAM_LATERAL_FOLLOW_RATIO)
       .add(new THREE.Vector3(0, camY, 0));
 
     if (this.cameraShake > 0) {
-      desiredCamPos.x += (Math.random() - 0.5) * this.cameraShake;
-      desiredCamPos.y += (Math.random() - 0.5) * this.cameraShake * 0.7;
+      const shakeSide = Math.sin(this.elapsed * 62) * this.cameraShake * 0.65;
+      const shakeUp = Math.cos(this.elapsed * 73) * this.cameraShake * 0.45;
+      desiredCamPos.addScaledVector(segRight, shakeSide);
+      desiredCamPos.y += shakeUp;
     }
 
     const lookBaseY = lerp(camSurfY, lookSurfY, 0.65);
@@ -5634,10 +5710,10 @@ export class GameEngine {
       relPosY * (0.22 + this.skyCamElevation * 0.1) +
       this.skyCamElevation * 0.25;
     const lookY = lerp(baseLookY, lookBaseY + relPosY + 1.15, this.layer3CamBlend);
-    const desiredLook = baseCenter
+    const desiredLook = segCenter
       .clone()
       .addScaledVector(fwd, 10.5)
-      .addScaledVector(right, -this.lateralX * 0.18)
+      .addScaledVector(segRight, this.camLateralX * 0.8)
       .add(new THREE.Vector3(0, lookY, 0));
 
     if (snap) {
@@ -5651,6 +5727,10 @@ export class GameEngine {
 
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
+    if (Math.abs(this.camRoll) > 1e-4) {
+      this.camera.rotateZ(this.camRoll);
+    }
+    this.updateDynamicCameraFov(dt, snap);
   }
 
   private segmentPointToWorld(

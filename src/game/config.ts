@@ -326,6 +326,78 @@ export const POWER_UPS: PowerUpDef[] = [
 
 export const JUMP_BUFFER_WINDOW = 0.14;
 export const LANE_SWITCH_SPEED = 14.5;
+export const LANE_SPRING_RATE = 18.5;
+export const LANE_VEL_MAX = 24.0;
+
+export const CAM_LATERAL_LAG_RATE = 10.5;
+export const CAM_LATERAL_FOLLOW_RATIO = 0.62;
+export const CAM_SWIPE_ROLL_MAX = 0.032;
+export const CAM_FOV_BASE = 58;
+export const CAM_FOV_SPEED_BOOST_MAX = 4.5;
+export const CAM_FOV_ZOOMIES_BOOST = 5.5;
+export const CAM_FOV_HEADSTART_BOOST = 7.0;
+export const CAM_FOV_SLOWMO_OFFSET = -3.5;
+export const CAM_FOV_LERP_RATE = 7.5;
+export const CAM_FOV_UPDATE_EPS = 0.015;
+export const CAM_SHAKE_MAX = 0.24;
+export const CAM_SHAKE_DECAY = 9.5;
+
+export function smoothBlend(curr: number, target: number, rate: number, dt: number): number {
+  if (dt <= 0) return curr;
+  return curr + (target - curr) * (1 - Math.exp(-rate * dt));
+}
+
+export function stepLaneSpring(
+  lateralX: number,
+  targetLane: number,
+  dt: number
+): { lateralX: number; laneVelX: number } {
+  const desiredX = targetLane * LANE_WIDTH;
+  if (dt <= 0) return { lateralX, laneVelX: 0 };
+  const nextX =
+    Math.abs(desiredX - lateralX) < 0.002
+      ? desiredX
+      : smoothBlend(lateralX, desiredX, LANE_SPRING_RATE, dt);
+  const laneVelX = clamp((nextX - lateralX) / dt, -LANE_VEL_MAX, LANE_VEL_MAX);
+  return { lateralX: nextX, laneVelX };
+}
+
+export function computeDynamicChaseFov(params: {
+  aspect: number;
+  speed: number;
+  baseStartSpeed: number;
+  endgameMaxSpeed: number;
+  zoomiesActive: boolean;
+  headstartActive: boolean;
+  slowmoActive: boolean;
+  playing: boolean;
+}): number {
+  const portraitBoost = params.aspect < 1 ? clamp((1 - params.aspect) * 20, 0, 14) : 0;
+  const baseFov = CAM_FOV_BASE + portraitBoost;
+  if (!params.playing) return baseFov;
+  const speedT = clamp(
+    (params.speed - params.baseStartSpeed) /
+      Math.max(1, params.endgameMaxSpeed - params.baseStartSpeed),
+    0,
+    1
+  );
+  let offset = speedT * CAM_FOV_SPEED_BOOST_MAX;
+  if (params.headstartActive) {
+    offset = Math.max(offset, CAM_FOV_HEADSTART_BOOST);
+  } else if (params.zoomiesActive) {
+    offset = Math.max(offset, CAM_FOV_ZOOMIES_BOOST);
+  }
+  if (params.slowmoActive) {
+    offset += CAM_FOV_SLOWMO_OFFSET;
+  }
+  return baseFov + offset;
+}
+
+export function stepCameraShake(currentShake: number, dt: number): number {
+  if (currentShake <= 0 || dt <= 0) return 0;
+  const next = currentShake * Math.exp(-CAM_SHAKE_DECAY * dt);
+  return next < 0.002 ? 0 : next;
+}
 
 export const READY_BONE_S = 5.8;
 export const ZONE_LENGTH = 200;

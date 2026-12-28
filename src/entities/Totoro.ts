@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SHOWCASE_EMOTE_DURATION_SEC } from '../game/config';
+import { SHOWCASE_EMOTE_DURATION_SEC, clamp, smoothBlend } from '../game/config';
 import type { AccessoryId, DogBreedId } from '../game/types';
 import {
   addCartoonOutline,
@@ -433,6 +433,13 @@ export class Totoro {
   private iceSkatePhase = 0;
   private isIceSkatingVisual = false;
   private squashScale = new THREE.Vector3(1, 1, 1);
+  private squashVel = new THREE.Vector3(0, 0, 0);
+  private bankRoll = 0;
+  private bankYaw = 0;
+  private earSwayLag = 0;
+  private tailSwayLag = 0;
+  private turnDriftTimer = 0;
+  private turnDriftDir: -1 | 0 | 1 = 0;
 
   constructor() {
     this.root = new THREE.Group();
@@ -2005,8 +2012,127 @@ export class Totoro {
     );
   }
 
-  public triggerSquash(sx: number, sy: number, sz: number): void {
+  private resetMotionSprings(): void {
+    this.squashScale.set(1, 1, 1);
+    this.squashVel.set(0, 0, 0);
+    this.bankRoll = 0;
+    this.bankYaw = 0;
+    this.earSwayLag = 0;
+    this.tailSwayLag = 0;
+    this.turnDriftTimer = 0;
+    this.turnDriftDir = 0;
+  }
+
+  public triggerSquashImpulse(sx: number, sy: number, sz: number): void {
     this.squashScale.set(sx, sy, sz);
+    this.squashVel.set((sx - 1) * 2.2, (sy - 1) * 2.2, (sz - 1) * 2.2);
+  }
+
+  public triggerSquash(sx: number, sy: number, sz: number): void {
+    this.triggerSquashImpulse(sx, sy, sz);
+  }
+
+  public triggerTurnDrift(turnDir: -1 | 1): void {
+    this.turnDriftTimer = 0.24;
+    this.turnDriftDir = turnDir;
+  }
+
+  public getMotionDebugState(): {
+    squash: [number, number, number];
+    bankRoll: number;
+    bankYaw: number;
+    earSwayLag: number;
+    tailSwayLag: number;
+    turnDriftTimer: number;
+  } {
+    return {
+      squash: [this.squashScale.x, this.squashScale.y, this.squashScale.z],
+      bankRoll: this.bankRoll,
+      bankYaw: this.bankYaw,
+      earSwayLag: this.earSwayLag,
+      tailSwayLag: this.tailSwayLag,
+      turnDriftTimer: this.turnDriftTimer,
+    };
+  }
+
+  private stepSquashSpring(tx: number, ty: number, tz: number, dt: number): void {
+    const subDt = Math.min(Math.max(dt, 0), 0.04);
+    if (subDt > 0) {
+      const stiffness = 190;
+      const damping = 24;
+      const stepAxis = (curr: number, vel: number, target: number): [number, number] => {
+        const accel = (target - curr) * stiffness - vel * damping;
+        const nextVel = vel + accel * subDt;
+        const nextVal = clamp(curr + nextVel * subDt, 0.45, 1.55);
+        if (Math.abs(target - nextVal) < 0.001 && Math.abs(nextVel) < 0.005) {
+          return [target, 0];
+        }
+        return [nextVal, nextVel];
+      };
+      const [nx, vx] = stepAxis(this.squashScale.x, this.squashVel.x, tx);
+      const [ny, vy] = stepAxis(this.squashScale.y, this.squashVel.y, ty);
+      const [nz, vz] = stepAxis(this.squashScale.z, this.squashVel.z, tz);
+      this.squashScale.set(nx, ny, nz);
+      this.squashVel.set(vx, vy, vz);
+    }
+    this.squashPivot.scale.copy(this.squashScale);
+  }
+
+  private blendEuler(
+    euler: THREE.Euler,
+    tx: number,
+    ty: number,
+    tz: number,
+    rate: number,
+    dt: number
+  ): void {
+    euler.set(
+      smoothBlend(euler.x, tx, rate, dt),
+      smoothBlend(euler.y, ty, rate, dt),
+      smoothBlend(euler.z, tz, rate, dt)
+    );
+  }
+
+  private blendHeadPos(dx: number, dy: number, dz: number, rate: number, dt: number): void {
+    this.headGroup.position.set(
+      smoothBlend(this.headGroup.position.x, this.breedHeadPos.x + dx, rate, dt),
+      smoothBlend(this.headGroup.position.y, this.breedHeadPos.y + dy, rate, dt),
+      smoothBlend(this.headGroup.position.z, this.breedHeadPos.z + dz, rate, dt)
+    );
+  }
+
+  private blendEarRotations(
+    lx: number,
+    ly: number,
+    lz: number,
+    rx: number,
+    ry: number,
+    rz: number,
+    rate: number,
+    dt: number
+  ): void {
+    if (this.earAnimMode === 'floppy') {
+      this.blendEuler(this.leftEarPivot.rotation, lx, ly, lz, rate, dt);
+      this.blendEuler(this.rightEarPivot.rotation, rx, ry, rz, rate, dt);
+      return;
+    }
+    const scale = this.earAnimMode === 'bat' ? 0.34 : 0.42;
+    this.blendEuler(
+      this.leftEarPivot.rotation,
+      Math.max(-0.22, Math.min(0.45, (lx - 0.18) * scale)),
+      ly * 0.5,
+      Math.max(-0.75, Math.min(0.28, (lz + 0.18) * scale)),
+      rate,
+      dt
+    );
+    this.blendEuler(
+      this.rightEarPivot.rotation,
+      Math.max(-0.22, Math.min(0.45, (rx - 0.18) * scale)),
+      ry * 0.5,
+      Math.max(-0.28, Math.min(0.75, (rz - 0.18) * scale)),
+      rate,
+      dt
+    );
   }
 
   public setBubbleShieldVisual(hitsLeft: number, time: number, iFrames = 0): void {
@@ -2092,6 +2218,7 @@ export class Totoro {
 
   public setPoseReady(t: number): void {
     this.isIceSkatingVisual = false;
+    this.resetMotionSprings();
     this.applyFacialExpression('happy', t);
     this.resetNosePose();
     this.squashPivot.visible = true;
@@ -2108,8 +2235,7 @@ export class Totoro {
       this.propellerRotor.rotation.y = t * 6.0;
     }
 
-    this.squashScale.lerp(new THREE.Vector3(1, 1, 1), 0.2);
-    this.squashPivot.scale.copy(this.squashScale);
+    this.squashPivot.scale.set(1, 1, 1);
 
     const breathe = Math.sin(t * 3.2) * 0.024;
     this.bodyGroup.position.set(0, 0.14 + breathe, 0);
@@ -2137,6 +2263,7 @@ export class Totoro {
    */
   public setPoseShowcase(breedId: DogBreedId, emoteTime: number, idleTime: number): void {
     this.isIceSkatingVisual = false;
+    this.resetMotionSprings();
     this.resetNosePose();
     this.squashPivot.visible = true;
     this.burrowMoundGroup.visible = false;
@@ -2478,6 +2605,7 @@ export class Totoro {
 
     if (burrowActive) {
       this.isIceSkatingVisual = false;
+      this.resetMotionSprings();
       this.squashPivot.visible = false;
       this.burrowMoundGroup.visible = true;
       this.acmeRocketGroup.visible = false;
@@ -2521,6 +2649,22 @@ export class Totoro {
     this.burrowMoundGroup.visible = false;
     this.acmeRocketGroup.visible = headstartActive;
 
+    // Secondary motion: turn drift decay, lane banking roll, nose yaw lead, and ear/tail sway inertia
+    if (this.turnDriftTimer > 0) {
+      this.turnDriftTimer = Math.max(0, this.turnDriftTimer - dt);
+      if (this.turnDriftTimer === 0) this.turnDriftDir = 0;
+    }
+    const driftFactor = (this.turnDriftTimer / 0.24) * this.turnDriftDir;
+    const targetRoll = clamp(-laneVelocity * 0.026 - driftFactor * 0.28, -0.42, 0.42);
+    const targetYawLead = clamp(-laneVelocity * 0.014 - driftFactor * 0.22, -0.26, 0.26);
+    const targetEarSway = clamp(laneVelocity * 0.028 + driftFactor * 0.26, -0.45, 0.45);
+    const targetTailSway = clamp(laneVelocity * 0.042 + driftFactor * 0.42, -0.65, 0.65);
+
+    this.bankRoll = smoothBlend(this.bankRoll, targetRoll, 16, dt);
+    this.bankYaw = smoothBlend(this.bankYaw, targetYawLead, 15, dt);
+    this.earSwayLag = smoothBlend(this.earSwayLag, targetEarSway, 9.5, dt);
+    this.tailSwayLag = smoothBlend(this.tailSwayLag, targetTailSway, 8.5, dt);
+
     const phaseMult = headstartActive
       ? 1.45
       : zoomiesActive
@@ -2541,6 +2685,10 @@ export class Totoro {
       this.propellerRotor.rotation.y += dt * (headstartActive ? 36 : 8 + speed * 0.75);
     }
 
+    const poseRate = 18;
+    const legRate = 22;
+    const earRate = 16;
+
     if (headstartActive) {
       this.isIceSkatingVisual = false;
       this.rocketPhase += dt * 34;
@@ -2556,36 +2704,40 @@ export class Totoro {
       );
       this.rocketFlameCore.scale.set(1.0, 1.0, flickerCore);
 
-      const targetRocketSquash = new THREE.Vector3(0.94, 0.98, 1.12);
-      this.squashScale.lerp(targetRocketSquash, Math.min(1, dt * 14));
-      this.squashPivot.scale.copy(this.squashScale);
+      this.stepSquashSpring(0.94, 0.98, 1.12, dt);
 
       const hoverOsc = Math.sin(this.rocketPhase * 0.22) * 0.05;
-      this.bodyGroup.position.set(0, 0.08 + hoverOsc, 0);
-      this.bodyGroup.rotation.set(-0.08, 0, -laneVelocity * 0.045);
-      this.setHeadPosition(0, 0, -0.04);
-      this.headGroup.rotation.set(0.12, 0, -laneVelocity * 0.03);
+      this.bodyGroup.position.set(
+        smoothBlend(this.bodyGroup.position.x, 0, poseRate, dt),
+        smoothBlend(this.bodyGroup.position.y, 0.08 + hoverOsc, poseRate, dt),
+        smoothBlend(this.bodyGroup.position.z, 0, poseRate, dt)
+      );
+      this.blendEuler(this.bodyGroup.rotation, -0.08, this.bankYaw, this.bankRoll * 1.35, poseRate, dt);
+      this.blendHeadPos(0, 0, -0.04, poseRate, dt);
+      this.blendEuler(this.headGroup.rotation, 0.12, this.bankYaw * 0.65, this.bankRoll * 0.72, poseRate, dt);
 
       // Heroic Superman-dachshund flight pose: front paws stretched ahead, hind paws streamlined back
-      this.frontLeftLeg.rotation.set(-1.38, 0.08, 0.18);
-      this.frontRightLeg.rotation.set(-1.38, -0.08, -0.18);
-      this.backLeftLeg.rotation.set(1.38, 0.06, 0.16);
-      this.backRightLeg.rotation.set(1.38, -0.06, -0.16);
+      this.blendEuler(this.frontLeftLeg.rotation, -1.38, 0.08, 0.18, legRate, dt);
+      this.blendEuler(this.frontRightLeg.rotation, -1.38, -0.08, -0.18, legRate, dt);
+      this.blendEuler(this.backLeftLeg.rotation, 1.38, 0.06, 0.16, legRate, dt);
+      this.blendEuler(this.backRightLeg.rotation, 1.38, -0.06, -0.16, legRate, dt);
 
-      // Ears streaming back in the slipstream
+      // Ears streaming back in the slipstream with lane inertia
       const earFlutter = Math.sin(this.rocketPhase * 0.9) * 0.18;
-      this.setEarRotations(
+      this.blendEarRotations(
         1.18 + earFlutter,
         0,
-        -0.45 - Math.abs(earFlutter) * 0.5,
+        -0.45 - Math.abs(earFlutter) * 0.5 + this.earSwayLag * 0.7,
         1.18 - earFlutter,
         0,
-        0.45 + Math.abs(earFlutter) * 0.5
+        0.45 + Math.abs(earFlutter) * 0.5 + this.earSwayLag * 0.7,
+        earRate,
+        dt
       );
 
-      const wag = Math.sin(this.rocketPhase * 0.65) * 0.35;
-      this.tailPivot.rotation.set(-0.28, wag, 0);
-      this.tailTipPivot.rotation.set(0, wag * 0.6, 0);
+      const wag = Math.sin(this.rocketPhase * 0.65) * 0.35 + this.tailSwayLag * 0.6;
+      this.blendEuler(this.tailPivot.rotation, -0.28, wag, 0, earRate, dt);
+      this.blendEuler(this.tailTipPivot.rotation, 0, wag * 0.6, 0, earRate, dt);
 
       this.auraRing.visible = true;
       const mat = this.auraRing.material as THREE.MeshBasicMaterial;
@@ -2594,79 +2746,110 @@ export class Totoro {
       return;
     }
 
-    const targetSquash = isSliding
-      ? new THREE.Vector3(1.18, 0.56, 1.15)
-      : isJumping
-        ? new THREE.Vector3(0.92, 1.12, 0.96)
-        : zoomiesActive
-          ? new THREE.Vector3(0.95, 1.02, 1.08)
-          : new THREE.Vector3(1, 1, 1);
-
-    this.squashScale.lerp(targetSquash, Math.min(1, dt * 12));
-    this.squashPivot.scale.copy(this.squashScale);
+    if (isSliding) {
+      this.stepSquashSpring(1.18, 0.56, 1.15, dt);
+    } else if (isJumping) {
+      this.stepSquashSpring(0.92, 1.12, 0.96, dt);
+    } else if (zoomiesActive) {
+      this.stepSquashSpring(0.95, 1.02, 1.08, dt);
+    } else {
+      this.stepSquashSpring(1, 1, 1, dt);
+    }
 
     if (isSliding) {
       this.isIceSkatingVisual = false;
-      this.bodyGroup.position.set(0, -0.05, 0);
-      this.bodyGroup.rotation.set(0.02, 0, -laneVelocity * 0.025);
-      this.setHeadPosition(0, -0.11, -0.06);
-      this.headGroup.rotation.set(0.08, 0, 0);
+      this.bodyGroup.position.set(
+        smoothBlend(this.bodyGroup.position.x, 0, poseRate, dt),
+        smoothBlend(this.bodyGroup.position.y, -0.05, poseRate, dt),
+        smoothBlend(this.bodyGroup.position.z, 0, poseRate, dt)
+      );
+      this.blendEuler(this.bodyGroup.rotation, 0.02, this.bankYaw * 0.85, this.bankRoll * 0.8, poseRate, dt);
+      this.blendHeadPos(0, -0.11, -0.06, poseRate, dt);
+      this.blendEuler(this.headGroup.rotation, 0.08, this.bankYaw * 0.55, this.bankRoll * 0.35, poseRate, dt);
 
-      this.frontLeftLeg.rotation.set(-1.35, 0, 0.18);
-      this.frontRightLeg.rotation.set(-1.35, 0, -0.18);
-      this.backLeftLeg.rotation.set(1.38, 0, 0.22);
-      this.backRightLeg.rotation.set(1.38, 0, -0.22);
+      this.blendEuler(this.frontLeftLeg.rotation, -1.35, 0, 0.18, legRate, dt);
+      this.blendEuler(this.frontRightLeg.rotation, -1.35, 0, -0.18, legRate, dt);
+      this.blendEuler(this.backLeftLeg.rotation, 1.38, 0, 0.22, legRate, dt);
+      this.blendEuler(this.backRightLeg.rotation, 1.38, 0, -0.22, legRate, dt);
 
-      this.setEarRotations(1.25, 0, -0.45, 1.25, 0, 0.45);
-      const wag = Math.sin(this.runPhase * 1.4) * 0.2;
-      this.tailPivot.rotation.set(-0.35, wag, 0);
-      this.tailTipPivot.rotation.set(0, wag * 0.4, 0);
+      this.blendEarRotations(
+        1.25,
+        0,
+        -0.45 + this.earSwayLag * 0.65,
+        1.25,
+        0,
+        0.45 + this.earSwayLag * 0.65,
+        earRate,
+        dt
+      );
+      const wag = Math.sin(this.runPhase * 1.4) * 0.2 + this.tailSwayLag * 0.55;
+      this.blendEuler(this.tailPivot.rotation, -0.35, wag, 0, earRate, dt);
+      this.blendEuler(this.tailTipPivot.rotation, 0, wag * 0.4, 0, earRate, dt);
     } else if (isJumping) {
       this.isIceSkatingVisual = false;
       if (glideActive) {
         this.glideFlapPhase += dt * (11 + glideFlapBoost * 16);
         const flap = Math.sin(this.glideFlapPhase);
         const flapAmp = 0.42 + glideFlapBoost * 0.35;
-        this.bodyGroup.position.set(0, 0.08 + flap * 0.03, 0);
-        this.bodyGroup.rotation.set(-0.08, 0, -laneVelocity * 0.04);
-        this.setHeadPosition(0, 0.03, -0.02);
-        this.headGroup.rotation.set(0.06, 0, -laneVelocity * 0.02);
+        this.bodyGroup.position.set(
+          smoothBlend(this.bodyGroup.position.x, 0, poseRate, dt),
+          smoothBlend(this.bodyGroup.position.y, 0.08 + flap * 0.03, poseRate, dt),
+          smoothBlend(this.bodyGroup.position.z, 0, poseRate, dt)
+        );
+        this.blendEuler(this.bodyGroup.rotation, -0.08, this.bankYaw, this.bankRoll * 1.25, poseRate, dt);
+        this.blendHeadPos(0, 0.03, -0.02, poseRate, dt);
+        this.blendEuler(this.headGroup.rotation, 0.06, this.bankYaw * 0.65, this.bankRoll * 0.55, poseRate, dt);
 
         // Outstretched joyful soaring superdog paws
-        this.frontLeftLeg.rotation.set(-1.12, 0, 0.24);
-        this.frontRightLeg.rotation.set(-1.05, 0, -0.24);
-        this.backLeftLeg.rotation.set(1.12, 0, 0.16);
-        this.backRightLeg.rotation.set(1.16, 0, -0.16);
+        this.blendEuler(this.frontLeftLeg.rotation, -1.12, 0, 0.24, legRate, dt);
+        this.blendEuler(this.frontRightLeg.rotation, -1.05, 0, -0.24, legRate, dt);
+        this.blendEuler(this.backLeftLeg.rotation, 1.12, 0, 0.16, legRate, dt);
+        this.blendEuler(this.backRightLeg.rotation, 1.16, 0, -0.16, legRate, dt);
 
         // Airplane-wing floppy ear flap
-        this.setEarRotations(
+        this.blendEarRotations(
           0.22,
           0.18,
-          -1.48 - flap * flapAmp,
+          -1.48 - flap * flapAmp + this.earSwayLag * 0.4,
           0.22,
           -0.18,
-          1.48 + flap * flapAmp
+          1.48 + flap * flapAmp + this.earSwayLag * 0.4,
+          earRate,
+          dt
         );
-        const wag = Math.sin(this.runPhase * 1.4) * 0.35;
-        this.tailPivot.rotation.set(-0.08, wag, 0);
-        this.tailTipPivot.rotation.set(0, wag * 0.45, 0);
+        const wag = Math.sin(this.runPhase * 1.4) * 0.35 + this.tailSwayLag * 0.7;
+        this.blendEuler(this.tailPivot.rotation, -0.08, wag, 0, earRate, dt);
+        this.blendEuler(this.tailTipPivot.rotation, 0, wag * 0.45, 0, earRate, dt);
       } else {
-        this.bodyGroup.position.set(0, 0.06, 0);
-        this.bodyGroup.rotation.set(-0.18, 0, -laneVelocity * 0.03);
-        this.setHeadPosition(0, 0.01, 0);
-        this.headGroup.rotation.set(0.12, 0, 0);
+        this.bodyGroup.position.set(
+          smoothBlend(this.bodyGroup.position.x, 0, poseRate, dt),
+          smoothBlend(this.bodyGroup.position.y, 0.06, poseRate, dt),
+          smoothBlend(this.bodyGroup.position.z, 0, poseRate, dt)
+        );
+        this.blendEuler(this.bodyGroup.rotation, -0.18, this.bankYaw, this.bankRoll, poseRate, dt);
+        this.blendHeadPos(0, 0.01, 0, poseRate, dt);
+        this.blendEuler(this.headGroup.rotation, 0.12, this.bankYaw * 0.6, this.bankRoll * 0.45, poseRate, dt);
 
-        this.frontLeftLeg.rotation.set(-0.78, 0, 0.08);
-        this.frontRightLeg.rotation.set(-0.64, 0, -0.08);
-        this.backLeftLeg.rotation.set(0.88, 0, 0.08);
-        this.backRightLeg.rotation.set(0.98, 0, -0.08);
+        this.blendEuler(this.frontLeftLeg.rotation, -0.78, 0, 0.08, legRate, dt);
+        this.blendEuler(this.frontRightLeg.rotation, -0.64, 0, -0.08, legRate, dt);
+        this.blendEuler(this.backLeftLeg.rotation, 0.88, 0, 0.08, legRate, dt);
+        this.blendEuler(this.backRightLeg.rotation, 0.98, 0, -0.08, legRate, dt);
 
         const earLift = mood === 'panicked' ? -1.45 : -0.62;
         const earSweep = mood === 'panicked' ? 0.95 : 0.42;
-        this.setEarRotations(earSweep, 0, earLift, earSweep, 0, -earLift);
-        const wag = Math.sin(this.runPhase) * 0.3;
-        this.tailPivot.rotation.set(-0.2, wag, 0);
-        this.tailTipPivot.rotation.set(0, wag * 0.5, 0);
+        this.blendEarRotations(
+          earSweep,
+          0,
+          earLift + this.earSwayLag * 0.85,
+          earSweep,
+          0,
+          -earLift + this.earSwayLag * 0.85,
+          earRate,
+          dt
+        );
+        const wag = Math.sin(this.runPhase) * 0.3 + this.tailSwayLag * 0.8;
+        this.blendEuler(this.tailPivot.rotation, -0.2, wag, 0, earRate, dt);
+        this.blendEuler(this.tailTipPivot.rotation, 0, wag * 0.5, 0, earRate, dt);
       }
     } else if (iceSkating) {
       // Goofy Looney Tunes slipping/ice-skating comedy pose on Alps Frozen Glacier bridge!
@@ -2676,70 +2859,95 @@ export class Totoro {
       const sway = Math.sin(skate);
       const windmill = Math.sin(skate * 2.1);
 
-      this.bodyGroup.position.set(sway * 0.14, 0.04 + Math.abs(Math.cos(skate)) * 0.09, 0);
-      this.bodyGroup.rotation.set(
-        -0.06 + Math.cos(skate * 2.0) * 0.06,
-        sway * 0.18,
-        sway * 0.26 - laneVelocity * 0.045
+      this.bodyGroup.position.set(
+        smoothBlend(this.bodyGroup.position.x, sway * 0.14, poseRate, dt),
+        smoothBlend(this.bodyGroup.position.y, 0.04 + Math.abs(Math.cos(skate)) * 0.09, poseRate, dt),
+        smoothBlend(this.bodyGroup.position.z, 0, poseRate, dt)
       );
-      this.setHeadPosition(sway * 0.05, 0.03, 0);
-      this.headGroup.rotation.set(
+      this.blendEuler(
+        this.bodyGroup.rotation,
+        -0.06 + Math.cos(skate * 2.0) * 0.06,
+        sway * 0.18 + this.bankYaw,
+        sway * 0.26 + this.bankRoll * 1.15,
+        poseRate,
+        dt
+      );
+      this.blendHeadPos(sway * 0.05, 0.03, 0, poseRate, dt);
+      this.blendEuler(
+        this.headGroup.rotation,
         0.10 + Math.sin(skate * 2.2) * 0.06,
-        -sway * 0.22,
-        -sway * 0.20 - laneVelocity * 0.03
+        -sway * 0.22 + this.bankYaw * 0.5,
+        -sway * 0.20 + this.bankRoll * 0.55,
+        poseRate,
+        dt
       );
 
       // Wide splayed slipping paws windmill-kicking furiously for balance
-      this.frontLeftLeg.rotation.set(windmill * 1.15 - 0.35, 0, 0.58 + Math.abs(sway) * 0.24);
-      this.frontRightLeg.rotation.set(-windmill * 1.15 - 0.35, 0, -0.58 - Math.abs(sway) * 0.24);
-      this.backLeftLeg.rotation.set(-windmill * 1.05 + 0.32, 0, 0.52 + Math.abs(sway) * 0.20);
-      this.backRightLeg.rotation.set(windmill * 1.05 + 0.32, 0, -0.52 - Math.abs(sway) * 0.20);
+      this.blendEuler(this.frontLeftLeg.rotation, windmill * 1.15 - 0.35, 0, 0.58 + Math.abs(sway) * 0.24, legRate, dt);
+      this.blendEuler(this.frontRightLeg.rotation, -windmill * 1.15 - 0.35, 0, -0.58 - Math.abs(sway) * 0.24, legRate, dt);
+      this.blendEuler(this.backLeftLeg.rotation, -windmill * 1.05 + 0.32, 0, 0.52 + Math.abs(sway) * 0.20, legRate, dt);
+      this.blendEuler(this.backRightLeg.rotation, windmill * 1.05 + 0.32, 0, -0.52 - Math.abs(sway) * 0.20, legRate, dt);
 
       // Asymmetrical flopping ears whipping out sideways with each slide
-      this.setEarRotations(
+      this.blendEarRotations(
         0.35 + Math.abs(sway) * 0.38,
         0,
-        -0.78 - Math.max(0, sway) * 0.65,
+        -0.78 - Math.max(0, sway) * 0.65 + this.earSwayLag * 0.6,
         0.35 + Math.abs(sway) * 0.38,
         0,
-        0.78 + Math.max(0, -sway) * 0.65
+        0.78 + Math.max(0, -sway) * 0.65 + this.earSwayLag * 0.6,
+        earRate,
+        dt
       );
 
       // Helicopter balance spin on the tail!
       const tailSpin = skate * 2.6;
-      this.tailPivot.rotation.set(
+      this.blendEuler(
+        this.tailPivot.rotation,
         -0.18 + Math.sin(tailSpin) * 0.36,
-        Math.cos(tailSpin) * 0.85,
-        Math.sin(tailSpin) * 0.68
+        Math.cos(tailSpin) * 0.85 + this.tailSwayLag * 0.4,
+        Math.sin(tailSpin) * 0.68,
+        earRate,
+        dt
       );
-      this.tailTipPivot.rotation.set(0, Math.sin(tailSpin) * 0.55, Math.cos(tailSpin) * 0.45);
+      this.blendEuler(this.tailTipPivot.rotation, 0, Math.sin(tailSpin) * 0.55, Math.cos(tailSpin) * 0.45, earRate, dt);
     } else {
       this.isIceSkatingVisual = false;
       const gallop = Math.sin(this.runPhase);
       const gallopOpp = Math.sin(this.runPhase + 0.55);
       const bounce = Math.abs(Math.cos(this.runPhase)) * 0.105;
 
-      this.bodyGroup.position.set(0, bounce, 0);
-      this.bodyGroup.rotation.set(
+      this.bodyGroup.position.set(
+        smoothBlend(this.bodyGroup.position.x, 0, poseRate, dt),
+        smoothBlend(this.bodyGroup.position.y, bounce, poseRate, dt),
+        smoothBlend(this.bodyGroup.position.z, 0, poseRate, dt)
+      );
+      this.blendEuler(
+        this.bodyGroup.rotation,
         Math.cos(this.runPhase) * 0.08,
-        0,
-        -laneVelocity * 0.035
+        this.bankYaw,
+        this.bankRoll,
+        poseRate,
+        dt
       );
       const headBob =
         mood === 'excited' || zoomiesActive || barkActive ? Math.sin(this.runPhase * 0.8) * 0.08 : 0;
       const headGlance =
         mood === 'nervous' && !zoomiesActive ? Math.sin(this.runPhase * 0.28) * 0.22 : 0;
-      this.setHeadPosition(0, bounce * 0.35, 0);
-      this.headGroup.rotation.set(
+      this.blendHeadPos(0, bounce * 0.35, 0, poseRate, dt);
+      this.blendEuler(
+        this.headGroup.rotation,
         -Math.cos(this.runPhase) * 0.06 + headBob,
-        headGlance,
-        -laneVelocity * 0.025
+        headGlance + this.bankYaw * 0.65,
+        this.bankRoll * 0.5,
+        poseRate,
+        dt
       );
 
-      this.frontLeftLeg.rotation.set(gallop * 0.95, 0, 0);
-      this.frontRightLeg.rotation.set(gallopOpp * 0.95, 0, 0);
-      this.backLeftLeg.rotation.set(-gallop * 0.92, 0, 0);
-      this.backRightLeg.rotation.set(-gallopOpp * 0.92, 0, 0);
+      this.blendEuler(this.frontLeftLeg.rotation, gallop * 0.95, 0, 0, legRate, dt);
+      this.blendEuler(this.frontRightLeg.rotation, gallopOpp * 0.95, 0, 0, legRate, dt);
+      this.blendEuler(this.backLeftLeg.rotation, -gallop * 0.92, 0, 0, legRate, dt);
+      this.blendEuler(this.backRightLeg.rotation, -gallopOpp * 0.92, 0, 0, legRate, dt);
 
       const targetEarFlap =
         mood === 'panicked' && !zoomiesActive
@@ -2747,16 +2955,25 @@ export class Totoro {
           : mood === 'nervous' && !zoomiesActive
             ? 0.55 + Math.abs(gallop) * 0.4
             : 0.25 + Math.abs(gallop) * 0.52;
-      this.earLag += (targetEarFlap - this.earLag) * Math.min(1, dt * 14);
+      this.earLag = smoothBlend(this.earLag, targetEarFlap, 14, dt);
       const sweepPitch = mood === 'panicked' && !zoomiesActive ? 1.15 : mood === 'nervous' && !zoomiesActive ? 0.78 : 0.52;
-      this.setEarRotations(sweepPitch, 0, -0.26 - this.earLag, sweepPitch, 0, 0.26 + this.earLag);
+      this.blendEarRotations(
+        sweepPitch,
+        0,
+        -0.26 - this.earLag + this.earSwayLag,
+        sweepPitch,
+        0,
+        0.26 + this.earLag + this.earSwayLag,
+        earRate,
+        dt
+      );
 
       const wagSpeed = zoomiesActive ? 2.2 : mood === 'excited' || barkActive ? 1.9 : mood === 'happy' ? 1.45 : 0.9;
       const wagAmp = zoomiesActive ? 0.72 : mood === 'excited' || barkActive ? 0.65 : mood === 'happy' ? 0.48 : 0.14;
       const tailPitch = mood === 'panicked' && !zoomiesActive ? -0.45 : -0.15;
-      const wag = Math.sin(this.runPhase * wagSpeed) * wagAmp;
-      this.tailPivot.rotation.set(tailPitch, wag, 0);
-      this.tailTipPivot.rotation.set(0, wag * 0.55, 0);
+      const wag = Math.sin(this.runPhase * wagSpeed) * wagAmp + this.tailSwayLag;
+      this.blendEuler(this.tailPivot.rotation, tailPitch, wag, 0, earRate, dt);
+      this.blendEuler(this.tailTipPivot.rotation, 0, wag * 0.55 + this.tailSwayLag * 0.35, 0, earRate, dt);
     }
 
     const sustainedBark = barkActive
@@ -2839,6 +3056,7 @@ export class Totoro {
 
   public setPosePinnedOnFloor(t: number): void {
     this.isIceSkatingVisual = false;
+    this.resetMotionSprings();
     this.applyFacialExpression('panicked', t);
     this.resetNosePose();
     this.squashPivot.visible = true;
@@ -2905,7 +3123,7 @@ export class Totoro {
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
-    this.squashScale.set(1, 1, 1);
+    this.resetMotionSprings();
     this.squashPivot.scale.set(1, 1, 1);
     this.bodyGroup.position.set(0, 0, 0);
     this.bodyGroup.rotation.set(0, 0, 0);
@@ -2927,6 +3145,7 @@ export class Totoro {
    */
   public setPoseWetDogShake(progress01: number, dt: number): void {
     this.isIceSkatingVisual = false;
+    this.resetMotionSprings();
     const p = Math.max(0, Math.min(1, progress01));
     this.applyFacialExpression(p > 0.35 ? 'excited' : 'nervous', p * 10);
     this.resetNosePose();
@@ -3020,6 +3239,7 @@ export class Totoro {
    */
   public setPoseEarScratch(progress01: number, dt: number): void {
     this.isIceSkatingVisual = false;
+    this.resetMotionSprings();
     const p = Math.max(0, Math.min(1, progress01));
     this.applyFacialExpression(p >= 0.7 ? 'excited' : 'happy', p * 12);
     this.resetNosePose();
@@ -3127,6 +3347,7 @@ export class Totoro {
    */
   public setPoseReadyBounce(progress01: number, dt: number, isAirborne: boolean): void {
     this.isIceSkatingVisual = false;
+    this.resetMotionSprings();
     const p = Math.max(0, Math.min(1, progress01));
     const beatOsc = Math.abs(Math.sin(p * Math.PI * 3));
     this.applyFacialExpression('happy', p * 6);
