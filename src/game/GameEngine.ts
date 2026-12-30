@@ -6,7 +6,13 @@ import { Dogcatcher } from '../entities/Dogcatcher';
 import { Totoro, type TotoroMood } from '../entities/Totoro';
 import { InputManager } from '../input/InputManager';
 import {
+  addCartoonOutline,
+  createBiomeMoteTexture,
+  createShowcasePedestalTexture,
   createSkyDomeTexture,
+  getSharedBasicMaterial,
+  getSharedGeometry,
+  getToonMaterial,
   refreshManagedTextures,
   setTextureMaxAnisotropy,
 } from '../rendering/ToonMaterials';
@@ -337,6 +343,10 @@ export class GameEngine {
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly sunLight: THREE.DirectionalLight;
   private readonly rimLight: THREE.DirectionalLight;
+  private baseHemiIntensity = 0.68;
+  private baseRimIntensity = 0.78;
+  private readonly showcasePedestal: THREE.Group;
+  private readonly pedestalHalo: THREE.Mesh;
   private readonly skyDome: THREE.Mesh;
   private snowPoints: THREE.Points | null = null;
   private snowPositions: Float32Array | null = null;
@@ -631,7 +641,50 @@ export class GameEngine {
     this.readyBone.group.position.set(0, 0, -READY_BONE_S);
     this.scene.add(this.readyBone.group);
 
-    // Pooled falling snowflakes (pre-allocated once, toggled visible only in Snowy Alps)
+    // Pre-allocated cartoon wooden-and-gold Character Select Showcase Pedestal (0 per-open GPU leaks)
+    this.showcasePedestal = new THREE.Group();
+    this.showcasePedestal.name = 'showcasePedestal';
+    this.showcasePedestal.visible = false;
+
+    const pedPlinth = new THREE.Mesh(
+      getSharedGeometry('showcase:ped_plinth', () => new THREE.CylinderGeometry(1.22, 1.32, 0.06, 36)),
+      getToonMaterial(0x3a2013)
+    );
+    pedPlinth.position.y = 0.03;
+    pedPlinth.receiveShadow = true;
+    addCartoonOutline(pedPlinth, [1.03, 1.18, 1.03]);
+
+    const pedBrass = new THREE.Mesh(
+      getSharedGeometry('showcase:ped_brass', () => new THREE.CylinderGeometry(1.14, 1.19, 0.04, 36)),
+      getToonMaterial(0xf5b82e, { emissive: 0x6b4700, emissiveIntensity: 0.22 })
+    );
+    pedBrass.position.y = 0.055;
+    pedBrass.receiveShadow = true;
+    addCartoonOutline(pedBrass, [1.025, 1.18, 1.025]);
+
+    const pedTop = new THREE.Mesh(
+      getSharedGeometry('showcase:ped_top', () => new THREE.CylinderGeometry(1.08, 1.10, 0.03, 36)),
+      getToonMaterial(0xffffff, { map: createShowcasePedestalTexture() })
+    );
+    pedTop.position.y = 0.065;
+    pedTop.receiveShadow = true;
+
+    this.pedestalHalo = new THREE.Mesh(
+      getSharedGeometry('showcase:ped_halo', () => new THREE.TorusGeometry(1.20, 0.024, 10, 44)),
+      getSharedBasicMaterial({
+        color: 0xffe066,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      })
+    );
+    this.pedestalHalo.rotation.x = Math.PI / 2;
+    this.pedestalHalo.position.y = 0.095;
+
+    this.showcasePedestal.add(pedPlinth, pedBrass, pedTop, this.pedestalHalo);
+    this.scene.add(this.showcasePedestal);
+
+    // Unified pooled biome atmosphere motes (180 pre-allocated points across all 4 stages, 0 extra draw calls)
     const snowCount = 180;
     const snowPos = new Float32Array(snowCount * 3);
     for (let i = 0; i < snowCount; i++) {
@@ -642,16 +695,18 @@ export class GameEngine {
     const snowGeo = new THREE.BufferGeometry();
     snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
     const snowMat = new THREE.PointsMaterial({
-      color: 0xffffff,
-      size: 0.28,
+      color: 0xfff2a6,
+      size: 0.24,
+      map: createBiomeMoteTexture(),
+      alphaTest: 0.01,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.62,
       depthWrite: false,
     });
     this.snowPositions = snowPos;
     this.snowPoints = new THREE.Points(snowGeo, snowMat);
     this.snowPoints.frustumCulled = false;
-    this.snowPoints.visible = false;
+    this.snowPoints.visible = true;
     this.scene.add(this.snowPoints);
 
     this.hud = new HUD(hudRoot, {
@@ -1170,7 +1225,9 @@ export class GameEngine {
     this.previewBreedId = this.dogRoster.equipped;
     this.readyBone.group.visible = false;
     this.dogcatcher.root.visible = false;
+    this.totoro.root.position.set(0, 0.08, 0);
     this.totoro.setBreed(this.previewBreedId);
+    this.syncShowcasePedestalAndLighting();
     this.triggerBreedShowcaseEmote(this.previewBreedId);
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
@@ -1186,10 +1243,12 @@ export class GameEngine {
     if (!this.dogsSelectOpen) return;
     this.dogsSelectOpen = false;
     this.previewBreedId = this.dogRoster.equipped;
+    this.totoro.root.position.set(0, 0, 0);
     this.totoro.setBreed(this.dogRoster.equipped);
     this.totoro.resetPose();
     this.readyBone.group.visible = true;
     this.dogcatcher.root.visible = true;
+    this.syncShowcasePedestalAndLighting();
     this.hud.clearPopups();
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
@@ -1824,6 +1883,16 @@ export class GameEngine {
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
+  private syncShowcasePedestalAndLighting(): void {
+    this.showcasePedestal.visible = this.dogsSelectOpen;
+    this.hemiLight.intensity = this.dogsSelectOpen
+      ? this.baseHemiIntensity * 1.16
+      : this.baseHemiIntensity;
+    this.rimLight.intensity = this.dogsSelectOpen
+      ? this.baseRimIntensity * 1.32
+      : this.baseRimIntensity;
+  }
+
   private applyBiomeAtmosphere(biome: BiomeId, instant: boolean): void {
     this.currentBiome = biome;
     const mat = this.skyDome.material as THREE.MeshBasicMaterial;
@@ -1838,28 +1907,60 @@ export class GameEngine {
 
     if (biome === 'alley') {
       this.hemiLight.color.setHex(0xb8d4ff);
-      this.hemiLight.groundColor.setHex(0x9a7848);
-      this.hemiLight.intensity = 0.92;
+      this.hemiLight.groundColor.setHex(0x5c6885);
+      this.baseHemiIntensity = 0.88;
       this.sunLight.color.setHex(0xdbeafe);
-      this.sunLight.intensity = 1.18;
-      this.rimLight.color.setHex(0xffd166);
-      this.rimLight.intensity = 0.85;
+      this.sunLight.intensity = 1.16;
+      this.rimLight.color.setHex(0x9ce8ff);
+      this.baseRimIntensity = 1.05;
     } else if (biome === 'park') {
       this.hemiLight.color.setHex(0xd8f3ff);
       this.hemiLight.groundColor.setHex(0x3da35d);
-      this.hemiLight.intensity = 0.64;
+      this.baseHemiIntensity = 0.68;
       this.sunLight.color.setHex(0xfff6dc);
       this.sunLight.intensity = 1.38;
-      this.rimLight.color.setHex(0x9ee8ff);
-      this.rimLight.intensity = 0.62;
+      this.rimLight.color.setHex(0xffe599);
+      this.baseRimIntensity = 0.78;
+    } else if (biome === 'alps') {
+      this.hemiLight.color.setHex(0xe6f6ff);
+      this.hemiLight.groundColor.setHex(0x93c5fd);
+      this.baseHemiIntensity = 0.78;
+      this.sunLight.color.setHex(0xf8fbff);
+      this.sunLight.intensity = 1.34;
+      this.rimLight.color.setHex(0xd8f6ff);
+      this.baseRimIntensity = 0.88;
     } else {
-      this.hemiLight.color.setHex(0xd8f3ff);
+      this.hemiLight.color.setHex(0xffe6cc);
       this.hemiLight.groundColor.setHex(0xc27b38);
-      this.hemiLight.intensity = 0.64;
-      this.sunLight.color.setHex(0xfff6dc);
-      this.sunLight.intensity = 1.38;
-      this.rimLight.color.setHex(0xffbe7b);
-      this.rimLight.intensity = 0.62;
+      this.baseHemiIntensity = 0.66;
+      this.sunLight.color.setHex(0xfff0d4);
+      this.sunLight.intensity = 1.40;
+      this.rimLight.color.setHex(0xffa54f);
+      this.baseRimIntensity = 0.85;
+    }
+    this.syncShowcasePedestalAndLighting();
+
+    if (this.snowPoints) {
+      this.snowPoints.visible = true;
+      const pMat = this.snowPoints.material as THREE.PointsMaterial;
+      if (biome === 'alps') {
+        pMat.color.setHex(0xffffff);
+        pMat.size = 0.34;
+        pMat.opacity = 0.88;
+      } else if (biome === 'alley') {
+        pMat.color.setHex(0xffe066);
+        pMat.size = 0.34;
+        pMat.opacity = 0.78;
+      } else if (biome === 'canyon') {
+        pMat.color.setHex(0xf6c57a);
+        pMat.size = 0.26;
+        pMat.opacity = 0.48;
+      } else {
+        pMat.color.setHex(0xfff2a6);
+        pMat.size = 0.24;
+        pMat.opacity = 0.62;
+      }
+      pMat.needsUpdate = true;
     }
 
     if (!instant) {
@@ -1892,6 +1993,7 @@ export class GameEngine {
     this.totoro.setBreed(this.dogRoster.equipped);
     this.totoro.setAccessory(this.bank.equipped);
     this.totoro.setPoseReady(0);
+    this.syncShowcasePedestalAndLighting();
 
     this.dogcatcher.root.position.set(3.55, 0, 2.35);
     this.dogcatcher.root.rotation.set(0, 0.25, 0);
@@ -2069,9 +2171,11 @@ export class GameEngine {
     if (this.dogsSelectOpen) {
       this.dogsSelectOpen = false;
       this.previewBreedId = this.dogRoster.equipped;
+      this.totoro.root.position.set(0, 0, 0);
       this.totoro.setBreed(this.dogRoster.equipped);
       this.readyBone.group.visible = true;
       this.dogcatcher.root.visible = true;
+      this.syncShowcasePedestalAndLighting();
     }
     this.unlockAudio();
     this.renderer.domElement.focus({ preventScroll: true });
@@ -2564,10 +2668,50 @@ export class GameEngine {
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
+  private updateBiomeAtmosphereParticles(dt: number, cx: number, cy: number, cz: number, clockTime: number): void {
+    if (!this.snowPoints || !this.snowPoints.visible || !this.snowPositions) return;
+    const pos = this.snowPositions;
+    const attr = this.snowPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const biome = this.currentBiome;
+
+    for (let i = 0; i < pos.length; i += 3) {
+      if (biome === 'alps') {
+        pos[i + 1] -= dt * 4.2;
+        pos[i] += Math.sin(clockTime * 1.4 + i) * dt * 0.8;
+      } else if (biome === 'alley') {
+        pos[i + 1] += Math.sin(clockTime * 1.2 + i * 0.7) * dt * 0.45;
+        pos[i] += Math.cos(clockTime * 0.9 + i * 0.5) * dt * 0.35;
+        pos[i + 2] += Math.sin(clockTime * 0.8 + i * 0.3) * dt * 0.25;
+      } else if (biome === 'canyon') {
+        pos[i] += dt * 2.2;
+        pos[i + 1] += Math.sin(clockTime * 1.1 + i * 0.4) * dt * 0.28;
+      } else {
+        // Sunny Park warm floating sunlit pollen
+        pos[i + 1] += dt * 0.55;
+        pos[i] += Math.sin(clockTime * 0.95 + i * 0.6) * dt * 0.42;
+        pos[i + 2] += Math.cos(clockTime * 0.75 + i * 0.4) * dt * 0.22;
+      }
+
+      if (pos[i] < cx - 22) pos[i] += 44;
+      else if (pos[i] > cx + 22) pos[i] -= 44;
+      if (pos[i + 1] < cy - 2) pos[i + 1] += 20;
+      else if (pos[i + 1] > cy + 18) pos[i + 1] -= 20;
+      if (pos[i + 2] < cz - 28) pos[i + 2] += 56;
+      else if (pos[i + 2] > cz + 28) pos[i + 2] -= 56;
+    }
+    attr.needsUpdate = true;
+  }
+
   private updateReady(dt: number): void {
     if (this.dogsSelectOpen) {
       this.showcaseEmoteTimer += dt;
+      this.totoro.root.position.set(0, 0.08, 0);
       this.totoro.setPoseShowcase(this.previewBreedId, this.showcaseEmoteTimer, this.elapsed);
+      const haloMat = this.pedestalHalo.material as THREE.MeshBasicMaterial;
+      haloMat.opacity = 0.56 + Math.sin(this.elapsed * 2.6) * 0.20;
+      const haloScale = 1 + Math.sin(this.elapsed * 2.0) * 0.025;
+      this.pedestalHalo.scale.set(haloScale, haloScale, 1);
+      this.updateBiomeAtmosphereParticles(dt, 0, 0, 0, this.elapsed);
       this.particles.update(dt);
       this.trackManager.updateReadyScenery(dt, this.elapsed, this.activeSegment);
       this.updateLightsAround(new THREE.Vector3(0, 0, 0));
@@ -2586,6 +2730,7 @@ export class GameEngine {
     const ringPulse = 1 + Math.sin(this.elapsed * 4.5) * 0.14;
     this.readyBone.ring.scale.setScalar(ringPulse);
 
+    this.updateBiomeAtmosphereParticles(dt, 0, 0, 0, this.elapsed);
     this.particles.update(dt);
     this.trackManager.updateReadyScenery(dt, this.elapsed, this.activeSegment);
     this.updateLightsAround(new THREE.Vector3(0, 0, -2));
@@ -3303,27 +3448,16 @@ export class GameEngine {
     this.totoro.root.position.copy(this.totoroWorldPos);
     this.totoro.root.rotation.order = 'YXZ';
     this.totoro.root.rotation.set(this.totoroPitch, this.currentYaw, iceDriftLean);
-    this.totoro.setJumpHeight(Math.max(0, this.posY - supportY));
+    this.totoro.setJumpHeight(Math.max(0, this.posY - supportY), this.burrowTimer > 0);
 
-    // Recycle pooled falling snowflakes around Totoro when in Snowy Alps
-    if (this.snowPoints && this.snowPoints.visible && this.snowPositions) {
-      const pos = this.snowPositions;
-      const cx = this.totoroWorldPos.x;
-      const cy = this.totoroWorldPos.y;
-      const cz = this.totoroWorldPos.z;
-      const attr = this.snowPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
-      for (let i = 0; i < pos.length; i += 3) {
-        pos[i + 1] -= worldDt * 4.2;
-        pos[i] += Math.sin(this.worldElapsed * 1.4 + i) * worldDt * 0.8;
-        if (pos[i] < cx - 22) pos[i] += 44;
-        else if (pos[i] > cx + 22) pos[i] -= 44;
-        if (pos[i + 1] < cy - 2) pos[i + 1] += 20;
-        else if (pos[i + 1] > cy + 18) pos[i + 1] -= 20;
-        if (pos[i + 2] < cz - 28) pos[i + 2] += 56;
-        else if (pos[i + 2] > cz + 28) pos[i + 2] -= 56;
-      }
-      attr.needsUpdate = true;
-    }
+    // Unified pooled biome atmosphere motes recycled around Totoro (0 extra draw calls)
+    this.updateBiomeAtmosphereParticles(
+      worldDt,
+      this.totoroWorldPos.x,
+      this.totoroWorldPos.y,
+      this.totoroWorldPos.z,
+      this.worldElapsed
+    );
 
     const isJumping = this.posY > supportY + 0.05;
     const isSliding = this.slideTimer > 0 && !isJumping;
@@ -5564,11 +5698,11 @@ export class GameEngine {
     const sway = Math.sin(this.elapsed * 0.7) * 0.08;
 
     const targetPos = isPortrait
-      ? new THREE.Vector3(1.65 + sway, 1.46, -3.55)
-      : new THREE.Vector3(1.55 + sway, 1.28, -3.0);
+      ? new THREE.Vector3(1.65 + sway, 1.54, -3.55)
+      : new THREE.Vector3(1.55 + sway, 1.36, -3.0);
     const targetLook = isPortrait
-      ? new THREE.Vector3(0, 0.36, 0.05)
-      : new THREE.Vector3(0, 0.44, 0.05);
+      ? new THREE.Vector3(0, 0.44, 0.05)
+      : new THREE.Vector3(0, 0.52, 0.05);
 
     const f = 1 - Math.exp(-7 * dt);
     this.camPos.lerp(targetPos, f);

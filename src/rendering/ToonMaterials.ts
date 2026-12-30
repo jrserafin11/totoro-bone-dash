@@ -2970,4 +2970,114 @@ export function createSnowPawPrintTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+let contactShadowTex: THREE.CanvasTexture | null = null;
+export function createContactShadowTexture(): THREE.CanvasTexture {
+  if (contactShadowTex) return contactShadowTex;
+  const [canvas, ctx] = makeCanvas(128, 128);
+  ctx.clearRect(0, 0, 128, 128);
 
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+  grad.addColorStop(0, 'rgba(20, 16, 32, 0.88)');
+  grad.addColorStop(0.42, 'rgba(20, 16, 32, 0.62)');
+  grad.addColorStop(0.74, 'rgba(20, 16, 32, 0.24)');
+  grad.addColorStop(1, 'rgba(20, 16, 32, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  contactShadowTex = tex;
+  return tex;
+}
+
+let showcasePedestalTex: THREE.CanvasTexture | null = null;
+export function createShowcasePedestalTexture(): THREE.CanvasTexture {
+  if (showcasePedestalTex) return showcasePedestalTex;
+  const [canvas, ctx] = makeCanvas(256, 256);
+
+  // Warm polished cartoon hardwood stage surface
+  const woodGrad = ctx.createRadialGradient(128, 128, 12, 128, 128, 126);
+  woodGrad.addColorStop(0, '#c88746');
+  woodGrad.addColorStop(0.65, '#a86932');
+  woodGrad.addColorStop(1, '#7c4820');
+  ctx.fillStyle = woodGrad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle concentric grain rings
+  ctx.strokeStyle = 'rgba(66, 36, 14, 0.22)';
+  ctx.lineWidth = 3;
+  for (const r of [34, 58, 82, 102]) {
+    ctx.beginPath();
+    ctx.arc(128, 128, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Subtle cartoon plank seams
+  ctx.strokeStyle = 'rgba(42, 22, 10, 0.28)';
+  ctx.lineWidth = 2;
+  for (const x of [64, 128, 192]) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 256);
+    ctx.stroke();
+  }
+
+  // Crisp golden brass inlay ring + subtle inner star emblem
+  ctx.strokeStyle = '#ffd43b';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(128, 128, 114, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(128, 128, 109, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(128, 128, 119, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Warm subtle spotlight glow on top center
+  const spot = ctx.createRadialGradient(128, 128, 8, 128, 128, 92);
+  spot.addColorStop(0, 'rgba(255, 244, 196, 0.34)');
+  spot.addColorStop(1, 'rgba(255, 244, 196, 0)');
+  ctx.fillStyle = spot;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle stylized paw-star center inlay
+  ctx.fillStyle = 'rgba(255, 212, 59, 0.38)';
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    const rad = i % 2 === 0 ? 46 : 22;
+    const px = 128 + Math.cos(a) * rad;
+    const py = 128 + Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  showcasePedestalTex = tex;
+  return tex;
+}
+
+let biomeMoteTex: THREE.CanvasTexture | null = null;
+export function createBiomeMoteTexture(): THREE.CanvasTexture {
+  if (biomeMoteTex) return biomeMoteTex;
+  const [canvas, ctx] = makeCanvas(64, 64);
+  ctx.clearRect(0, 0, 64, 64);
+
+  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.85)');
+  grad.addColorStop(0.8, 'rgba(255, 255, 255, 0.25)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+
+  const tex = registerCrispTexture(new THREE.CanvasTexture(canvas));
+  biomeMoteTex = tex;
+  return tex;
+}

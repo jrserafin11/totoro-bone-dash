@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { SHOWCASE_EMOTE_DURATION_SEC, clamp, smoothBlend } from '../game/config';
+import { SHOWCASE_EMOTE_DURATION_SEC, clamp, lerp, smoothBlend } from '../game/config';
 import type { AccessoryId, DogBreedId } from '../game/types';
 import {
   addCartoonOutline,
+  createContactShadowTexture,
   createTotoroBlackFurTexture,
   createTotoroTanFurTexture,
   getSharedBasicMaterial,
@@ -388,6 +389,11 @@ export class Totoro {
 
   private readonly leftEyeSclera: THREE.Mesh;
   private readonly rightEyeSclera: THREE.Mesh;
+  private readonly eyeHolders: THREE.Group[] = [];
+  private blinkCooldown = 3.1;
+  private blinkTimer = 0;
+  private blinkFactor = 0;
+  private lastBlinkClock = -1;
   private readonly leftPupilGroup: THREE.Group;
   private readonly rightPupilGroup: THREE.Group;
   private readonly leftBrow: THREE.Mesh;
@@ -485,17 +491,22 @@ export class Totoro {
     const inkLineMat = getToonMaterial(0x161221);
     const iceBlueMat = getSharedBasicMaterial({ color: 0x38bdf8 });
 
-    // Subtle ground contact shadow disc beneath Totoro (stays on ground during jumps!)
+    // Height-responsive soft radial contact shadow disc beneath Totoro (pinned flush to ground/support surface)
     this.groundShadow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.62, 20),
-      new THREE.MeshBasicMaterial({ color: 0x161221, transparent: true, opacity: 0.28 })
+      getSharedGeometry('shared:totoro_contact_shadow', () => new THREE.PlaneGeometry(1.55, 1.95)),
+      new THREE.MeshBasicMaterial({
+        map: createContactShadowTexture(),
+        transparent: true,
+        opacity: 0.46,
+        depthWrite: false,
+      })
     );
     this.groundShadow.rotation.x = -Math.PI / 2;
-    this.groundShadow.position.set(0, 0.03, 0.04);
+    this.groundShadow.position.set(0, 0.025, 0.04);
     this.root.add(this.groundShadow);
 
     // Sleek, long low-slung black miniature dachshund torso (NO collar)
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.245, 1.02, 10, 18), blackMat);
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.245, 1.02, 14, 24), blackMat);
     torso.rotation.x = Math.PI / 2;
     torso.position.set(0, 0.42, 0.05);
     torso.castShadow = true;
@@ -505,7 +516,7 @@ export class Totoro {
     this.primaryCoatMeshes.push(torso);
 
     // Sculpted chest barrel & rounded hindquarters
-    const chestBarrel = new THREE.Mesh(new THREE.SphereGeometry(0.258, 14, 12), blackMat);
+    const chestBarrel = new THREE.Mesh(new THREE.SphereGeometry(0.258, 20, 16), blackMat);
     chestBarrel.scale.set(0.98, 1.02, 1.06);
     chestBarrel.position.set(0, 0.44, -0.36);
     chestBarrel.castShadow = true;
@@ -514,7 +525,7 @@ export class Totoro {
     this.chestBarrelMesh = chestBarrel;
     this.primaryCoatMeshes.push(chestBarrel);
 
-    const rump = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 12), blackMat);
+    const rump = new THREE.Mesh(new THREE.SphereGeometry(0.25, 20, 16), blackMat);
     rump.scale.set(0.98, 0.96, 1.05);
     rump.position.set(0, 0.41, 0.48);
     rump.castShadow = true;
@@ -525,7 +536,7 @@ export class Totoro {
 
     // Distinct caramel-tan two-lobe chest V-patch sweeping up to throat
     for (const side of [-1, 1]) {
-      const chestLobe = new THREE.Mesh(new THREE.SphereGeometry(0.148, 10, 10), tanMat);
+      const chestLobe = new THREE.Mesh(new THREE.SphereGeometry(0.148, 14, 12), tanMat);
       chestLobe.scale.set(0.95, 1.15, 0.78);
       chestLobe.position.set(side * 0.10, 0.36, -0.50);
       chestLobe.rotation.z = side * -0.22;
@@ -533,7 +544,7 @@ export class Totoro {
       this.chestLobeMeshes.push(chestLobe);
       this.secondaryCoatMeshes.push(chestLobe);
     }
-    const throatPatch = new THREE.Mesh(new THREE.CapsuleGeometry(0.112, 0.20, 6, 10), tanMat);
+    const throatPatch = new THREE.Mesh(new THREE.CapsuleGeometry(0.112, 0.20, 10, 14), tanMat);
     throatPatch.rotation.x = 0.42;
     throatPatch.position.set(0, 0.48, -0.49);
     this.bodyGroup.add(throatPatch);
@@ -542,7 +553,7 @@ export class Totoro {
 
     // Subtle caramel-tan underside highlights on inner thighs
     for (const side of [-1, 1]) {
-      const thighTan = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), tanMat);
+      const thighTan = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), tanMat);
       thighTan.scale.set(0.7, 0.9, 1.1);
       thighTan.position.set(side * 0.12, 0.28, 0.34);
       this.bodyGroup.add(thighTan);
@@ -551,8 +562,8 @@ export class Totoro {
     }
 
     // Shared anatomy puff/disc/tooth geometries (pre-allocated once -> 0 per-switch GPU leaks)
-    const puffGeo = getSharedGeometry('totoro:breed_puff', () => new THREE.SphereGeometry(0.16, 10, 8));
-    const maskGeo = getSharedGeometry('totoro:breed_mask_blob', () => new THREE.SphereGeometry(0.145, 10, 10));
+    const puffGeo = getSharedGeometry('totoro:breed_puff', () => new THREE.SphereGeometry(0.16, 16, 12));
+    const maskGeo = getSharedGeometry('totoro:breed_mask_blob', () => new THREE.SphereGeometry(0.145, 16, 12));
     const wrinkleGeo = getSharedGeometry('totoro:frenchie_wrinkle', () => new THREE.TorusGeometry(0.095, 0.011, 5, 10, Math.PI * 0.72));
     const fangGeo = getSharedGeometry('totoro:frenchie_fang', () => new THREE.ConeGeometry(0.018, 0.048, 5));
     const maroGeo = getSharedGeometry('totoro:shiba_maro', () => new THREE.SphereGeometry(0.044, 8, 6));
@@ -650,7 +661,7 @@ export class Totoro {
     this.headGroup.scale.setScalar(1.07);
     this.bodyGroup.add(this.headGroup);
 
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 14), blackMat);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.26, 22, 18), blackMat);
     skull.scale.set(0.96, 0.96, 1.06);
     skull.castShadow = true;
     addCartoonOutline(skull, 1.07);
@@ -659,7 +670,7 @@ export class Totoro {
     this.primaryCoatMeshes.push(skull);
 
     // Elongated dachshund snout: caramel-tan muzzle with a black bridge along the top
-    const muzzleLower = new THREE.Mesh(new THREE.CapsuleGeometry(0.118, 0.27, 8, 12), tanMat);
+    const muzzleLower = new THREE.Mesh(new THREE.CapsuleGeometry(0.118, 0.27, 12, 18), tanMat);
     muzzleLower.rotation.x = Math.PI * 0.49;
     muzzleLower.scale.set(1.06, 0.85, 1.0);
     muzzleLower.position.set(0, -0.055, -0.27);
@@ -668,7 +679,7 @@ export class Totoro {
     this.headGroup.add(muzzleLower);
     this.muzzleLowerMesh = muzzleLower;
 
-    const snoutBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.25, 6, 10), blackMat);
+    const snoutBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.25, 10, 16), blackMat);
     snoutBridge.rotation.x = Math.PI * 0.50;
     snoutBridge.scale.set(1.05, 0.65, 1.0);
     snoutBridge.position.set(0, 0.008, -0.27);
@@ -761,28 +772,38 @@ export class Totoro {
     }
     this.headGroup.add(this.huskyFaceGroup);
 
-    // Glossy rounded black button nose + specular glint dot
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), noseMat);
+    // Unlit sparkling highlight material (shared -> 0 GPU leaks) for glossy wet nose & dual eye catchlights
+    const sparkleWhiteMat = getSharedBasicMaterial({ color: 0xffffff });
+    const glintMainGeo = getSharedGeometry('totoro:eye_glint_main', () => new THREE.SphereGeometry(0.019, 8, 8));
+    const glintMiniGeo = getSharedGeometry('totoro:eye_glint_mini', () => new THREE.SphereGeometry(0.0095, 8, 8));
+
+    // Glossy rounded black button nose + crisp wet-nose dual shine
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.07, 18, 14), noseMat);
     nose.scale.set(1.18, 0.86, 0.92);
     nose.position.set(0, -0.005, -0.47);
     addCartoonOutline(nose, 1.08);
     this.headGroup.add(nose);
     this.noseMesh = nose;
 
-    const noseGlint = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), whiteMat);
+    const noseGlint = new THREE.Mesh(glintMainGeo, sparkleWhiteMat);
+    noseGlint.scale.set(1.22, 0.85, 0.75);
     noseGlint.position.set(-0.022, 0.022, -0.525);
     this.headGroup.add(noseGlint);
     this.noseGlint = noseGlint;
 
+    const noseGlintSub = new THREE.Mesh(glintMiniGeo, sparkleWhiteMat);
+    noseGlintSub.position.set(0.036, 0.014, -0.01);
+    noseGlint.add(noseGlintSub);
+
     // Tan cheeks, rosy blush spots, whiskers, & caramel-tan eyebrow pips
     const makeCheekBlush = (side: number) => {
-      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 10), tanMat);
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 12), tanMat);
       cheek.scale.set(0.95, 0.95, 1.1);
       cheek.position.set(side * 0.14, -0.08, -0.14);
       this.headGroup.add(cheek);
       this.secondaryCoatMeshes.push(cheek);
 
-      const blush = new THREE.Mesh(new THREE.SphereGeometry(0.064, 8, 8), blushMat);
+      const blush = new THREE.Mesh(new THREE.SphereGeometry(0.064, 10, 10), blushMat);
       blush.scale.set(0.55, 0.72, 1.0);
       blush.position.set(side * 0.188, -0.06, -0.17);
       this.headGroup.add(blush);
@@ -807,7 +828,7 @@ export class Totoro {
     this.rightBlush = makeCheekBlush(1);
 
     const makeBrowPip = (side: number) => {
-      const brow = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), tanMat);
+      const brow = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), tanMat);
       brow.scale.set(1.12, 0.72, 0.75);
       brow.position.set(side * 0.098, 0.175, -0.21);
       brow.rotation.z = side * -0.16;
@@ -818,14 +839,15 @@ export class Totoro {
     this.leftBrow = makeBrowPip(-1);
     this.rightBrow = makeBrowPip(1);
 
-    // Oversized expressive cartoon eyes (with optional bright ice-blue iris ring for Husky)
-    const irisGeo = getSharedGeometry('totoro:husky_eye_iris', () => new THREE.SphereGeometry(0.062, 10, 10));
-    const eyelinerGeo = getSharedGeometry('totoro:husky_eyeliner', () => new THREE.TorusGeometry(0.088, 0.015, 6, 14));
+    // Oversized expressive cartoon eyes (with dual sparkling catchlights & optional bright ice-blue iris ring for Husky)
+    const irisGeo = getSharedGeometry('totoro:husky_eye_iris', () => new THREE.SphereGeometry(0.062, 14, 12));
+    const eyelinerGeo = getSharedGeometry('totoro:husky_eyeliner', () => new THREE.TorusGeometry(0.088, 0.015, 8, 20));
     const makeEye = (side: number): { sclera: THREE.Mesh; pupilGroup: THREE.Group } => {
       const holder = new THREE.Group();
       holder.position.set(side * 0.112, 0.072, -0.215);
+      this.eyeHolders.push(holder);
 
-      const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.084, 12, 12), whiteMat);
+      const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.084, 16, 14), whiteMat);
       sclera.scale.set(0.95, 1.24, 0.62);
       addCartoonOutline(sclera, 1.11);
       holder.add(sclera);
@@ -847,13 +869,17 @@ export class Totoro {
       pupilGroup.add(iris);
       this.eyeIrisMeshes.push(iris);
 
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 10), noseMat);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.044, 14, 12), noseMat);
       pupil.scale.set(0.95, 1.18, 0.65);
       pupilGroup.add(pupil);
 
-      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.017, 6, 6), whiteMat);
-      glint.position.set(side * 0.014, 0.018, -0.022);
+      const glint = new THREE.Mesh(glintMainGeo, sparkleWhiteMat);
+      glint.position.set(side * 0.015, 0.021, -0.024);
       pupilGroup.add(glint);
+
+      const miniGlint = new THREE.Mesh(glintMiniGeo, sparkleWhiteMat);
+      miniGlint.position.set(side * -0.012, -0.018, -0.024);
+      pupilGroup.add(miniGlint);
 
       holder.add(pupilGroup);
       this.headGroup.add(holder);
@@ -947,15 +973,15 @@ export class Totoro {
     this.headGroup.add(this.sweatDropsGroup);
 
     // 5 dedicated breed ear silhouettes per pivot (zero GPU leaks via shared cached geometries)
-    const corgiEarOuterGeo = getSharedGeometry('totoro:ear_corgi_outer', () => new THREE.SphereGeometry(0.165, 12, 10));
-    const corgiEarInnerGeo = getSharedGeometry('totoro:ear_corgi_inner', () => new THREE.SphereGeometry(0.125, 10, 8));
-    const corgiTuftGeo = getSharedGeometry('totoro:ear_corgi_tuft', () => new THREE.SphereGeometry(0.068, 8, 8));
-    const shibaEarOuterGeo = getSharedGeometry('totoro:ear_shiba_outer', () => new THREE.ConeGeometry(0.125, 0.25, 8));
-    const shibaEarInnerGeo = getSharedGeometry('totoro:ear_shiba_inner', () => new THREE.ConeGeometry(0.078, 0.16, 8));
-    const huskyEarOuterGeo = getSharedGeometry('totoro:ear_husky_outer', () => new THREE.ConeGeometry(0.118, 0.36, 8));
-    const huskyEarInnerGeo = getSharedGeometry('totoro:ear_husky_inner', () => new THREE.ConeGeometry(0.076, 0.25, 8));
-    const batOuterGeo = getSharedGeometry('totoro:ear_bat_outer', () => new THREE.SphereGeometry(0.16, 12, 10));
-    const batInnerGeo = getSharedGeometry('totoro:ear_bat_inner', () => new THREE.SphereGeometry(0.118, 10, 8));
+    const corgiEarOuterGeo = getSharedGeometry('totoro:ear_corgi_outer', () => new THREE.SphereGeometry(0.165, 16, 14));
+    const corgiEarInnerGeo = getSharedGeometry('totoro:ear_corgi_inner', () => new THREE.SphereGeometry(0.125, 14, 12));
+    const corgiTuftGeo = getSharedGeometry('totoro:ear_corgi_tuft', () => new THREE.SphereGeometry(0.068, 10, 10));
+    const shibaEarOuterGeo = getSharedGeometry('totoro:ear_shiba_outer', () => new THREE.ConeGeometry(0.125, 0.25, 12));
+    const shibaEarInnerGeo = getSharedGeometry('totoro:ear_shiba_inner', () => new THREE.ConeGeometry(0.078, 0.16, 12));
+    const huskyEarOuterGeo = getSharedGeometry('totoro:ear_husky_outer', () => new THREE.ConeGeometry(0.118, 0.36, 12));
+    const huskyEarInnerGeo = getSharedGeometry('totoro:ear_husky_inner', () => new THREE.ConeGeometry(0.076, 0.25, 12));
+    const batOuterGeo = getSharedGeometry('totoro:ear_bat_outer', () => new THREE.SphereGeometry(0.16, 16, 14));
+    const batInnerGeo = getSharedGeometry('totoro:ear_bat_inner', () => new THREE.SphereGeometry(0.118, 14, 12));
 
     const makeEar = (side: number): THREE.Group => {
       const pivot = new THREE.Group();
@@ -2003,13 +2029,93 @@ export class Totoro {
     );
   }
 
-  public setJumpHeight(posY: number): void {
-    const scale = Math.max(0.35, 1 - posY * 0.22);
-    this.groundShadow.scale.setScalar(scale);
-    (this.groundShadow.material as THREE.MeshBasicMaterial).opacity = Math.max(
-      0.08,
-      0.28 - posY * 0.07
-    );
+  public setJumpHeight(posY: number, hidden = false): void {
+    if (hidden) {
+      this.groundShadow.visible = false;
+      return;
+    }
+    this.groundShadow.visible = true;
+    const h = Math.max(0, posY);
+    const t = clamp(h / 3.65, 0, 1);
+    const scale = lerp(1.0, 0.42, t);
+    const opacity = lerp(0.46, 0.14, t);
+    this.groundShadow.scale.set(scale, scale, 1);
+    this.groundShadow.position.y = 0.025 - h;
+    (this.groundShadow.material as THREE.MeshBasicMaterial).opacity = opacity;
+  }
+
+  public getContactShadowDebugState(): {
+    visible: boolean;
+    scaleX: number;
+    opacity: number;
+    offsetY: number;
+  } {
+    return {
+      visible: this.groundShadow.visible,
+      scaleX: this.groundShadow.scale.x,
+      opacity: (this.groundShadow.material as THREE.MeshBasicMaterial).opacity,
+      offsetY: this.groundShadow.position.y,
+    };
+  }
+
+  public getBlinkDebugState(): {
+    blinkFactor: number;
+    eyeScaleY: number;
+    blinkCooldown: number;
+  } {
+    return {
+      blinkFactor: this.blinkFactor,
+      eyeScaleY: this.eyeHolders[0]?.scale.y ?? 1,
+      blinkCooldown: this.blinkCooldown,
+    };
+  }
+
+  private resetEyeBlink(): void {
+    this.blinkTimer = 0;
+    this.blinkFactor = 0;
+    this.lastBlinkClock = -1;
+    for (const h of this.eyeHolders) {
+      h.scale.set(1, 1, 1);
+    }
+  }
+
+  private stepEyeBlink(dt: number, paused: boolean): void {
+    if (paused) {
+      this.blinkTimer = 0;
+      this.blinkFactor = 0;
+      for (const h of this.eyeHolders) {
+        h.scale.set(1, 1, 1);
+      }
+      return;
+    }
+    const safeDt = Math.min(Math.max(dt, 0), 0.1);
+    if (this.blinkTimer > 0) {
+      this.blinkTimer = Math.max(0, this.blinkTimer - safeDt);
+      const norm = clamp(this.blinkTimer / 0.13, 0, 1);
+      this.blinkFactor = Math.sin(norm * Math.PI);
+    } else {
+      this.blinkFactor = 0;
+      this.blinkCooldown -= safeDt;
+      if (this.blinkCooldown <= 0) {
+        this.blinkTimer = 0.13;
+        this.blinkCooldown = 2.8 + Math.random() * 2.4;
+      }
+    }
+    const eyeScaleY = Math.max(0.1, 1 - this.blinkFactor * 0.9);
+    for (const h of this.eyeHolders) {
+      h.scale.set(1, eyeScaleY, 1);
+    }
+  }
+
+  private stepEyeBlinkFromClock(clockTime: number, paused: boolean): void {
+    if (this.lastBlinkClock < 0 || clockTime < this.lastBlinkClock) {
+      this.lastBlinkClock = clockTime;
+      this.stepEyeBlink(0, paused);
+      return;
+    }
+    const dt = clockTime - this.lastBlinkClock;
+    this.lastBlinkClock = clockTime;
+    this.stepEyeBlink(dt, paused);
   }
 
   private resetMotionSprings(): void {
@@ -2235,13 +2341,18 @@ export class Totoro {
       this.propellerRotor.rotation.y = t * 6.0;
     }
 
-    this.squashPivot.scale.set(1, 1, 1);
+    const breathWave = Math.sin(t * 2.75);
+    this.squashPivot.scale.set(
+      1 + breathWave * 0.014,
+      1 - breathWave * 0.012,
+      1 + breathWave * 0.012
+    );
 
     const breathe = Math.sin(t * 3.2) * 0.024;
     this.bodyGroup.position.set(0, 0.14 + breathe, 0);
     this.bodyGroup.rotation.set(0.42, 0, 0);
 
-    this.setHeadPosition(0, 0.01, 0);
+    this.setHeadPosition(0, 0.01 + breathWave * 0.008, breathWave * 0.005);
     this.headGroup.rotation.set(-0.34 + Math.sin(t * 2.1) * 0.04, 0, Math.sin(t * 1.4) * 0.07);
 
     this.frontLeftLeg.rotation.set(-0.42, 0, 0.06);
@@ -2254,6 +2365,7 @@ export class Totoro {
     this.tailTipPivot.rotation.set(0, wag * 0.55, 0);
     const earTwitch = Math.sin(t * 3.5) * 0.08;
     this.setEarRotations(0.08, 0, -0.14 - earTwitch, 0.08, 0, 0.14 + earTwitch);
+    this.stepEyeBlinkFromClock(t, false);
   }
 
   /**
@@ -2287,17 +2399,23 @@ export class Totoro {
     };
 
     // Charming lively idle baseline (used after emote ends & blended cleanly)
+    const breathWave = Math.sin(idleTime * 2.75);
     const breathe = Math.sin(idleTime * 3.0) * 0.022;
     const idleWag = Math.sin(idleTime * 11) * 0.48;
     const idleEar = Math.sin(idleTime * 3.2) * 0.07;
 
     if (!inEmote) {
       this.applyFacialExpression('happy', idleTime);
+      this.stepEyeBlinkFromClock(idleTime, false);
       this.squashPivot.rotation.set(0, Math.sin(idleTime * 0.7) * 0.10, 0);
-      this.squashPivot.scale.set(1, 1, 1);
+      this.squashPivot.scale.set(
+        1 + breathWave * 0.015,
+        1 - breathWave * 0.012,
+        1 + breathWave * 0.014
+      );
       this.bodyGroup.position.set(0, 0.04 + breathe, 0);
       this.bodyGroup.rotation.set(0.08, 0, 0);
-      this.setHeadPosition(0, 0.01, 0);
+      this.setHeadPosition(0, 0.01 + breathWave * 0.009, breathWave * 0.006);
       this.headGroup.rotation.set(
         -0.06 + Math.sin(idleTime * 1.9) * 0.04,
         Math.sin(idleTime * 0.9) * 0.10,
@@ -2541,6 +2659,7 @@ export class Totoro {
   }
 
   public setPoseDoubleTake(t: number): void {
+    this.resetEyeBlink();
     this.applyFacialExpression('panicked', t);
     this.resetNosePose();
     this.squashPivot.visible = true;
@@ -2606,6 +2725,8 @@ export class Totoro {
     if (burrowActive) {
       this.isIceSkatingVisual = false;
       this.resetMotionSprings();
+      this.resetEyeBlink();
+      this.setJumpHeight(0, true);
       this.squashPivot.visible = false;
       this.burrowMoundGroup.visible = true;
       this.acmeRocketGroup.visible = false;
@@ -2680,6 +2801,7 @@ export class Totoro {
       this.runPhase * 0.25,
       barkActive || barkPulseStrength > 0.05
     );
+    this.stepEyeBlink(dt, mood === 'panicked');
 
     if (this.currentAccessory === 'propeller') {
       this.propellerRotor.rotation.y += dt * (headstartActive ? 36 : 8 + speed * 0.75);
@@ -3057,6 +3179,7 @@ export class Totoro {
   public setPosePinnedOnFloor(t: number): void {
     this.isIceSkatingVisual = false;
     this.resetMotionSprings();
+    this.resetEyeBlink();
     this.applyFacialExpression('panicked', t);
     this.resetNosePose();
     this.squashPivot.visible = true;
@@ -3115,6 +3238,7 @@ export class Totoro {
 
   public resetPose(): void {
     this.isIceSkatingVisual = false;
+    this.resetEyeBlink();
     this.resetNosePose();
     this.squashPivot.visible = true;
     this.squashPivot.rotation.set(0, 0, 0);
@@ -3146,6 +3270,7 @@ export class Totoro {
   public setPoseWetDogShake(progress01: number, dt: number): void {
     this.isIceSkatingVisual = false;
     this.resetMotionSprings();
+    this.resetEyeBlink();
     const p = Math.max(0, Math.min(1, progress01));
     this.applyFacialExpression(p > 0.35 ? 'excited' : 'nervous', p * 10);
     this.resetNosePose();
@@ -3240,6 +3365,7 @@ export class Totoro {
   public setPoseEarScratch(progress01: number, dt: number): void {
     this.isIceSkatingVisual = false;
     this.resetMotionSprings();
+    this.resetEyeBlink();
     const p = Math.max(0, Math.min(1, progress01));
     this.applyFacialExpression(p >= 0.7 ? 'excited' : 'happy', p * 12);
     this.resetNosePose();
@@ -3415,6 +3541,11 @@ export class Totoro {
     this.rightEyeSclera.scale.set(0.95 * scleraScale, 1.24 * scleraScale, 0.62 * scleraScale);
     this.leftPupilGroup.scale.setScalar(pupilScale);
     this.rightPupilGroup.scale.setScalar(pupilScale);
+    if (isShocked) {
+      for (const h of this.eyeHolders) {
+        h.scale.set(1, 1, 1);
+      }
+    }
 
     const browLift = isShocked ? 0.045 : isNervous ? 0.025 : 0;
     this.leftBrow.position.y = 0.175 + browLift;

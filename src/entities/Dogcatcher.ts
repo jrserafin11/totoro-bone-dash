@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { addCartoonOutline, createNetTexture, getToonMaterial } from '../rendering/ToonMaterials';
+import {
+  addCartoonOutline,
+  createContactShadowTexture,
+  createNetTexture,
+  getSharedGeometry,
+  getToonMaterial,
+} from '../rendering/ToonMaterials';
 
 export class Dogcatcher {
   public readonly root: THREE.Group;
@@ -16,6 +22,7 @@ export class Dogcatcher {
   private readonly floorDome: THREE.Mesh;
   private readonly floorPolePivot: THREE.Group;
   private readonly sneerGroup: THREE.Group;
+  private readonly contactShadow: THREE.Mesh;
 
   private phase = 0;
 
@@ -23,6 +30,19 @@ export class Dogcatcher {
     this.root = new THREE.Group();
     this.bodyGroup = new THREE.Group();
     this.root.add(this.bodyGroup);
+
+    this.contactShadow = new THREE.Mesh(
+      getSharedGeometry('shared:dogcatcher_contact_shadow', () => new THREE.PlaneGeometry(1.75, 1.75)),
+      new THREE.MeshBasicMaterial({
+        map: createContactShadowTexture(),
+        transparent: true,
+        opacity: 0.44,
+        depthWrite: false,
+      })
+    );
+    this.contactShadow.rotation.x = -Math.PI / 2;
+    this.contactShadow.position.set(0, 0.025, 0.05);
+    this.root.add(this.contactShadow);
 
     const coatMat = getToonMaterial(0x1b2845);
     const shoulderMat = getToonMaterial(0x23345a);
