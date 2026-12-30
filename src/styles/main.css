@@ -5369,3 +5369,323 @@ div.picker-option.power-card.is-locked {
     text-shadow: 0 7px 0 var(--ink);
   }
 }
+
+/* ============================================================
+   POLISH PILLAR 3: Dog Portrait Medallions & Cohesive UI Motion
+   ============================================================ */
+
+/* Full-bleed equipped dog medallion inside #btn-dogs (locked tile footprint untouched) */
+#btn-dogs .rail-dogs {
+  overflow: hidden;
+  padding: 0;
+  background: #bae6fd;
+}
+
+.rail-dog-medallion {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.dog-badge-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Horizontal 1-row 5-dog illustrated medallion strip inside #dogs-select-card */
+.dogs-portrait-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dog-portrait-btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: #e2e8f0;
+  box-shadow: 0 3px 0 var(--ink);
+  cursor: pointer;
+  overflow: visible;
+  transition: transform 0.18s cubic-bezier(0.34, 1.45, 0.64, 1),
+    box-shadow 0.12s ease,
+    border-color 0.15s ease,
+    filter 0.15s ease;
+}
+
+.dog-portrait-btn .dog-badge-strip {
+  border-radius: 11px;
+}
+
+.dog-portrait-btn.is-locked .dog-badge-strip {
+  filter: grayscale(0.42) brightness(0.84);
+}
+
+.dog-portrait-btn:hover {
+  transform: translateY(-2px) scale(1.04);
+}
+
+.dog-portrait-btn:active {
+  transform: translateY(2px) scale(0.95);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.dog-portrait-btn.is-active {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 2.5px var(--ink), 0 0 0 5px #ffe066, 0 4px 0 var(--ink);
+  transform: translateY(-3px) scale(1.08);
+  z-index: 2;
+  animation: dog-portrait-bounce 0.34s cubic-bezier(0.34, 1.55, 0.64, 1);
+}
+
+.dog-portrait-btn.is-active .dog-badge-strip {
+  filter: none;
+}
+
+.dog-portrait-badge {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  display: grid;
+  place-items: center;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 1.5px 0 var(--ink);
+  pointer-events: none;
+}
+
+.dog-portrait-badge.is-check {
+  background: #4ade80;
+  color: var(--ink);
+}
+
+.dog-portrait-badge.is-lock {
+  background: #fef3c7;
+  color: var(--ink);
+}
+
+@keyframes dog-portrait-bounce {
+  0% {
+    transform: translateY(0) scale(0.94);
+  }
+  60% {
+    transform: translateY(-4px) scale(1.13);
+  }
+  100% {
+    transform: translateY(-3px) scale(1.08);
+  }
+}
+
+/* Cohesive springy modal & dock entrances */
+@keyframes ui-modal-spring-in {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.91);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ui-dock-slide-up {
+  0% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes status-pill-bounce {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.84);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(1px) scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bone-count-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes new-best-bounce {
+  0% {
+    opacity: 0;
+    transform: scale(0.5) rotate(-6deg);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.16) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-1deg);
+  }
+}
+
+.modal-backdrop:not(.hidden) .comic-modal,
+.modal-backdrop:not(.hidden) .gameover-card {
+  animation: ui-modal-spring-in 0.28s cubic-bezier(0.34, 1.45, 0.64, 1) both;
+}
+
+.dogs-select-overlay:not(.hidden) .dogs-select-card {
+  animation: ui-dock-slide-up 0.3s cubic-bezier(0.34, 1.45, 0.64, 1) both;
+}
+
+.status-stack > div:not(.hidden) {
+  animation: status-pill-bounce 0.28s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+#ready-bones-pill.is-bone-pop,
+.hud-bones-pill.is-bone-pop {
+  animation: bone-count-pop 0.24s cubic-bezier(0.34, 1.55, 0.64, 1);
+}
+
+#go-new-best.is-bounce {
+  animation: new-best-bounce 0.45s cubic-bezier(0.34, 1.55, 0.64, 1) both;
+}
+
+/* Juicy tactile press-squash across all interactive controls */
+.rail-btn,
+.comic-btn,
+.ci-btn,
+.stage-test-btn,
+.power-upgrade-btn,
+.power-buy-btn,
+.power-tab-btn,
+.pack-buy-btn,
+.power-activate-btn,
+.power-swap-btn,
+.battery-use-btn,
+.headstart-offer-btn,
+.turn-trigger-btn,
+.comic-icon-btn {
+  transition: transform 0.1s cubic-bezier(0.34, 1.45, 0.64, 1),
+    box-shadow 0.1s ease,
+    filter 0.12s ease;
+}
+
+.rail-btn:active,
+.comic-btn:not(:disabled):active,
+.ci-btn:not(:disabled):active,
+.stage-test-btn:not(:disabled):active,
+.power-upgrade-btn:not(:disabled):active,
+.power-buy-btn:not(:disabled):active,
+.power-tab-btn:not(:disabled):active,
+.pack-buy-btn:not(:disabled):active,
+.power-activate-btn:not(:disabled):active,
+.power-swap-btn:not(:disabled):active,
+.battery-use-btn:not(:disabled):active,
+.headstart-offer-btn:not(:disabled):active,
+.turn-trigger-btn:not(:disabled):active,
+.comic-icon-btn:not(:disabled):active {
+  transform: translateY(2px) scale(0.96);
+}
+
+.comic-btn:not(:disabled):active,
+.ci-btn:not(:disabled):active,
+.stage-test-btn:not(:disabled):active,
+.power-upgrade-btn:not(:disabled):active,
+.power-buy-btn:not(:disabled):active,
+.pack-buy-btn:not(:disabled):active,
+.power-swap-btn:not(:disabled):active,
+.battery-use-btn:not(:disabled):active,
+.headstart-offer-btn:not(:disabled):active,
+.turn-trigger-btn:not(:disabled):active,
+.comic-icon-btn:not(:disabled):active {
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+@media (max-width: 720px) {
+  .dogs-portrait-strip {
+    gap: 5px;
+  }
+
+  .dog-portrait-btn {
+    width: 44px;
+    height: 44px;
+    border-width: 2.5px;
+    border-radius: 11px;
+    box-shadow: 0 2.5px 0 var(--ink);
+  }
+
+  .dog-portrait-btn .dog-badge-strip {
+    border-radius: 8.5px;
+  }
+
+  .dog-portrait-badge {
+    width: 15px;
+    height: 15px;
+    font-size: 8px;
+    right: -4px;
+    bottom: -4px;
+    border-width: 1.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop:not(.hidden) .comic-modal,
+  .modal-backdrop:not(.hidden) .gameover-card,
+  .dogs-select-overlay:not(.hidden) .dogs-select-card,
+  .status-stack > div:not(.hidden),
+  #ready-bones-pill.is-bone-pop,
+  .hud-bones-pill.is-bone-pop,
+  #go-new-best.is-bounce,
+  .dog-portrait-btn.is-active {
+    animation: none !important;
+  }
+
+  .rail-btn,
+  .comic-btn,
+  .ci-btn,
+  .stage-test-btn,
+  .power-upgrade-btn,
+  .power-buy-btn,
+  .power-tab-btn,
+  .pack-buy-btn,
+  .power-activate-btn,
+  .power-swap-btn,
+  .battery-use-btn,
+  .headstart-offer-btn,
+  .turn-trigger-btn,
+  .comic-icon-btn,
+  .dog-portrait-btn {
+    transition: none !important;
+  }
+}
+

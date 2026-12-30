@@ -969,17 +969,17 @@ export function createTotoroBlackFurTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#1d1a26';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Painterly fur sheen & warm shadow brushstrokes matching reference art
-  for (let i = 0; i < 160; i++) {
+  // Subtle velvety fur sheen matching reference art without harsh banding on curved UVs
+  for (let i = 0; i < 120; i++) {
     const x = (i * 73) % 512;
     const y = (i * 137) % 512;
-    const len = 28 + (i % 5) * 14;
-    ctx.strokeStyle = i % 3 === 0 ? 'rgba(68, 66, 86, 0.36)' : 'rgba(14, 12, 20, 0.42)';
-    ctx.lineWidth = 3 + (i % 3);
+    const len = 24 + (i % 5) * 10;
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(46, 44, 62, 0.14)' : 'rgba(14, 12, 20, 0.15)';
+    ctx.lineWidth = 2 + (i % 2);
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x + len * 0.5, y + ((i % 2 === 0 ? 1 : -1) * 5), x + len, y + 3);
+    ctx.quadraticCurveTo(x + len * 0.5, y + ((i % 2 === 0 ? 1 : -1) * 4), x + len, y + 2);
     ctx.stroke();
   }
 

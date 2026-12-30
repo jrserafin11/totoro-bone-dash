@@ -4,6 +4,7 @@ import {
   canUseInstantBattery,
   CONSUMABLE_DEFS,
   DOG_BREEDS,
+  GAMEOVER_SCORE_ROLL_SEC,
   HEADSTART_DISTANCE_M,
   isHeadstartOfferAvailable,
   PACE_PRESETS,
@@ -14,10 +15,13 @@ import {
   STAGES,
   STAMP_CARD_SLOTS,
   clamp,
+  clampPopupTopY,
+  computeGameOverRollScore,
   getPowerChargeDisplay,
   getPowerStatsForLevel,
   getPowerUpDef,
   getPowerUpgradeCost,
+  stepRollingScore,
 } from '../game/config';
 import { canAffordAnyPowerAction, formatMissionReward } from '../game/Progression';
 import type {
@@ -37,6 +41,7 @@ import type {
   StageDef,
   StageId,
 } from '../game/types';
+import { renderDogIcon } from './DogIcons';
 import { renderPowerIcon } from './PowerIcons';
 
 export interface HudCallbacks {
@@ -95,9 +100,13 @@ export class HUD {
 
   private readonly readyLayer: HTMLDivElement;
   private readonly titleKicker: HTMLDivElement;
+  private readonly readyBonesPill: HTMLDivElement;
   private readonly readyBonesVal: HTMLElement;
   private readonly boneCalloutBtn: HTMLButtonElement;
+  private readonly dogsRailIcon: HTMLSpanElement;
   private readonly dogsNewBadge: HTMLSpanElement;
+  private renderedRailDogId: DogBreedId | null = null;
+  private lastReadyBonesVal = -1;
   private readonly goalsRailBadge: HTMLSpanElement;
   private readonly closetNewBadge: HTMLSpanElement;
   private readonly stampsCountBadge: HTMLSpanElement;
@@ -168,7 +177,13 @@ export class HUD {
   private readonly playingLayer: HTMLDivElement;
   private readonly hudScoreVal: HTMLDivElement;
   private readonly hudDistVal: HTMLSpanElement;
+  private readonly hudBonesPill: HTMLSpanElement;
   private readonly hudBonesVal: HTMLElement;
+  private displayHudScore = 0;
+  private lastHudBonesVal = -1;
+  private goScoreRollActive = false;
+  private goScoreRollElapsed = 0;
+  private goScoreRollTarget = 0;
 
   private readonly zoneBanner: HTMLDivElement;
   private readonly zoneBannerTitle: HTMLDivElement;
@@ -343,6 +358,7 @@ export class HUD {
     bonesPill.id = 'ready-bones-pill';
     bonesPill.className = 'ready-bones-pill';
     bonesPill.innerHTML = `🦴 <b id="ready-bones-val">0</b>`;
+    this.readyBonesPill = bonesPill;
     this.readyBonesVal = bonesPill.querySelector('#ready-bones-val')!;
 
     this.boneCalloutBtn = document.createElement('button');
@@ -366,11 +382,12 @@ export class HUD {
     dogsBtn.setAttribute('data-ui-control', 'true');
     dogsBtn.innerHTML = `
       <div class="rail-tile rail-dogs">
-        <span class="rail-icon">🐾</span>
+        <span class="rail-icon rail-dog-medallion" id="rail-dogs-icon"></span>
         <span class="rail-badge rail-badge-new dogs-new-badge hidden">NEW!</span>
       </div>
       <span class="rail-label">Dogs</span>
     `;
+    this.dogsRailIcon = dogsBtn.querySelector('#rail-dogs-icon')!;
     this.dogsNewBadge = dogsBtn.querySelector('.dogs-new-badge')!;
     dogsBtn.addEventListener('click', () => this.openDogsSelectOverlay());
 
@@ -631,7 +648,7 @@ export class HUD {
     this.closetModal.setAttribute('data-ui-control', 'true');
     this.closetModal.innerHTML = `
       <div class="comic-modal closet-card">
-        <div class="that-all-tag">TOTORO'S WARDROBE</div>
+        <div class="that-all-tag">PUP WARDROBE</div>
         <h2 class="modal-title">UNLOCK ACCESSORIES</h2>
         <div class="closet-wallet" id="closet-wallet"></div>
         <div class="closet-grid" id="closet-grid"></div>
@@ -819,6 +836,7 @@ export class HUD {
 
     this.hudScoreVal = hudStrip.querySelector('#hud-score')!;
     this.hudDistVal = hudStrip.querySelector('#hud-dist')!;
+    this.hudBonesPill = hudStrip.querySelector('.hud-bones-pill')!;
     this.hudBonesVal = hudStrip.querySelector('#hud-bones')!;
 
     // Status center stack (Zone Banner, Mission Toast, Danger, Power-ups)
@@ -1395,7 +1413,17 @@ export class HUD {
             : snapshot.stageProfile.selected === 'alps'
               ? '🏔️ SNOWY ALPS'
               : '🏡 SUNNY PARK';
+      if (this.lastReadyBonesVal >= 0 && snapshot.bank.bones > this.lastReadyBonesVal) {
+        this.triggerBonePopPulse(this.readyBonesPill);
+      }
+      this.lastReadyBonesVal = snapshot.bank.bones;
       this.readyBonesVal.textContent = String(snapshot.bank.bones);
+
+      const equippedDog = snapshot.dogRoster.equipped;
+      if (this.renderedRailDogId !== equippedDog) {
+        this.renderedRailDogId = equippedDog;
+        this.dogsRailIcon.innerHTML = renderDogIcon(equippedDog, 'dog-badge-rail');
+      }
 
       const remainingGoals = snapshot.missions.filter((m) => !m.completed).length;
       this.goalsRailBadge.textContent = remainingGoals > 0 ? String(remainingGoals) : '✓';
@@ -1513,9 +1541,24 @@ export class HUD {
     );
 
     if (showPlayingHud) {
-      this.hudScoreVal.textContent = Math.floor(snapshot.score).toLocaleString();
+      if (snapshot.state === 'PLAYING') {
+        this.displayHudScore = stepRollingScore(this.displayHudScore, snapshot.score, dt);
+      } else {
+        this.displayHudScore = snapshot.score;
+      }
+      this.hudScoreVal.textContent = Math.floor(this.displayHudScore).toLocaleString();
       this.hudDistVal.textContent = `${Math.floor(snapshot.distance)}m`;
+      if (this.lastHudBonesVal >= 0 && snapshot.bones > this.lastHudBonesVal) {
+        this.triggerBonePopPulse(this.hudBonesPill);
+      }
+      this.lastHudBonesVal = snapshot.bones;
       this.hudBonesVal.textContent = String(snapshot.bones);
+    } else {
+      this.displayHudScore = 0;
+      this.lastHudBonesVal = -1;
+    }
+
+    if (showPlayingHud) {
 
       this.zoneBanner.classList.toggle('hidden', !snapshot.zoneBanner.visible);
       if (snapshot.zoneBanner.visible) {
@@ -1937,13 +1980,21 @@ export class HUD {
     if (isGameOver && wasHidden) {
       const s = snapshot.stats;
       this.goHeadline.textContent = this.formatCaptureReason(s.captureReason);
-      this.goScore.textContent = Math.floor(s.score).toLocaleString();
+      this.goScoreRollTarget = Math.max(0, Math.floor(s.score));
+      this.goScoreRollElapsed = 0;
+      this.goScoreRollActive = this.goScoreRollTarget > 0;
+      this.goScore.textContent = this.goScoreRollActive ? '0' : this.goScoreRollTarget.toLocaleString();
       this.goBest.textContent = Math.floor(s.bestScore).toLocaleString();
       this.goDistance.textContent = `${Math.floor(s.distance)}m`;
       this.goBones.textContent = String(s.bones);
       this.goChickens.textContent = String(s.chickens);
       this.goSalmon.textContent = String(s.salmon);
       this.goBestBadge.classList.toggle('hidden', !s.isNewBest);
+      if (s.isNewBest) {
+        this.goBestBadge.classList.remove('is-bounce');
+        void this.goBestBadge.offsetWidth;
+        this.goBestBadge.classList.add('is-bounce');
+      }
 
       this.renderGameOverMilestones(snapshot);
 
@@ -1977,6 +2028,20 @@ export class HUD {
         this.goNextUnlock.classList.add('is-ready');
         this.goNextUnlock.innerHTML = `<div class="nu-row"><span>👑 <b>ALL ACCESSORIES UNLOCKED!</b></span></div>`;
       }
+    } else if (isGameOver && this.goScoreRollActive) {
+      this.goScoreRollElapsed += Math.max(0, dt);
+      const rolled = computeGameOverRollScore(
+        this.goScoreRollTarget,
+        this.goScoreRollElapsed,
+        GAMEOVER_SCORE_ROLL_SEC
+      );
+      this.goScore.textContent = rolled.toLocaleString();
+      if (this.goScoreRollElapsed >= GAMEOVER_SCORE_ROLL_SEC) {
+        this.goScoreRollActive = false;
+        this.goScore.textContent = this.goScoreRollTarget.toLocaleString();
+      }
+    } else if (!isGameOver) {
+      this.goScoreRollActive = false;
     }
 
     // Update projected 3D Comic Popups
@@ -2001,7 +2066,8 @@ export class HUD {
       }
 
       const sx = (projected.x * 0.5 + 0.5) * window.innerWidth;
-      const sy = (-projected.y * 0.5 + 0.5) * window.innerHeight;
+      const rawSy = (-projected.y * 0.5 + 0.5) * window.innerHeight;
+      const sy = clampPopupTopY(rawSy, this.dogsSelectOverlay.classList.contains('hidden') ? 0 : 18);
       slot.el.classList.remove('hidden');
       slot.el.style.left = `${sx}px`;
       slot.el.style.top = `${sy}px`;
@@ -2009,6 +2075,12 @@ export class HUD {
       const pop = progress < 0.18 ? 0.6 + (progress / 0.18) * 0.6 : 1.2 - progress * 0.2;
       slot.el.style.transform = `translate(-50%, -50%) scale(${pop.toFixed(2)}) rotate(-4deg)`;
     }
+  }
+
+  private triggerBonePopPulse(el: HTMLElement): void {
+    el.classList.remove('is-bone-pop');
+    void el.offsetWidth;
+    el.classList.add('is-bone-pop');
   }
 
   private renderMissionsList(
@@ -2118,18 +2190,27 @@ export class HUD {
     this.dogsEmoteBtn.textContent = `🎬 ${dog.emoteLabel}`;
     this.dogsFlavorEl.textContent = dog.flavor;
 
+    this.dogsCarouselDots.className = 'dogs-portrait-strip';
     this.dogsCarouselDots.innerHTML = '';
     for (const d of DOG_BREEDS) {
       const isCurrent = d.id === dog.id;
       const isOwned = roster.unlocked.includes(d.id);
-      const dot = document.createElement('button');
-      dot.type = 'button';
-      dot.className = `dog-dot-btn${isCurrent ? ' is-active' : ''}${isOwned ? ' is-owned' : ' is-locked'}`;
-      dot.setAttribute('role', 'tab');
-      dot.setAttribute('aria-selected', String(isCurrent));
-      dot.setAttribute('aria-label', `${d.name} (${d.breedLabel})`);
-      dot.addEventListener('click', () => this.callbacks.onPreviewDogBreed(d.id));
-      this.dogsCarouselDots.appendChild(dot);
+      const isEquipped = roster.equipped === d.id;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `dog-portrait-btn${isCurrent ? ' is-active' : ''}${isEquipped ? ' is-equipped' : ''}${isOwned ? ' is-owned' : ' is-locked'}`;
+      btn.dataset.dogId = d.id;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(isCurrent));
+      btn.setAttribute('aria-label', `${d.name} (${d.breedLabel})`);
+      const cornerBadge = isEquipped
+        ? `<span class="dog-portrait-badge is-check" aria-hidden="true">✓</span>`
+        : !isOwned
+          ? `<span class="dog-portrait-badge is-lock" aria-hidden="true">🔒</span>`
+          : '';
+      btn.innerHTML = `${renderDogIcon(d.id, 'dog-badge-strip')}${cornerBadge}`;
+      btn.addEventListener('click', () => this.callbacks.onPreviewDogBreed(d.id));
+      this.dogsCarouselDots.appendChild(btn);
     }
 
     this.dogsActionsRow.innerHTML = '';

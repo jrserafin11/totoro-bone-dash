@@ -1662,6 +1662,18 @@ export class Totoro {
     this.acmeRocketGroup.add(this.rocketFlameCore);
 
     this.bodyGroup.add(this.acmeRocketGroup);
+
+    // Ensure curved toon fur meshes never self-shadow (zero showcase shadow acne while keeping castShadow + contact shadow)
+    this.bodyGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        obj.receiveShadow = false;
+      }
+    });
+    this.burrowMoundGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        obj.receiveShadow = false;
+      }
+    });
   }
 
   private buildAccessories(): void {

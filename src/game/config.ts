@@ -2617,3 +2617,42 @@ export function computeMinigameFadeFromBlackAlpha(elapsedSec: number): number {
   if (MINIGAME_FADE_FROM_BLACK_SEC <= 0) return 0;
   return clamp(1 - Math.max(0, elapsedSec) / MINIGAME_FADE_FROM_BLACK_SEC, 0, 1);
 }
+
+// Polish Pillar 3: Cohesive UI Motion, Rolling Counters & Popup Viewport Clamping
+export const POPUP_TOP_SAFE_OFFSET_PX = 34;
+export const GAMEOVER_SCORE_ROLL_SEC = 0.6;
+
+export function clampPopupTopY(rawY: number, safeTopPx = 0): number {
+  const safeTop = Number.isFinite(safeTopPx) ? Math.max(0, safeTopPx) : 0;
+  const minY = safeTop + POPUP_TOP_SAFE_OFFSET_PX;
+  if (!Number.isFinite(rawY)) return minY;
+  return Math.max(minY, rawY);
+}
+
+export function stepRollingScore(displayScore: number, targetScore: number, dt: number): number {
+  const safeTarget = Math.max(0, Number.isFinite(targetScore) ? targetScore : 0);
+  const safeDisplay = Number.isFinite(displayScore) ? displayScore : safeTarget;
+  if (safeTarget <= safeDisplay || dt <= 0) {
+    return safeTarget;
+  }
+  const diff = safeTarget - safeDisplay;
+  if (diff < 0.75) {
+    return safeTarget;
+  }
+  const catchup = 1 - Math.exp(-16 * dt);
+  const next = safeDisplay + Math.max(diff * catchup, Math.min(diff, 45 * dt));
+  return Math.min(safeTarget, next);
+}
+
+export function computeGameOverRollScore(
+  finalScore: number,
+  elapsedSec: number,
+  durationSec = GAMEOVER_SCORE_ROLL_SEC
+): number {
+  const safeFinal = Math.max(0, Math.floor(Number.isFinite(finalScore) ? finalScore : 0));
+  if (safeFinal === 0 || durationSec <= 0) return safeFinal;
+  const p = clamp(Math.max(0, elapsedSec) / durationSec, 0, 1);
+  const eased = 1 - Math.pow(1 - p, 3);
+  return Math.floor(safeFinal * eased);
+}
+
