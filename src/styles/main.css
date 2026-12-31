@@ -5374,90 +5374,115 @@ div.picker-option.power-card.is-locked {
    POLISH PILLAR 3: Dog Portrait Medallions & Cohesive UI Motion
    ============================================================ */
 
-/* Full-bleed equipped dog medallion inside #btn-dogs (locked tile footprint untouched) */
+/* Transparent pop-out Looney Tunes bullseye medallion inside #btn-dogs (locked tile footprint untouched) */
 #btn-dogs .rail-dogs {
-  overflow: hidden;
+  overflow: visible;
   padding: 0;
-  background: #bae6fd;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+#btn-dogs:active .rail-dogs {
+  box-shadow: none;
 }
 
 .rail-dog-medallion {
   width: 100%;
   height: 100%;
-  display: block;
-  overflow: hidden;
-  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+  border-radius: 0;
 }
 
 .dog-badge-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
   user-select: none;
   -webkit-user-drag: none;
 }
 
-/* Horizontal 1-row 5-dog illustrated medallion strip inside #dogs-select-card */
+.dog-badge-rail {
+  width: 118%;
+  height: 118%;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 0 var(--ink));
+}
+
+/* Horizontal 1-row 5-dog pop-out Looney Tunes medallion strip inside #dogs-select-card */
+.dogs-select-card {
+  overflow: visible;
+}
+
 .dogs-portrait-strip {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: 1 1 auto;
   min-width: 0;
+  overflow: visible;
+  padding: 4px 2px 2px;
 }
 
 .dog-portrait-btn {
   position: relative;
   flex: 0 0 auto;
-  width: 54px;
-  height: 54px;
+  width: 58px;
+  height: 58px;
   padding: 0;
-  border: 3px solid var(--ink);
-  border-radius: 14px;
-  background: #e2e8f0;
-  box-shadow: 0 3px 0 var(--ink);
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  display: grid;
+  place-items: center;
   cursor: pointer;
   overflow: visible;
   transition: transform 0.18s cubic-bezier(0.34, 1.45, 0.64, 1),
-    box-shadow 0.12s ease,
-    border-color 0.15s ease,
     filter 0.15s ease;
 }
 
 .dog-portrait-btn .dog-badge-strip {
-  border-radius: 11px;
+  width: 108%;
+  height: 108%;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+  filter: drop-shadow(0 2.5px 0 rgba(24, 24, 27, 0.92));
+  transition: filter 0.15s ease;
 }
 
 .dog-portrait-btn.is-locked .dog-badge-strip {
-  filter: grayscale(0.42) brightness(0.84);
+  filter: grayscale(0.45) brightness(0.84) drop-shadow(0 2px 0 rgba(24, 24, 27, 0.85));
 }
 
 .dog-portrait-btn:hover {
-  transform: translateY(-2px) scale(1.04);
+  transform: translateY(-2px) scale(1.06);
 }
 
 .dog-portrait-btn:active {
   transform: translateY(2px) scale(0.95);
-  box-shadow: 0 1px 0 var(--ink);
 }
 
 .dog-portrait-btn.is-active {
-  border-color: #f59e0b;
-  box-shadow: 0 0 0 2.5px var(--ink), 0 0 0 5px #ffe066, 0 4px 0 var(--ink);
-  transform: translateY(-3px) scale(1.08);
+  transform: translateY(-4px) scale(1.16);
   z-index: 2;
   animation: dog-portrait-bounce 0.34s cubic-bezier(0.34, 1.55, 0.64, 1);
 }
 
 .dog-portrait-btn.is-active .dog-badge-strip {
-  filter: none;
+  filter: drop-shadow(0 0 2px #18181b) drop-shadow(0 0 5px #ffe066) drop-shadow(0 3px 0 #18181b);
 }
 
 .dog-portrait-badge {
   position: absolute;
-  right: -5px;
-  bottom: -5px;
+  right: -2px;
+  bottom: -2px;
   width: 18px;
   height: 18px;
   border-radius: 999px;
@@ -5469,6 +5494,7 @@ div.picker-option.power-card.is-locked {
   line-height: 1;
   box-shadow: 0 1.5px 0 var(--ink);
   pointer-events: none;
+  z-index: 3;
 }
 
 .dog-portrait-badge.is-check {
@@ -5483,13 +5509,13 @@ div.picker-option.power-card.is-locked {
 
 @keyframes dog-portrait-bounce {
   0% {
-    transform: translateY(0) scale(0.94);
+    transform: translateY(0) scale(0.96);
   }
   60% {
-    transform: translateY(-4px) scale(1.13);
+    transform: translateY(-6px) scale(1.22);
   }
   100% {
-    transform: translateY(-3px) scale(1.08);
+    transform: translateY(-4px) scale(1.16);
   }
 }
 
@@ -5633,27 +5659,30 @@ div.picker-option.power-card.is-locked {
 
 @media (max-width: 720px) {
   .dogs-portrait-strip {
-    gap: 5px;
+    gap: 4px;
+    padding: 4px 1px 6px;
   }
 
   .dog-portrait-btn {
-    width: 44px;
-    height: 44px;
-    border-width: 2.5px;
-    border-radius: 11px;
-    box-shadow: 0 2.5px 0 var(--ink);
+    width: 48px;
+    height: 48px;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
   }
 
   .dog-portrait-btn .dog-badge-strip {
-    border-radius: 8.5px;
+    width: 108%;
+    height: 108%;
+    border-radius: 0;
   }
 
   .dog-portrait-badge {
     width: 15px;
     height: 15px;
     font-size: 8px;
-    right: -4px;
-    bottom: -4px;
+    right: -2px;
+    bottom: -2px;
     border-width: 1.5px;
   }
 }

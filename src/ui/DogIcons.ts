@@ -19,5 +19,5 @@ export function getDogIconUrl(id: DogBreedId): string {
 
 export function renderDogIcon(id: DogBreedId, className?: string): string {
   const cls = className ? `dog-badge-img ${className}` : 'dog-badge-img';
-  return `<img class="${cls}" src="${DOG_ICON_URLS[id]}" alt="" aria-hidden="true" width="160" height="160" decoding="async" draggable="false" />`;
+  return `<img class="${cls}" src="${DOG_ICON_URLS[id]}" alt="" aria-hidden="true" width="192" height="192" decoding="async" draggable="false" />`;
 }
