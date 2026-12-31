@@ -122,6 +122,7 @@ import {
   normalizePaceMode,
   PACE_PRESETS,
   pickAcmeMockAdTagline,
+  pickNextWardrobeFidget,
   pickSafeReviveLane,
   PLAYABLE_BIOMES,
   READY_BONE_S,
@@ -152,6 +153,10 @@ import {
   STORAGE_KEYS,
   testSweptRelativeS,
   TRACK_WIDTH,
+  WARDROBE_FIDGET_DURATIONS,
+  WARDROBE_FIDGET_INTERVAL_MAX,
+  WARDROBE_FIDGET_INTERVAL_MIN,
+  WARDROBE_TRYON_SPIN_DUR,
   type WebGLQualityBudget,
   ZONE_LENGTH,
   ZOOMIES_SMASH_SCORE_BONUS,
@@ -183,6 +188,7 @@ import {
   saveStageProfile,
   saveStampProfile,
   unlockDogBreedInProfile,
+  unlockOrEquipAccessoryInBank,
   unlockPowerInProfile,
   unlockSlot2InProfile,
   upgradePowerInProfile,
@@ -213,6 +219,8 @@ import type {
   StampProfile,
   TrackSegment,
   TreatBank,
+  WardrobeCameraView,
+  WardrobeFidgetKind,
 } from './types';
 
 export interface ZoomiesTurnDecisionInput {
@@ -375,6 +383,17 @@ export class GameEngine {
   private dogsSelectOpen = false;
   private previewBreedId: DogBreedId = 'dachshund';
   private showcaseEmoteTimer = 0;
+  private wardrobeOpen = false;
+  private previewAccessoryId: AccessoryId = 'none';
+  private wardrobeRunPreview = false;
+  private wardrobeCameraView: WardrobeCameraView = 'front';
+  private wardrobeSpinAngle = 0;
+  private wardrobeSpinVel = 0;
+  private wardrobeTryOnSpinTimer = 99;
+  private wardrobeFidgetKind: WardrobeFidgetKind = 'none';
+  private wardrobeFidgetTimer = 0;
+  private wardrobeFidgetCooldown = WARDROBE_FIDGET_INTERVAL_MIN;
+  private wardrobeLastFidget: WardrobeFidgetKind = 'none';
   private missionState: MissionProgressState;
   private stampProfile: StampProfile;
 
@@ -552,6 +571,7 @@ export class GameEngine {
     this.stageProfile = loadStageProfile();
     this.bestScore = Number(localStorage.getItem(STORAGE_KEYS.bestScore) ?? '0') || 0;
     this.bank = this.loadSavedBank();
+    this.previewAccessoryId = this.bank.equipped;
     this.dogRoster = loadDogRosterProfile();
     this.previewBreedId = this.dogRoster.equipped;
     this.missionState = loadMissionState(this.stageProfile.selected);
@@ -723,7 +743,13 @@ export class GameEngine {
       onUseHeadstart: () => this.activateHeadstart(),
       onSelectStage: (stage) => this.selectStage(stage),
       onUnlockStage: (stage, instantTest) => this.unlockStage(stage, instantTest),
-      onSelectAccessory: (id) => this.unlockOrEquipAccessory(id),
+      onOpenWardrobe: () => this.openWardrobe(),
+      onCloseWardrobe: () => this.closeWardrobe(),
+      onPreviewAccessory: (id) => this.previewAccessory(id),
+      onUnlockOrEquipAccessory: (id, instantTest) => this.unlockOrEquipAccessory(id, instantTest),
+      onToggleWardrobeRunPreview: () => this.toggleWardrobeRunPreview(),
+      onToggleWardrobeCameraView: () => this.toggleWardrobeCameraView(),
+      onWardrobeSpinDrag: (deltaRad, velRadPerSec) => this.nudgeWardrobeSpin(deltaRad, velRadPerSec),
       onEquipDogBreed: (id) => this.equipDogBreed(id),
       onUnlockDogBreed: (id, instantTest) => this.unlockDogBreed(id, instantTest),
       onOpenDogsSelect: () => this.openDogsSelect(),
@@ -1192,35 +1218,124 @@ export class GameEngine {
     );
   }
 
-  private unlockOrEquipAccessory(id: AccessoryId): void {
+  private unlockOrEquipAccessory(id: AccessoryId, instantTest = false): void {
     this.sound.unlock();
-    if (this.bank.unlocked.includes(id)) {
-      this.bank.equipped = id;
-      this.totoro.setAccessory(id);
-      this.sound.playCollectBone(3);
-      this.saveBank();
-      this.hud.update(this.buildHudSnapshot(), 0, this.camera);
-      return;
-    }
+    const res = unlockOrEquipAccessoryInBank(this.bank, id, instantTest);
+    if (!res.ok) return;
 
-    const def = ACCESSORIES.find((a) => a.id === id);
-    if (!def || !this.canAffordAccessory(def)) return;
-
-    this.bank.bones -= def.costBones;
-    this.bank.chickens -= def.costChickens;
-    this.bank.salmon -= def.costSalmon;
-    this.bank.unlocked.push(id);
-    this.bank.equipped = id;
+    this.bank = res.bank;
+    this.previewAccessoryId = id;
     this.totoro.setAccessory(id);
     this.saveBank();
+    if (this.wardrobeOpen) {
+      this.wardrobeTryOnSpinTimer = 0;
+    }
 
-    this.sound.playCollectSalmon();
-    this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
+    if (res.newlyUnlocked) {
+      this.sound.playCollectSalmon();
+      this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
+    } else {
+      this.sound.playCollectBone(3);
+    }
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private openWardrobe(): void {
+    if (this.state !== 'READY') return;
+    if (this.dogsSelectOpen) {
+      this.dogsSelectOpen = false;
+      this.previewBreedId = this.dogRoster.equipped;
+      this.totoro.setBreed(this.dogRoster.equipped);
+    }
+    this.wardrobeOpen = true;
+    this.previewAccessoryId = this.bank.equipped;
+    this.wardrobeRunPreview = false;
+    this.wardrobeCameraView = 'front';
+    this.wardrobeSpinAngle = 0;
+    this.wardrobeSpinVel = 0;
+    this.wardrobeTryOnSpinTimer = 99;
+    this.wardrobeFidgetKind = 'none';
+    this.wardrobeFidgetTimer = 0;
+    this.wardrobeFidgetCooldown = 2.6;
+    this.readyBone.group.visible = false;
+    this.dogcatcher.root.visible = false;
+    this.totoro.root.position.set(0, 0.08, 0);
+    this.totoro.setBreed(this.dogRoster.equipped);
+    this.totoro.setAccessory(this.previewAccessoryId);
+    this.totoro.resetPose();
+    this.syncShowcasePedestalAndLighting();
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private previewAccessory(id: AccessoryId): void {
+    this.sound.unlock();
+    this.previewAccessoryId = id;
+    this.totoro.setAccessory(id);
+    this.wardrobeTryOnSpinTimer = 0;
+    this.wardrobeFidgetKind = 'none';
+    this.wardrobeFidgetTimer = 0;
+    this.wardrobeFidgetCooldown =
+      WARDROBE_FIDGET_INTERVAL_MIN +
+      Math.random() * (WARDROBE_FIDGET_INTERVAL_MAX - WARDROBE_FIDGET_INTERVAL_MIN);
+    this.sound.playCollectBone(1);
+    this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.02, 0), 0xffe066);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private toggleWardrobeRunPreview(): void {
+    this.sound.unlock();
+    this.wardrobeRunPreview = !this.wardrobeRunPreview;
+    this.wardrobeFidgetKind = 'none';
+    this.wardrobeFidgetTimer = 0;
+    this.wardrobeFidgetCooldown = 3.2;
+    this.sound.playCollectBone(this.wardrobeRunPreview ? 3 : 1);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private toggleWardrobeCameraView(): void {
+    this.sound.unlock();
+    this.wardrobeCameraView = this.wardrobeCameraView === 'front' ? 'back' : 'front';
+    this.wardrobeSpinAngle = 0;
+    this.wardrobeSpinVel = 0;
+    this.sound.playCollectBone(2);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private nudgeWardrobeSpin(deltaRad: number, velRadPerSec: number): void {
+    this.wardrobeSpinAngle += deltaRad;
+    this.wardrobeSpinVel = clamp(velRadPerSec, -10, 10);
+  }
+
+  private closeWardrobe(): void {
+    if (!this.wardrobeOpen) return;
+    this.wardrobeOpen = false;
+    this.wardrobeRunPreview = false;
+    this.wardrobeCameraView = 'front';
+    this.wardrobeSpinAngle = 0;
+    this.wardrobeSpinVel = 0;
+    this.wardrobeTryOnSpinTimer = 99;
+    this.wardrobeFidgetKind = 'none';
+    this.wardrobeFidgetTimer = 0;
+    this.previewAccessoryId = this.bank.equipped;
+    this.totoro.root.position.set(0, 0, 0);
+    this.totoro.setAccessory(this.bank.equipped);
+    this.totoro.resetPose();
+    this.readyBone.group.visible = true;
+    this.dogcatcher.root.visible = true;
+    this.syncShowcasePedestalAndLighting();
+    this.hud.clearPopups();
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
   private openDogsSelect(): void {
     if (this.state !== 'READY') return;
+    if (this.wardrobeOpen) {
+      this.wardrobeOpen = false;
+      this.previewAccessoryId = this.bank.equipped;
+      this.totoro.setAccessory(this.bank.equipped);
+      this.wardrobeRunPreview = false;
+      this.wardrobeCameraView = 'front';
+    }
     this.dogsSelectOpen = true;
     this.previewBreedId = this.dogRoster.equipped;
     this.readyBone.group.visible = false;
@@ -1884,11 +1999,12 @@ export class GameEngine {
   }
 
   private syncShowcasePedestalAndLighting(): void {
-    this.showcasePedestal.visible = this.dogsSelectOpen;
-    this.hemiLight.intensity = this.dogsSelectOpen
+    const inShowcase = this.dogsSelectOpen || this.wardrobeOpen;
+    this.showcasePedestal.visible = inShowcase;
+    this.hemiLight.intensity = inShowcase
       ? this.baseHemiIntensity * 1.16
       : this.baseHemiIntensity;
-    this.rimLight.intensity = this.dogsSelectOpen
+    this.rimLight.intensity = inShowcase
       ? this.baseRimIntensity * 1.32
       : this.baseRimIntensity;
   }
@@ -1976,6 +2092,15 @@ export class GameEngine {
     this.state = 'READY';
     this.dogsSelectOpen = false;
     this.previewBreedId = this.dogRoster.equipped;
+    this.wardrobeOpen = false;
+    this.wardrobeRunPreview = false;
+    this.wardrobeCameraView = 'front';
+    this.wardrobeSpinAngle = 0;
+    this.wardrobeSpinVel = 0;
+    this.wardrobeTryOnSpinTimer = 99;
+    this.wardrobeFidgetKind = 'none';
+    this.wardrobeFidgetTimer = 0;
+    this.previewAccessoryId = this.bank.equipped;
     this.resetRunState();
     if (replaceCompletedMissions(this.missionState, this.stageProfile.selected)) {
       saveMissionState(this.missionState);
@@ -2168,11 +2293,21 @@ export class GameEngine {
 
   private startIntroFromReady(): void {
     if (this.state !== 'READY') return;
-    if (this.dogsSelectOpen) {
+    if (this.dogsSelectOpen || this.wardrobeOpen) {
       this.dogsSelectOpen = false;
       this.previewBreedId = this.dogRoster.equipped;
+      this.wardrobeOpen = false;
+      this.wardrobeRunPreview = false;
+      this.wardrobeCameraView = 'front';
+      this.wardrobeSpinAngle = 0;
+      this.wardrobeSpinVel = 0;
+      this.wardrobeTryOnSpinTimer = 99;
+      this.wardrobeFidgetKind = 'none';
+      this.wardrobeFidgetTimer = 0;
+      this.previewAccessoryId = this.bank.equipped;
       this.totoro.root.position.set(0, 0, 0);
       this.totoro.setBreed(this.dogRoster.equipped);
+      this.totoro.setAccessory(this.bank.equipped);
       this.readyBone.group.visible = true;
       this.dogcatcher.root.visible = true;
       this.syncShowcasePedestalAndLighting();
@@ -2703,6 +2838,65 @@ export class GameEngine {
   }
 
   private updateReady(dt: number): void {
+    if (this.wardrobeOpen) {
+      this.wardrobeSpinAngle += this.wardrobeSpinVel * dt;
+      this.wardrobeSpinVel *= Math.exp(-5.5 * dt);
+      if (Math.abs(this.wardrobeSpinVel) < 0.005) {
+        this.wardrobeSpinVel = 0;
+      }
+      this.wardrobeTryOnSpinTimer = Math.min(
+        this.wardrobeTryOnSpinTimer + dt,
+        WARDROBE_TRYON_SPIN_DUR + 1
+      );
+
+      if (!this.wardrobeRunPreview) {
+        if (this.wardrobeFidgetKind !== 'none') {
+          this.wardrobeFidgetTimer += dt;
+          if (this.wardrobeFidgetTimer >= WARDROBE_FIDGET_DURATIONS[this.wardrobeFidgetKind]) {
+            this.wardrobeFidgetKind = 'none';
+            this.wardrobeFidgetTimer = 0;
+            this.wardrobeFidgetCooldown =
+              WARDROBE_FIDGET_INTERVAL_MIN +
+              Math.random() * (WARDROBE_FIDGET_INTERVAL_MAX - WARDROBE_FIDGET_INTERVAL_MIN);
+          }
+        } else {
+          this.wardrobeFidgetCooldown -= dt;
+          if (
+            this.wardrobeFidgetCooldown <= 0 &&
+            this.wardrobeTryOnSpinTimer >= WARDROBE_TRYON_SPIN_DUR
+          ) {
+            const next = pickNextWardrobeFidget(this.wardrobeLastFidget);
+            this.wardrobeFidgetKind = next;
+            this.wardrobeLastFidget = next;
+            this.wardrobeFidgetTimer = 0;
+          }
+        }
+      }
+
+      this.totoro.root.position.set(0, 0.08, 0);
+      this.totoro.updateWardrobeShowcase(
+        dt,
+        this.wardrobeRunPreview,
+        this.wardrobeFidgetKind,
+        this.wardrobeFidgetTimer,
+        this.elapsed,
+        this.wardrobeSpinAngle,
+        this.wardrobeTryOnSpinTimer
+      );
+
+      const haloMat = this.pedestalHalo.material as THREE.MeshBasicMaterial;
+      haloMat.opacity = 0.56 + Math.sin(this.elapsed * 2.6) * 0.20;
+      const haloScale = 1 + Math.sin(this.elapsed * 2.0) * 0.025;
+      this.pedestalHalo.scale.set(haloScale, haloScale, 1);
+
+      this.updateBiomeAtmosphereParticles(dt, 0, 0, 0, this.elapsed);
+      this.particles.update(dt);
+      this.trackManager.updateReadyScenery(dt, this.elapsed, this.activeSegment);
+      this.updateLightsAround(new THREE.Vector3(0, 0, 0));
+      this.applyWardrobeCamera(dt);
+      return;
+    }
+
     if (this.dogsSelectOpen) {
       this.showcaseEmoteTimer += dt;
       this.totoro.root.position.set(0, 0.08, 0);
@@ -5713,6 +5907,36 @@ export class GameEngine {
     this.updateDynamicCameraFov(dt, false);
   }
 
+  private applyWardrobeCamera(dt: number): void {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const isPortrait = aspect < 1;
+    const sway = Math.sin(this.elapsed * 0.65) * 0.06;
+
+    const isBack = this.wardrobeCameraView === 'back';
+    const targetPos = isBack
+      ? isPortrait
+        ? new THREE.Vector3(0, 2.35, 4.35)
+        : new THREE.Vector3(0, 2.05, 3.75)
+      : isPortrait
+        ? new THREE.Vector3(1.7 + sway, 1.62, -3.7)
+        : new THREE.Vector3(1.6 + sway, 1.44, -3.15);
+    const targetLook = isBack
+      ? isPortrait
+        ? new THREE.Vector3(0, 0.72, -1.8)
+        : new THREE.Vector3(0, 0.68, -1.8)
+      : isPortrait
+        ? new THREE.Vector3(0, 0.50, 0.02)
+        : new THREE.Vector3(0, 0.54, 0.02);
+
+    const f = 1 - Math.exp(-7.5 * dt);
+    this.camPos.lerp(targetPos, f);
+    this.camLook.lerp(targetLook, f);
+
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+    this.updateDynamicCameraFov(dt, false);
+  }
+
   private applyIntroOrbitCamera(rawProgress: number): void {
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     const isPortrait = aspect < 1;
@@ -5996,6 +6220,9 @@ export class GameEngine {
         subtitle: this.zoneBannerSubtitle,
       },
       bank: { ...this.bank, unlocked: [...this.bank.unlocked] },
+      previewAccessoryId: this.previewAccessoryId,
+      wardrobeRunPreview: this.wardrobeRunPreview,
+      wardrobeCameraView: this.wardrobeCameraView,
       dogRoster: {
         unlocked: [...this.dogRoster.unlocked],
         equipped: this.dogRoster.equipped,

@@ -71,6 +71,9 @@ Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult 
 - **2-Mode Relentless Pace & Solvable Endgame Escalation**: Streamlined 2-mode pace (`Classic 14.5→46` & `Turbo 18.5→52` with `+15%` score, legacy `chill→classic` migration) plus `computeEndgameIntensity` / `isObstacleRowSolvable` fair late-run obstacle escalation.
 - **Tabbed `POWERS | BOOST PACKS` Shop**: Inside `#power-modal` with `1x/5x/10x` consumable packs, bulk discounts, and `{1,1,1}` starter gift.
 - **Live Consumable Boosts**: `⚡ Instant Power Battery` (`#btn-use-battery`), `🍪 Golden Biscuit Continue` (`#btn-continue-biscuit`), and `🚀 500m Rocket Headstart` (`#btn-use-headstart`, ACME Rocket backpack, auto-turns, `42m` safe landing).
+- **Polish Pillar 1 (Motion & Feel)**: Spring lane banking, exponential joint pose blending, damped squash-and-stretch springs, dynamic chase camera FOV & micro-shake.
+- **Polish Pillar 2 (Visual Fidelity & Lighting)**: Living eye blinking & breathing across all 5 breeds, 3-point 4-biome cartoon rim lighting, height-responsive contact shadows, Showcase Pedestal, and unified 180-vertex biome motes.
+- **Polish Pillar 3 (Cohesive UI Motion & Looney Tunes Dog Medallions)**: Cohesive springy tactile UI motion, rolling score/bone counters, and authentic classic Looney Tunes pop-out concentric-bullseye WebP Dog Portrait Medallions.
 
 ---
 

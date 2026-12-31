@@ -2,6 +2,7 @@ import {
   ACCESSORIES,
   CONSUMABLE_IDS,
   DOG_BREEDS,
+  getAccessoryDef,
   getConsumablePackCost,
   getDogBreedDef,
   getPowerUpDef,
@@ -15,6 +16,7 @@ import {
   STORAGE_KEYS,
 } from './config';
 import type {
+  AccessoryId,
   ActiveMission,
   BiomeId,
   ConsumableId,
@@ -931,6 +933,61 @@ export function equipDogBreedInProfile(
     profile: {
       unlocked: [...profile.unlocked],
       equipped: breedId,
+    },
+  };
+}
+
+export function unlockOrEquipAccessoryInBank(
+  bank: TreatBank,
+  id: AccessoryId,
+  instantTest = false
+): { ok: boolean; newlyUnlocked: boolean; bank: TreatBank } {
+  const def = getAccessoryDef(id);
+  if (def.id !== id) {
+    return { ok: false, newlyUnlocked: false, bank };
+  }
+  if (bank.unlocked.includes(id)) {
+    return {
+      ok: true,
+      newlyUnlocked: false,
+      bank: {
+        ...bank,
+        unlocked: [...bank.unlocked],
+        equipped: id,
+      },
+    };
+  }
+  if (instantTest) {
+    if (!def.allowTestUnlock) {
+      return { ok: false, newlyUnlocked: false, bank };
+    }
+    return {
+      ok: true,
+      newlyUnlocked: true,
+      bank: {
+        ...bank,
+        unlocked: [...bank.unlocked, id],
+        equipped: id,
+      },
+    };
+  }
+  if (
+    bank.bones < def.costBones ||
+    bank.chickens < def.costChickens ||
+    bank.salmon < def.costSalmon
+  ) {
+    return { ok: false, newlyUnlocked: false, bank };
+  }
+  return {
+    ok: true,
+    newlyUnlocked: true,
+    bank: {
+      ...bank,
+      bones: bank.bones - def.costBones,
+      chickens: bank.chickens - def.costChickens,
+      salmon: bank.salmon - def.costSalmon,
+      unlocked: [...bank.unlocked, id],
+      equipped: id,
     },
   };
 }

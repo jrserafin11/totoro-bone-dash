@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type {
   AccessoryDef,
+  AccessoryId,
   BiomeId,
   CaptureReason,
   CollectibleKind,
+  WardrobeFidgetKind,
   ConsumableDef,
   ConsumableId,
   ConsumableInventory,
@@ -642,7 +644,89 @@ export const ACCESSORIES: AccessoryDef[] = [
     costChickens: 0,
     costSalmon: 5,
   },
+  {
+    id: 'cowboy',
+    name: 'Canyon Stetson',
+    icon: '🤠',
+    desc: 'Classic tan Wild West cowboy hat w/ red hatband',
+    costBones: 800,
+    costChickens: 0,
+    costSalmon: 0,
+    allowTestUnlock: true,
+  },
+  {
+    id: 'fedora',
+    name: 'Noir Fedora',
+    icon: '🕵️',
+    desc: 'Sleek dark-indigo detective fedora w/ gold ribbon',
+    costBones: 1800,
+    costChickens: 0,
+    costSalmon: 0,
+    allowTestUnlock: true,
+  },
+  {
+    id: 'beanie',
+    name: 'Alpine Beanie',
+    icon: '🧶',
+    desc: 'Cozy red-and-white striped knit cap w/ fluffy pom-pom',
+    costBones: 2800,
+    costChickens: 0,
+    costSalmon: 0,
+    allowTestUnlock: true,
+  },
+  {
+    id: 'shades',
+    name: 'Cool Shades',
+    icon: '😎',
+    desc: 'Chunky glossy black-and-gold cartoon sunglasses',
+    costBones: 4500,
+    costChickens: 0,
+    costSalmon: 0,
+    allowTestUnlock: true,
+  },
+  {
+    id: 'chef',
+    name: 'Chef Toque',
+    icon: '👨‍🍳',
+    desc: 'Tall puffy white cartoon chef hat',
+    costBones: 6500,
+    costChickens: 0,
+    costSalmon: 0,
+    allowTestUnlock: true,
+  },
 ];
+
+export const WARDROBE_FIDGET_KINDS: readonly Exclude<WardrobeFidgetKind, 'none'>[] = [
+  'sit_wag',
+  'tail_chase',
+  'paw_tap',
+  'ear_shake',
+];
+
+export const WARDROBE_FIDGET_INTERVAL_MIN = 4.0;
+export const WARDROBE_FIDGET_INTERVAL_MAX = 5.2;
+
+export const WARDROBE_FIDGET_DURATIONS: Record<Exclude<WardrobeFidgetKind, 'none'>, number> = {
+  sit_wag: 2.8,
+  tail_chase: 1.9,
+  paw_tap: 2.1,
+  ear_shake: 1.15,
+};
+
+export const WARDROBE_TRYON_SPIN_DUR = 0.65;
+
+export function getAccessoryDef(id: AccessoryId): AccessoryDef {
+  return ACCESSORIES.find((a) => a.id === id) ?? ACCESSORIES[0];
+}
+
+export function pickNextWardrobeFidget(
+  prev: WardrobeFidgetKind,
+  rng: () => number = Math.random
+): Exclude<WardrobeFidgetKind, 'none'> {
+  const pool = WARDROBE_FIDGET_KINDS.filter((k) => k !== prev);
+  const idx = Math.floor(clamp(rng(), 0, 0.999999) * pool.length);
+  return pool[idx] ?? 'sit_wag';
+}
 
 export const BIOME_LABELS: Record<BiomeId, { title: string; shortLabel: string; fogHex: number }> = {
   park: {

@@ -5,6 +5,7 @@ import {
   CONSUMABLE_DEFS,
   DOG_BREEDS,
   GAMEOVER_SCORE_ROLL_SEC,
+  getAccessoryDef,
   HEADSTART_DISTANCE_M,
   isHeadstartOfferAvailable,
   PACE_PRESETS,
@@ -43,6 +44,7 @@ import type {
 } from '../game/types';
 import { renderDogIcon } from './DogIcons';
 import { renderPowerIcon } from './PowerIcons';
+import { renderWardrobeIcon } from './WardrobeIcons';
 
 export interface HudCallbacks {
   onSelectPace: (pace: PaceMode) => void;
@@ -58,7 +60,13 @@ export interface HudCallbacks {
   onUseHeadstart: () => void;
   onSelectStage: (stage: StageId) => void;
   onUnlockStage: (stage: StageId, instantTest: boolean) => void;
-  onSelectAccessory: (id: AccessoryId) => void;
+  onOpenWardrobe: () => void;
+  onCloseWardrobe: () => void;
+  onPreviewAccessory: (id: AccessoryId) => void;
+  onUnlockOrEquipAccessory: (id: AccessoryId, instantTest?: boolean) => void;
+  onToggleWardrobeRunPreview: () => void;
+  onToggleWardrobeCameraView: () => void;
+  onWardrobeSpinDrag: (deltaRad: number, velRadPerSec: number) => void;
   onEquipDogBreed: (id: DogBreedId) => void;
   onUnlockDogBreed: (id: DogBreedId, instantTest: boolean) => void;
   onOpenDogsSelect: () => void;
@@ -122,10 +130,20 @@ export class HUD {
   private readonly goalsModal: HTMLDivElement;
   private readonly readyMissionsList: HTMLDivElement;
 
-  private readonly closetModal: HTMLDivElement;
-  private readonly closetWallet: HTMLDivElement;
-  private readonly closetGrid: HTMLDivElement;
-  private lastClosetKey = '';
+  private readonly wardrobeOverlay: HTMLDivElement;
+  private readonly wardrobeWallet: HTMLDivElement;
+  private readonly wardrobeStageDrag: HTMLDivElement;
+  private readonly wardrobeRunPreviewBtn: HTMLButtonElement;
+  private readonly wardrobeCamViewBtn: HTMLButtonElement;
+  private readonly wardrobeHatStrip: HTMLDivElement;
+  private readonly wardrobeItemName: HTMLDivElement;
+  private readonly wardrobeItemDesc: HTMLDivElement;
+  private readonly wardrobeItemCost: HTMLDivElement;
+  private readonly wardrobeActionRow: HTMLDivElement;
+  private wardrobeDragPointerId: number | null = null;
+  private wardrobeDragLastX = 0;
+  private wardrobeDragLastTime = 0;
+  private lastWardrobeKey = '';
 
   private readonly dogsSelectOverlay: HTMLDivElement;
   private readonly dogsWalletBones: HTMLElement;
@@ -641,26 +659,110 @@ export class HUD {
     });
     this.root.appendChild(this.goalsModal);
 
-    // CLOSET / WARDROBE MODAL (Accessories ONLY)
-    this.closetModal = document.createElement('div');
-    this.closetModal.id = 'closet-modal';
-    this.closetModal.className = 'modal-backdrop hidden';
-    this.closetModal.setAttribute('data-ui-control', 'true');
-    this.closetModal.innerHTML = `
-      <div class="comic-modal closet-card">
-        <div class="that-all-tag">PUP WARDROBE</div>
-        <h2 class="modal-title">UNLOCK ACCESSORIES</h2>
-        <div class="closet-wallet" id="closet-wallet"></div>
-        <div class="closet-grid" id="closet-grid"></div>
-        <button type="button" class="comic-btn primary" id="btn-closet-done">DONE</button>
+    // LIVE 3D PUP WARDROBE STAGE (Accessories / Hats ONLY)
+    this.wardrobeOverlay = document.createElement('div');
+    this.wardrobeOverlay.id = 'wardrobe-showcase-overlay';
+    this.wardrobeOverlay.className = 'wardrobe-showcase-overlay hidden';
+    this.wardrobeOverlay.setAttribute('data-ui-control', 'true');
+    this.wardrobeOverlay.innerHTML = `
+      <div class="wardrobe-topbar">
+        <button type="button" class="dogs-back-btn" id="btn-wardrobe-back" aria-label="Back to Ready">◀ BACK</button>
+        <div class="that-all-tag wardrobe-title-tag">PUP WARDROBE</div>
+        <div class="wardrobe-wallet" id="wardrobe-wallet"></div>
+      </div>
+      <div class="wardrobe-stage-area" id="wardrobe-stage-drag" aria-label="Drag left or right to spin your pup">
+        <div class="wardrobe-drag-hint">↔ DRAG TO SPIN</div>
+        <div class="wardrobe-toggles-row">
+          <button type="button" class="wardrobe-toggle-pill" id="btn-wardrobe-run-preview">🏃 RUN PREVIEW</button>
+          <button type="button" class="wardrobe-toggle-pill" id="btn-wardrobe-cam-view">🔄 BACK VIEW</button>
+        </div>
+      </div>
+      <div class="wardrobe-dock" id="wardrobe-dock">
+        <div class="wardrobe-tabs" role="tablist" aria-label="Wardrobe categories">
+          <button type="button" class="wardrobe-tab-btn is-active" role="tab" aria-selected="true" id="btn-wardrobe-tab-hats">🎩 HATS</button>
+        </div>
+        <div class="wardrobe-hat-strip" id="wardrobe-hat-strip" role="tablist" aria-label="Accessories"></div>
+        <div class="wardrobe-info-row">
+          <div class="wardrobe-item-copy">
+            <div class="wardrobe-item-name" id="wardrobe-item-name">None</div>
+            <div class="wardrobe-item-desc" id="wardrobe-item-desc">Classic clean pup!</div>
+          </div>
+          <div class="wardrobe-item-cost" id="wardrobe-item-cost"></div>
+        </div>
+        <div class="wardrobe-action-row" id="wardrobe-action-row"></div>
       </div>
     `;
-    this.closetWallet = this.closetModal.querySelector('#closet-wallet')!;
-    this.closetGrid = this.closetModal.querySelector('#closet-grid')!;
-    this.closetModal.querySelector('#btn-closet-done')!.addEventListener('click', () => {
+    this.wardrobeWallet = this.wardrobeOverlay.querySelector('#wardrobe-wallet')!;
+    this.wardrobeStageDrag = this.wardrobeOverlay.querySelector('#wardrobe-stage-drag')!;
+    this.wardrobeRunPreviewBtn = this.wardrobeOverlay.querySelector('#btn-wardrobe-run-preview')!;
+    this.wardrobeCamViewBtn = this.wardrobeOverlay.querySelector('#btn-wardrobe-cam-view')!;
+    this.wardrobeHatStrip = this.wardrobeOverlay.querySelector('#wardrobe-hat-strip')!;
+    this.wardrobeItemName = this.wardrobeOverlay.querySelector('#wardrobe-item-name')!;
+    this.wardrobeItemDesc = this.wardrobeOverlay.querySelector('#wardrobe-item-desc')!;
+    this.wardrobeItemCost = this.wardrobeOverlay.querySelector('#wardrobe-item-cost')!;
+    this.wardrobeActionRow = this.wardrobeOverlay.querySelector('#wardrobe-action-row')!;
+
+    this.wardrobeOverlay.querySelector('#btn-wardrobe-back')!.addEventListener('click', () => {
       this.closeAllModals();
     });
-    this.root.appendChild(this.closetModal);
+    this.wardrobeRunPreviewBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onToggleWardrobeRunPreview();
+    });
+    this.wardrobeCamViewBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onToggleWardrobeCameraView();
+    });
+
+    this.wardrobeStageDrag.addEventListener('pointerdown', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      this.wardrobeDragPointerId = e.pointerId;
+      this.wardrobeDragLastX = e.clientX;
+      this.wardrobeDragLastTime = performance.now();
+      try {
+        this.wardrobeStageDrag.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture failure on synthetic pointers
+      }
+      this.callbacks.onWardrobeSpinDrag(0, 0);
+    });
+    this.wardrobeStageDrag.addEventListener('pointermove', (e) => {
+      if (this.wardrobeDragPointerId !== e.pointerId) return;
+      const now = performance.now();
+      const dx = e.clientX - this.wardrobeDragLastX;
+      const dtSec = Math.max(0.008, (now - this.wardrobeDragLastTime) / 1000);
+      this.wardrobeDragLastX = e.clientX;
+      this.wardrobeDragLastTime = now;
+      const deltaRad = dx * 0.014;
+      const velRadPerSec = clamp(deltaRad / dtSec, -10, 10);
+      this.callbacks.onWardrobeSpinDrag(deltaRad, velRadPerSec);
+    });
+    const endWardrobeDrag = (e: PointerEvent): void => {
+      if (this.wardrobeDragPointerId !== e.pointerId) return;
+      this.wardrobeDragPointerId = null;
+      try {
+        this.wardrobeStageDrag.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore release failure
+      }
+    };
+    this.wardrobeStageDrag.addEventListener('pointerup', endWardrobeDrag);
+    this.wardrobeStageDrag.addEventListener('pointercancel', endWardrobeDrag);
+
+    window.addEventListener('keydown', (e) => {
+      if (this.activeReadyModal !== 'closet') return;
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        this.closeAllModals();
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        e.preventDefault();
+        this.cyclePreviewAccessory(-1);
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        this.cyclePreviewAccessory(1);
+      }
+    });
+    this.root.appendChild(this.wardrobeOverlay);
 
     // STAGE STAMP CARD MODAL
     this.stampsModal = document.createElement('div');
@@ -805,7 +907,6 @@ export class HUD {
 
     for (const modal of [
       this.goalsModal,
-      this.closetModal,
       this.stampsModal,
       this.stagesModal,
       this.powerModal,
@@ -1324,12 +1425,16 @@ export class HUD {
 
   public closeAllModals(): void {
     const wasDogs = this.activeReadyModal === 'dogs';
+    const wasCloset = this.activeReadyModal === 'closet';
     this.activeReadyModal = null;
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
     if (wasDogs) {
       this.callbacks.onCloseDogsSelect();
+    }
+    if (wasCloset) {
+      this.callbacks.onCloseWardrobe();
     }
   }
 
@@ -1353,9 +1458,26 @@ export class HUD {
     this.callbacks.onPreviewDogBreed(next.id);
   }
 
+  private cyclePreviewAccessory(delta: -1 | 1): void {
+    const currentId =
+      this.lastHudSnapshot?.previewAccessoryId ??
+      this.lastHudSnapshot?.bank.equipped ??
+      'none';
+    const curIdx = Math.max(
+      0,
+      ACCESSORIES.findIndex((a) => a.id === currentId)
+    );
+    const nextIdx = (curIdx + delta + ACCESSORIES.length) % ACCESSORIES.length;
+    const next = ACCESSORIES[nextIdx];
+    this.callbacks.onPreviewAccessory(next.id);
+  }
+
   private openReadyModal(id: ReadyModalId): void {
     this.activeReadyModal = id;
-    if (id === 'power') {
+    if (id === 'closet') {
+      this.lastWardrobeKey = '';
+      this.callbacks.onOpenWardrobe();
+    } else if (id === 'power') {
       this.activePowerModalTab = 'powers';
       this.editingPowerSlot = 0;
       this.lastPowerModalKey = '';
@@ -1389,12 +1511,14 @@ export class HUD {
       this.closeAllModals();
     }
     const showDogsSelect = isReady && this.activeReadyModal === 'dogs';
+    const showWardrobe = isReady && this.activeReadyModal === 'closet';
+    const hideReadyChrome = showDogsSelect || showWardrobe;
 
     this.muteBtn.textContent = snapshot.muted ? '🔇' : '🔊';
     this.muteBtn.classList.toggle('is-muted', snapshot.muted);
-    this.muteBtn.classList.toggle('hidden', showDogsSelect);
+    this.muteBtn.classList.toggle('hidden', hideReadyChrome);
     const musicOff = snapshot.muted || snapshot.musicMuted;
-    this.musicBtn.classList.toggle('hidden', !isReady || showDogsSelect);
+    this.musicBtn.classList.toggle('hidden', !isReady || hideReadyChrome);
     this.musicBtn.classList.toggle('is-muted', musicOff);
     this.musicBtn.setAttribute('aria-pressed', String(!musicOff));
     const showPauseBtn =
@@ -1403,8 +1527,8 @@ export class HUD {
       (snapshot.state === 'RESUME_COUNTDOWN' && snapshot.resumeCountdownMode === 'pause');
     this.pauseBtn.classList.toggle('hidden', !showPauseBtn);
 
-    this.readyLayer.classList.toggle('hidden', !isReady || showDogsSelect);
-    if (isReady && !showDogsSelect) {
+    this.readyLayer.classList.toggle('hidden', !isReady || hideReadyChrome);
+    if (isReady && !hideReadyChrome) {
       this.titleKicker.textContent =
         snapshot.stageProfile.selected === 'canyon'
           ? '🏜️ RED ROCK CANYON'
@@ -1490,11 +1614,10 @@ export class HUD {
       this.renderMissionsList(this.readyMissionsList, snapshot.missions, 'ready');
     }
 
-    // Closet modal
-    const showCloset = isReady && this.activeReadyModal === 'closet';
-    this.closetModal.classList.toggle('hidden', !showCloset);
-    if (showCloset) {
-      this.renderCloset(snapshot);
+    // Live 3D Pup Wardrobe overlay
+    this.wardrobeOverlay.classList.toggle('hidden', !showWardrobe);
+    if (showWardrobe) {
+      this.renderWardrobeOverlay(snapshot);
     }
 
     // Stage Stamp Card modal
@@ -2067,7 +2190,10 @@ export class HUD {
 
       const sx = (projected.x * 0.5 + 0.5) * window.innerWidth;
       const rawSy = (-projected.y * 0.5 + 0.5) * window.innerHeight;
-      const sy = clampPopupTopY(rawSy, this.dogsSelectOverlay.classList.contains('hidden') ? 0 : 18);
+      const inShowcaseOverlay =
+        !this.dogsSelectOverlay.classList.contains('hidden') ||
+        !this.wardrobeOverlay.classList.contains('hidden');
+      const sy = clampPopupTopY(rawSy, inShowcaseOverlay ? 18 : 0);
       slot.el.classList.remove('hidden');
       slot.el.style.left = `${sx}px`;
       slot.el.style.top = `${sy}px`;
@@ -2261,55 +2387,121 @@ export class HUD {
     }
   }
 
-  private renderCloset(snapshot: HudSnapshot): void {
+  private renderWardrobeOverlay(snapshot: HudSnapshot): void {
     const bank = snapshot.bank;
-    const renderKey = `${bank.bones}:${bank.chickens}:${bank.salmon}:${bank.equipped}:${bank.unlocked.join(',')}`;
-    if (renderKey === this.lastClosetKey) return;
-    this.lastClosetKey = renderKey;
+    const previewId = snapshot.previewAccessoryId ?? bank.equipped;
+    const runPreview = snapshot.wardrobeRunPreview;
+    const camView = snapshot.wardrobeCameraView;
+    const renderKey = `${previewId}:${runPreview ? 1 : 0}:${camView}:${bank.bones}:${bank.chickens}:${bank.salmon}:${bank.equipped}:${bank.unlocked.join(',')}`;
+    if (renderKey === this.lastWardrobeKey) return;
+    this.lastWardrobeKey = renderKey;
 
-    this.closetWallet.innerHTML = `
+    this.wardrobeWallet.innerHTML = `
       <span class="wallet-chip">🦴 <b>${bank.bones.toLocaleString()}</b></span>
       <span class="wallet-chip">🍗 <b>${bank.chickens}</b></span>
       <span class="wallet-chip">🐟 <b>${bank.salmon}</b></span>
     `;
 
-    this.closetGrid.innerHTML = '';
+    this.wardrobeRunPreviewBtn.classList.toggle('is-active', runPreview);
+    this.wardrobeRunPreviewBtn.setAttribute('aria-pressed', String(runPreview));
+    this.wardrobeRunPreviewBtn.textContent = runPreview ? '⏸ STOP RUN' : '🏃 RUN PREVIEW';
+
+    const isBack = camView === 'back';
+    this.wardrobeCamViewBtn.classList.toggle('is-active', isBack);
+    this.wardrobeCamViewBtn.setAttribute('aria-pressed', String(isBack));
+    this.wardrobeCamViewBtn.textContent = isBack ? '🔄 FRONT VIEW' : '🔄 BACK VIEW';
+
+    this.wardrobeHatStrip.innerHTML = '';
     for (const acc of ACCESSORIES) {
-      const unlocked = bank.unlocked.includes(acc.id);
-      const equipped = bank.equipped === acc.id;
-      const affordable =
-        bank.bones >= acc.costBones &&
-        bank.chickens >= acc.costChickens &&
-        bank.salmon >= acc.costSalmon;
+      const isSelected = acc.id === previewId;
+      const isOwned = bank.unlocked.includes(acc.id);
+      const isEquipped = bank.equipped === acc.id;
 
-      const card = document.createElement('div');
-      card.className = `closet-item${equipped ? ' is-equipped' : ''}${!unlocked && !affordable ? ' is-locked' : ''}`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `wardrobe-hat-btn${isSelected ? ' is-active' : ''}${isEquipped ? ' is-equipped' : ''}${isOwned ? ' is-owned' : ' is-locked'}`;
+      btn.dataset.accId = acc.id;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(isSelected));
+      btn.setAttribute('aria-label', `${acc.name}${isEquipped ? ' (Equipped)' : isOwned ? '' : ' (Locked)'}`);
+      const badge = isEquipped
+        ? `<span class="wardrobe-hat-badge is-check" aria-hidden="true">✓</span>`
+        : !isOwned
+          ? `<span class="wardrobe-hat-badge is-lock" aria-hidden="true">🔒</span>`
+          : '';
+      btn.innerHTML = `${renderWardrobeIcon(acc.id)}${badge}`;
+      btn.addEventListener('click', () => this.callbacks.onPreviewAccessory(acc.id));
+      this.wardrobeHatStrip.appendChild(btn);
+    }
 
-      const btnLabel = equipped
-        ? 'EQUIPPED'
-        : unlocked
-          ? 'EQUIP'
-          : `UNLOCK ${this.formatCost(acc)}`;
+    const activeAcc = getAccessoryDef(previewId);
+    const unlocked = bank.unlocked.includes(activeAcc.id);
+    const equipped = bank.equipped === activeAcc.id;
+    const affordable =
+      bank.bones >= activeAcc.costBones &&
+      bank.chickens >= activeAcc.costChickens &&
+      bank.salmon >= activeAcc.costSalmon;
 
-      card.innerHTML = `
-        <div class="ci-head">
-          <span class="ci-icon">${acc.icon}</span>
-          <div>
-            <div class="ci-name">${acc.name}</div>
-            <div class="ci-desc">${acc.desc}</div>
-          </div>
-        </div>
-      `;
+    this.wardrobeItemName.textContent = activeAcc.name;
+    this.wardrobeItemDesc.textContent = activeAcc.desc;
+    if (equipped) {
+      this.wardrobeItemCost.textContent = '✓ WORN';
+      this.wardrobeItemCost.className = 'wardrobe-item-cost is-worn';
+    } else if (unlocked) {
+      this.wardrobeItemCost.textContent = 'OWNED';
+      this.wardrobeItemCost.className = 'wardrobe-item-cost is-owned';
+    } else {
+      this.wardrobeItemCost.textContent = this.formatCost(activeAcc);
+      this.wardrobeItemCost.className = `wardrobe-item-cost${affordable ? ' is-ready' : ' is-locked'}`;
+    }
 
-      const actionBtn = document.createElement('button');
-      actionBtn.type = 'button';
-      actionBtn.className = `ci-btn${equipped ? ' equipped' : unlocked ? ' equip' : affordable ? ' buy' : ' locked'}`;
-      actionBtn.textContent = btnLabel;
-      actionBtn.disabled = equipped || (!unlocked && !affordable);
-      actionBtn.addEventListener('click', () => this.callbacks.onSelectAccessory(acc.id));
+    this.wardrobeActionRow.innerHTML = '';
+    if (equipped) {
+      const eqBtn = document.createElement('button');
+      eqBtn.type = 'button';
+      eqBtn.id = 'btn-wardrobe-action';
+      eqBtn.className = 'ci-btn equipped wardrobe-main-btn';
+      eqBtn.textContent = '✓ EQUIPPED';
+      eqBtn.disabled = true;
 
-      card.appendChild(actionBtn);
-      this.closetGrid.appendChild(card);
+      const doneBtn = document.createElement('button');
+      doneBtn.type = 'button';
+      doneBtn.id = 'btn-wardrobe-run';
+      doneBtn.className = 'comic-btn primary wardrobe-run-btn';
+      doneBtn.textContent = "LET'S RUN!";
+      doneBtn.addEventListener('click', () => this.closeAllModals());
+
+      this.wardrobeActionRow.append(eqBtn, doneBtn);
+    } else if (unlocked) {
+      const equipBtn = document.createElement('button');
+      equipBtn.type = 'button';
+      equipBtn.id = 'btn-wardrobe-action';
+      equipBtn.dataset.accId = activeAcc.id;
+      equipBtn.className = 'ci-btn equip wardrobe-main-btn';
+      equipBtn.textContent = 'EQUIP!';
+      equipBtn.addEventListener('click', () => this.callbacks.onUnlockOrEquipAccessory(activeAcc.id, false));
+      this.wardrobeActionRow.appendChild(equipBtn);
+    } else {
+      const unlockBtn = document.createElement('button');
+      unlockBtn.type = 'button';
+      unlockBtn.id = 'btn-wardrobe-action';
+      unlockBtn.dataset.accId = activeAcc.id;
+      unlockBtn.className = `ci-btn ${affordable ? 'buy' : 'locked'} wardrobe-main-btn`;
+      unlockBtn.textContent = `UNLOCK ${this.formatCost(activeAcc)}`;
+      unlockBtn.disabled = !affordable;
+      unlockBtn.addEventListener('click', () => this.callbacks.onUnlockOrEquipAccessory(activeAcc.id, false));
+      this.wardrobeActionRow.appendChild(unlockBtn);
+
+      if (activeAcc.allowTestUnlock) {
+        const testBtn = document.createElement('button');
+        testBtn.type = 'button';
+        testBtn.id = 'btn-wardrobe-test';
+        testBtn.dataset.accId = activeAcc.id;
+        testBtn.className = 'stage-test-btn wardrobe-test-btn';
+        testBtn.textContent = '⚡ TEST';
+        testBtn.addEventListener('click', () => this.callbacks.onUnlockOrEquipAccessory(activeAcc.id, true));
+        this.wardrobeActionRow.appendChild(testBtn);
+      }
     }
   }
 

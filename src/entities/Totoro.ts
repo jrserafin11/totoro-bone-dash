@@ -1,6 +1,13 @@
 import * as THREE from 'three';
-import { SHOWCASE_EMOTE_DURATION_SEC, clamp, lerp, smoothBlend } from '../game/config';
-import type { AccessoryId, DogBreedId } from '../game/types';
+import {
+  SHOWCASE_EMOTE_DURATION_SEC,
+  WARDROBE_FIDGET_DURATIONS,
+  WARDROBE_TRYON_SPIN_DUR,
+  clamp,
+  lerp,
+  smoothBlend,
+} from '../game/config';
+import type { AccessoryId, DogBreedId, WardrobeFidgetKind } from '../game/types';
 import {
   addCartoonOutline,
   createContactShadowTexture,
@@ -67,6 +74,10 @@ interface Breed3DSpec {
   propellerScale: number;
   crownPos: [number, number, number];
   crownScale: number;
+  hatPos: [number, number, number];
+  hatScale: number;
+  shadesPos: [number, number, number];
+  shadesScale: number;
   rocketPos: [number, number, number];
   rocketScale: [number, number, number];
   bubbleCenterY: number;
@@ -118,6 +129,10 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     propellerScale: 1,
     crownPos: [0.03, 0.24, -0.02],
     crownScale: 1,
+    hatPos: [0, 0.225, -0.015],
+    hatScale: 1.0,
+    shadesPos: [0, 0.074, -0.258],
+    shadesScale: 1.0,
     rocketPos: [0, 0, 0],
     rocketScale: [1, 1, 1],
     bubbleCenterY: 0.48,
@@ -168,6 +183,10 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     propellerScale: 0.94,
     crownPos: [0, 0.24, -0.01],
     crownScale: 0.92,
+    hatPos: [0, 0.23, -0.01],
+    hatScale: 0.94,
+    shadesPos: [0, 0.074, -0.252],
+    shadesScale: 1.03,
     rocketPos: [0, 0.05, 0.02],
     rocketScale: [1.16, 1.0, 0.90],
     bubbleCenterY: 0.48,
@@ -218,6 +237,10 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     propellerScale: 0.92,
     crownPos: [0, 0.25, -0.01],
     crownScale: 0.92,
+    hatPos: [0, 0.235, -0.01],
+    hatScale: 0.93,
+    shadesPos: [0, 0.074, -0.250],
+    shadesScale: 1.01,
     rocketPos: [0, 0.10, 0.02],
     rocketScale: [0.98, 1.0, 0.80],
     bubbleCenterY: 0.56,
@@ -270,6 +293,10 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     propellerScale: 0.94,
     crownPos: [0, 0.26, -0.01],
     crownScale: 0.94,
+    hatPos: [0, 0.255, -0.005],
+    hatScale: 0.98,
+    shadesPos: [0, 0.074, -0.238],
+    shadesScale: 1.12,
     rocketPos: [0, 0.07, 0.03],
     rocketScale: [1.24, 1.0, 0.74],
     bubbleCenterY: 0.50,
@@ -320,6 +347,10 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     propellerScale: 0.94,
     crownPos: [0, 0.25, -0.01],
     crownScale: 0.92,
+    hatPos: [0, 0.24, -0.015],
+    hatScale: 0.94,
+    shadesPos: [0, 0.074, -0.258],
+    shadesScale: 1.02,
     rocketPos: [0, 0.14, 0.02],
     rocketScale: [1.04, 1.0, 0.90],
     bubbleCenterY: 0.58,
@@ -1824,6 +1855,245 @@ export class Totoro {
     crownGroup.visible = false;
     this.headGroup.add(crownGroup);
     this.accessoryGroups.set('crown', crownGroup);
+
+    // 6. Canyon Stetson Cowboy Hat (tan w/ red hatband & upturned wings)
+    const cowboyTanMat = getToonMaterial(0xd49a5a);
+    const cowboyDarkMat = getToonMaterial(0x9a6434);
+    const cowboyGroup = new THREE.Group();
+    cowboyGroup.name = 'acc_cowboy';
+    const cbBrimGeo = getSharedGeometry('totoro:cb_brim', () => new THREE.CylinderGeometry(0.285, 0.295, 0.028, 18));
+    const cbBrim = new THREE.Mesh(cbBrimGeo, cowboyTanMat);
+    cbBrim.scale.set(1.06, 1.0, 1.18);
+    cbBrim.castShadow = true;
+    addCartoonOutline(cbBrim, [1.06, 1.24, 1.06]);
+    cowboyGroup.add(cbBrim);
+
+    const cbWingGeo = getSharedGeometry('totoro:cb_wing', () => new THREE.BoxGeometry(0.085, 0.026, 0.36));
+    for (const side of [-1, 1] as const) {
+      const wing = new THREE.Mesh(cbWingGeo, cowboyTanMat);
+      wing.position.set(side * 0.275, 0.038, 0.0);
+      wing.rotation.z = side * 0.56;
+      wing.castShadow = true;
+      addCartoonOutline(wing, [1.08, 1.25, 1.06]);
+      cowboyGroup.add(wing);
+    }
+
+    const cbCrownGeo = getSharedGeometry('totoro:cb_crown', () => new THREE.CylinderGeometry(0.125, 0.165, 0.19, 14));
+    const cbCrown = new THREE.Mesh(cbCrownGeo, cowboyTanMat);
+    cbCrown.position.y = 0.095;
+    cbCrown.castShadow = true;
+    addCartoonOutline(cbCrown, 1.08);
+    cowboyGroup.add(cbCrown);
+
+    const cbPinchGeo = getSharedGeometry('totoro:cb_pinch', () => new THREE.SphereGeometry(0.115, 10, 8));
+    const cbPinch = new THREE.Mesh(cbPinchGeo, cowboyDarkMat);
+    cbPinch.scale.set(0.68, 0.22, 1.1);
+    cbPinch.position.y = 0.185;
+    cowboyGroup.add(cbPinch);
+
+    const cbBandGeo = getSharedGeometry('totoro:cb_band', () => new THREE.CylinderGeometry(0.16, 0.172, 0.044, 16));
+    const cbBand = new THREE.Mesh(cbBandGeo, redMat);
+    cbBand.position.y = 0.034;
+    addCartoonOutline(cbBand, [1.06, 1.15, 1.06]);
+    cowboyGroup.add(cbBand);
+
+    const cbBuckleGeo = getSharedGeometry('totoro:cb_buckle', () => new THREE.BoxGeometry(0.064, 0.05, 0.025));
+    const cbBuckle = new THREE.Mesh(cbBuckleGeo, goldMat);
+    cbBuckle.position.set(0, 0.034, -0.172);
+    addCartoonOutline(cbBuckle, 1.12);
+    cowboyGroup.add(cbBuckle);
+
+    cowboyGroup.visible = false;
+    this.headGroup.add(cowboyGroup);
+    this.accessoryGroups.set('cowboy', cowboyGroup);
+
+    // 7. Noir Detective Fedora (dark indigo w/ gold ribbon & sky-blue feather)
+    const fedoraMat = getToonMaterial(0x28245a);
+    const fedoraDarkMat = getToonMaterial(0x1b1840);
+    const featherMat = getToonMaterial(0x38bdf8);
+    const fedoraGroup = new THREE.Group();
+    fedoraGroup.name = 'acc_fedora';
+
+    const fdBrimGeo = getSharedGeometry('totoro:fd_brim', () => new THREE.CylinderGeometry(0.255, 0.268, 0.026, 18));
+    const fdBrim = new THREE.Mesh(fdBrimGeo, fedoraDarkMat);
+    fdBrim.scale.set(1.04, 1.0, 1.16);
+    fdBrim.rotation.x = 0.08;
+    fdBrim.castShadow = true;
+    addCartoonOutline(fdBrim, [1.06, 1.24, 1.06]);
+    fedoraGroup.add(fdBrim);
+
+    const fdCrownGeo = getSharedGeometry('totoro:fd_crown', () => new THREE.CylinderGeometry(0.118, 0.158, 0.165, 14));
+    const fdCrown = new THREE.Mesh(fdCrownGeo, fedoraMat);
+    fdCrown.position.y = 0.088;
+    fdCrown.rotation.x = 0.06;
+    fdCrown.castShadow = true;
+    addCartoonOutline(fdCrown, 1.08);
+    fedoraGroup.add(fdCrown);
+
+    const fdCreaseGeo = getSharedGeometry('totoro:fd_crease', () => new THREE.BoxGeometry(0.065, 0.028, 0.18));
+    const fdCrease = new THREE.Mesh(fdCreaseGeo, fedoraDarkMat);
+    fdCrease.position.set(0, 0.168, -0.01);
+    fdCrease.rotation.x = 0.06;
+    fedoraGroup.add(fdCrease);
+
+    const fdRibbonGeo = getSharedGeometry('totoro:fd_ribbon', () => new THREE.CylinderGeometry(0.156, 0.164, 0.042, 16));
+    const fdRibbon = new THREE.Mesh(fdRibbonGeo, goldMat);
+    fdRibbon.position.set(0, 0.032, 0.004);
+    fdRibbon.rotation.x = 0.06;
+    addCartoonOutline(fdRibbon, [1.05, 1.12, 1.05]);
+    fedoraGroup.add(fdRibbon);
+
+    const fdFeatherGeo = getSharedGeometry('totoro:fd_feather', () => new THREE.ConeGeometry(0.034, 0.16, 6));
+    const fdFeather = new THREE.Mesh(fdFeatherGeo, featherMat);
+    fdFeather.position.set(-0.158, 0.115, 0.03);
+    fdFeather.rotation.set(0.28, 0.0, 0.56);
+    fdFeather.scale.set(0.55, 1.0, 1.0);
+    addCartoonOutline(fdFeather, 1.12);
+    fedoraGroup.add(fdFeather);
+
+    fedoraGroup.visible = false;
+    this.headGroup.add(fedoraGroup);
+    this.accessoryGroups.set('fedora', fedoraGroup);
+
+    // 8. Alpine Knit Beanie (red & white striped dome, ribbed cuff, fluffy pom-pom)
+    const beanieGroup = new THREE.Group();
+    beanieGroup.name = 'acc_beanie';
+
+    const bnDomeGeo = getSharedGeometry('totoro:bn_dome', () => new THREE.SphereGeometry(0.178, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56));
+    const bnDome = new THREE.Mesh(bnDomeGeo, redMat);
+    bnDome.position.y = 0.01;
+    bnDome.scale.set(1.06, 1.18, 1.06);
+    bnDome.castShadow = true;
+    addCartoonOutline(bnDome, 1.07);
+    beanieGroup.add(bnDome);
+
+    const bnStripeGeo = getSharedGeometry('totoro:bn_stripe', () => new THREE.TorusGeometry(0.164, 0.026, 8, 20));
+    const bnStripe = new THREE.Mesh(bnStripeGeo, whiteMat);
+    bnStripe.rotation.x = Math.PI / 2;
+    bnStripe.position.y = 0.095;
+    bnStripe.scale.set(1.02, 1.02, 0.92);
+    beanieGroup.add(bnStripe);
+
+    const bnCuffGeo = getSharedGeometry('totoro:bn_cuff', () => new THREE.TorusGeometry(0.174, 0.048, 10, 22));
+    const bnCuff = new THREE.Mesh(bnCuffGeo, whiteMat);
+    bnCuff.rotation.x = Math.PI / 2;
+    bnCuff.position.y = 0.018;
+    bnCuff.scale.set(1.05, 1.06, 0.92);
+    bnCuff.castShadow = true;
+    addCartoonOutline(bnCuff, 1.08);
+    beanieGroup.add(bnCuff);
+
+    const bnPomGeo = getSharedGeometry('totoro:bn_pom', () => new THREE.SphereGeometry(0.068, 12, 10));
+    const bnPom = new THREE.Mesh(bnPomGeo, whiteMat);
+    bnPom.position.set(0, 0.245, 0.045);
+    bnPom.castShadow = true;
+    addCartoonOutline(bnPom, 1.1);
+    beanieGroup.add(bnPom);
+
+    beanieGroup.visible = false;
+    this.headGroup.add(beanieGroup);
+    this.accessoryGroups.set('beanie', beanieGroup);
+
+    // 9. Cool Cartoon Shades (glossy black frames, gold bridge & arms, diagonal white lens glints)
+    const shadesBlackMat = getToonMaterial(0x16141d);
+    const glintMat = getSharedBasicMaterial({ color: 0xffffff });
+    const shadesGroup = new THREE.Group();
+    shadesGroup.name = 'acc_shades';
+
+    const shFrameGeo = getSharedGeometry('totoro:sh_frame', () => new THREE.BoxGeometry(0.17, 0.115, 0.042));
+    const shLensGeo = getSharedGeometry('totoro:sh_lens', () => new THREE.BoxGeometry(0.138, 0.088, 0.048));
+    const shTrimGeo = getSharedGeometry('totoro:sh_trim', () => new THREE.BoxGeometry(0.178, 0.022, 0.046));
+    const shGlintGeo = getSharedGeometry('totoro:sh_glint', () => new THREE.BoxGeometry(0.02, 0.072, 0.052));
+    const shArmGeo = getSharedGeometry('totoro:sh_arm', () => new THREE.BoxGeometry(0.022, 0.024, 0.22));
+
+    for (const side of [-1, 1] as const) {
+      const frame = new THREE.Mesh(shFrameGeo, shadesBlackMat);
+      frame.position.set(side * 0.112, 0, 0);
+      frame.rotation.y = side * -0.14;
+      frame.castShadow = true;
+      addCartoonOutline(frame, 1.09);
+      shadesGroup.add(frame);
+
+      const lens = new THREE.Mesh(shLensGeo, getToonMaterial(0x0c0a12));
+      lens.position.set(side * 0.112, -0.002, -0.002);
+      lens.rotation.y = side * -0.14;
+      shadesGroup.add(lens);
+
+      const browTrim = new THREE.Mesh(shTrimGeo, goldMat);
+      browTrim.position.set(side * 0.112, 0.052, -0.004);
+      browTrim.rotation.y = side * -0.14;
+      addCartoonOutline(browTrim, 1.08);
+      shadesGroup.add(browTrim);
+
+      const glint = new THREE.Mesh(shGlintGeo, glintMat);
+      glint.position.set(side * 0.112 - 0.026, 0.004, -0.004);
+      glint.rotation.set(0, side * -0.14, -0.45);
+      shadesGroup.add(glint);
+
+      const arm = new THREE.Mesh(shArmGeo, goldMat);
+      arm.position.set(side * 0.198, 0.024, 0.095);
+      arm.rotation.y = side * 0.08;
+      addCartoonOutline(arm, 1.1);
+      shadesGroup.add(arm);
+    }
+
+    const shBridgeGeo = getSharedGeometry('totoro:sh_bridge', () => new THREE.BoxGeometry(0.068, 0.026, 0.038));
+    const shBridge = new THREE.Mesh(shBridgeGeo, goldMat);
+    shBridge.position.set(0, 0.026, -0.006);
+    addCartoonOutline(shBridge, 1.12);
+    shadesGroup.add(shBridge);
+
+    shadesGroup.visible = false;
+    this.headGroup.add(shadesGroup);
+    this.accessoryGroups.set('shades', shadesGroup);
+
+    // 10. Tall Puffy Cartoon Chef Toque
+    const chefGroup = new THREE.Group();
+    chefGroup.name = 'acc_chef';
+
+    const chBandGeo = getSharedGeometry('totoro:ch_band', () => new THREE.CylinderGeometry(0.168, 0.155, 0.145, 16));
+    const chBand = new THREE.Mesh(chBandGeo, whiteMat);
+    chBand.position.y = 0.072;
+    chBand.castShadow = true;
+    addCartoonOutline(chBand, 1.07);
+    chefGroup.add(chBand);
+
+    const chTrimGeo = getSharedGeometry('totoro:ch_trim', () => new THREE.TorusGeometry(0.155, 0.018, 6, 18));
+    const chTrim = new THREE.Mesh(chTrimGeo, getToonMaterial(0xe2e8f0));
+    chTrim.rotation.x = Math.PI / 2;
+    chTrim.position.y = 0.012;
+    chefGroup.add(chTrim);
+
+    const chPuffGeo = getSharedGeometry('totoro:ch_puff', () => new THREE.SphereGeometry(0.112, 12, 10));
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const puff = new THREE.Mesh(chPuffGeo, whiteMat);
+      puff.position.set(Math.cos(a) * 0.115, 0.215, Math.sin(a) * 0.115);
+      puff.scale.set(1.06, 0.94, 1.06);
+      puff.castShadow = true;
+      addCartoonOutline(puff, 1.08);
+      chefGroup.add(puff);
+    }
+    const chTopGeo = getSharedGeometry('totoro:ch_top', () => new THREE.SphereGeometry(0.132, 14, 10));
+    const chTop = new THREE.Mesh(chTopGeo, whiteMat);
+    chTop.position.set(0, 0.268, 0);
+    chTop.scale.set(1.1, 0.88, 1.1);
+    chTop.castShadow = true;
+    addCartoonOutline(chTop, 1.07);
+    chefGroup.add(chTop);
+
+    chefGroup.visible = false;
+    this.headGroup.add(chefGroup);
+    this.accessoryGroups.set('chef', chefGroup);
+
+    // Ensure all wearables & head attachments never self-shadow (zero shadow acne)
+    for (const grp of this.accessoryGroups.values()) {
+      grp.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          obj.receiveShadow = false;
+        }
+      });
+    }
   }
 
   public setAccessory(id: AccessoryId): void {
@@ -1965,6 +2235,18 @@ export class Totoro {
     if (crown) {
       crown.position.set(...spec.crownPos);
       crown.scale.setScalar(spec.crownScale);
+    }
+    for (const hatId of ['cowboy', 'fedora', 'beanie', 'chef'] as const) {
+      const hat = this.accessoryGroups.get(hatId);
+      if (hat) {
+        hat.position.set(...spec.hatPos);
+        hat.scale.setScalar(spec.hatScale);
+      }
+    }
+    const shades = this.accessoryGroups.get('shades');
+    if (shades) {
+      shades.position.set(...spec.shadesPos);
+      shades.scale.setScalar(spec.shadesScale);
     }
 
     // Rocket & Bubble Shield anchors
@@ -2378,6 +2660,219 @@ export class Totoro {
     const earTwitch = Math.sin(t * 3.5) * 0.08;
     this.setEarRotations(0.08, 0, -0.14 - earTwitch, 0.08, 0, 0.14 + earTwitch);
     this.stepEyeBlinkFromClock(t, false);
+  }
+
+  /**
+   * Live 3D Wardrobe Stage animation controller:
+   * - Supports 360-degree drag spin + brief ease-out try-on spin & bounce.
+   * - When runPreview is true: lively jog-in-place run cycle on the pedestal.
+   * - When runPreview is false: breathing & blinking idle smoothly cross-blended into
+   *   4 cute waiting fidgets (sit_wag, tail_chase, paw_tap, ear_shake).
+   */
+  public updateWardrobeShowcase(
+    dt: number,
+    runPreview: boolean,
+    fidgetKind: WardrobeFidgetKind,
+    fidgetTime: number,
+    idleTime: number,
+    spinAngle: number,
+    tryOnSpinTime: number
+  ): void {
+    const safeDt = clamp(dt, 0.001, 0.05);
+    this.isIceSkatingVisual = false;
+    this.resetNosePose();
+    this.squashPivot.visible = true;
+    this.burrowMoundGroup.visible = false;
+    this.acmeRocketGroup.visible = false;
+    this.exclamationGroup.visible = false;
+    this.starHaloGroup.visible = false;
+    this.auraRing.visible = false;
+    this.bubbleShieldGroup.visible = false;
+    this.setJumpHeight(0);
+    this.applyFacialExpression(runPreview || fidgetKind !== 'none' ? 'excited' : 'happy', idleTime);
+    this.stepEyeBlink(safeDt, false);
+
+    if (this.currentAccessory === 'propeller') {
+      this.propellerRotor.rotation.y += safeDt * (runPreview ? 22 : 9);
+    }
+
+    // Try-on show-off spin (ease-out 2*PI) + subtle squash bounce
+    let extraSpinYaw = 0;
+    let tryOnHop = 0;
+    let tryOnSquashX = 1;
+    let tryOnSquashY = 1;
+    if (tryOnSpinTime >= 0 && tryOnSpinTime < WARDROBE_TRYON_SPIN_DUR) {
+      const p = clamp(tryOnSpinTime / WARDROBE_TRYON_SPIN_DUR, 0, 1);
+      const eased = 1 - Math.pow(1 - p, 3);
+      extraSpinYaw = eased * Math.PI * 2;
+      tryOnHop = Math.sin(p * Math.PI) * 0.14;
+      const bounce = Math.sin(p * Math.PI * 2) * 0.08 * (1 - p);
+      tryOnSquashX = 1 + bounce;
+      tryOnSquashY = 1 - bounce * 0.85;
+    }
+
+    const rate = 12;
+    const breathWave = Math.sin(idleTime * 2.65);
+
+    if (runPreview) {
+      this.runPhase += safeDt * 18.5;
+      const stride = Math.sin(this.runPhase);
+      const opp = Math.sin(this.runPhase + Math.PI);
+      const bob = Math.abs(Math.sin(this.runPhase)) * 0.085;
+      const wag = Math.sin(this.runPhase * 1.45) * 0.56;
+
+      this.squashPivot.rotation.set(0, spinAngle + extraSpinYaw, 0);
+      this.squashPivot.scale.set(
+        smoothBlend(this.squashPivot.scale.x, (1 + bob * 0.25) * tryOnSquashX, 14, safeDt),
+        smoothBlend(this.squashPivot.scale.y, (1 - bob * 0.2) * tryOnSquashY, 14, safeDt),
+        smoothBlend(this.squashPivot.scale.z, 1 + bob * 0.18, 14, safeDt)
+      );
+      this.bodyGroup.position.set(
+        smoothBlend(this.bodyGroup.position.x, 0, rate, safeDt),
+        smoothBlend(this.bodyGroup.position.y, 0.04 + bob + tryOnHop, 16, safeDt),
+        smoothBlend(this.bodyGroup.position.z, 0, rate, safeDt)
+      );
+      this.blendEuler(this.bodyGroup.rotation, 0.05 + stride * 0.06, 0, stride * 0.04, rate, safeDt);
+      this.blendHeadPos(0, 0.01 + bob * 0.25, 0, rate, safeDt);
+      this.blendEuler(this.headGroup.rotation, -0.04 + Math.cos(this.runPhase) * 0.06, 0, stride * 0.05, rate, safeDt);
+      this.blendEuler(this.frontLeftLeg.rotation, stride * 0.92, 0, 0.04, 18, safeDt);
+      this.blendEuler(this.frontRightLeg.rotation, opp * 0.92, 0, -0.04, 18, safeDt);
+      this.blendEuler(this.backLeftLeg.rotation, opp * 0.96, 0, 0.04, 18, safeDt);
+      this.blendEuler(this.backRightLeg.rotation, stride * 0.96, 0, -0.04, 18, safeDt);
+      this.blendEuler(this.tailPivot.rotation, -0.22, wag, 0, 16, safeDt);
+      this.blendEuler(this.tailTipPivot.rotation, 0, wag * 0.55, 0, 16, safeDt);
+      const earBounce = Math.abs(stride) * 0.22;
+      this.blendEarRotations(0.24 + earBounce, 0, -0.28 - earBounce * 0.8, 0.24 + earBounce, 0, 0.28 + earBounce * 0.8, 15, safeDt);
+      return;
+    }
+
+    // Idle baseline + smooth cross-blended waiting fidgets
+    let targetPivotYaw = spinAngle + extraSpinYaw;
+    let targetBodyY = 0.03 + breathWave * 0.01 + tryOnHop;
+    let targetBodyRotX = 0.04;
+    let targetBodyRotZ = 0;
+    let targetHeadRotX = -0.05 + Math.sin(idleTime * 1.8) * 0.03;
+    let targetHeadRotY = Math.sin(idleTime * 0.85) * 0.08;
+    let targetHeadRotZ = Math.sin(idleTime * 1.2) * 0.04;
+    let flX = -0.08;
+    let frX = -0.08;
+    let blX = 0.06;
+    let brX = 0.06;
+    let blY = 0;
+    let brY = 0;
+    let tailWag = Math.sin(idleTime * 10) * 0.42;
+    let earLX = 0.10;
+    let earLZ = -0.16 - Math.sin(idleTime * 3.0) * 0.06;
+    let earRX = 0.10;
+    let earRZ = 0.16 + Math.sin(idleTime * 3.0) * 0.06;
+
+    if (fidgetKind !== 'none') {
+      const fDur = WARDROBE_FIDGET_DURATIONS[fidgetKind];
+      const fp = clamp(fidgetTime / Math.max(0.01, fDur), 0, 1);
+      const env =
+        fp < 0.18
+          ? fp / 0.18
+          : fp > 0.82
+            ? (1 - fp) / 0.18
+            : 1;
+
+      if (fidgetKind === 'sit_wag') {
+        targetBodyY = lerp(targetBodyY, -0.04, env) + tryOnHop;
+        targetBodyRotX = lerp(targetBodyRotX, 0.44, env);
+        targetHeadRotX = lerp(targetHeadRotX, -0.34, env);
+        targetHeadRotY = Math.sin(fidgetTime * 2.4) * 0.12 * env;
+        flX = lerp(flX, -0.38, env);
+        frX = lerp(frX, -0.38, env);
+        blX = lerp(blX, -1.16, env);
+        brX = lerp(brX, -1.16, env);
+        blY = 0.24 * env;
+        brY = -0.24 * env;
+        tailWag = Math.sin(fidgetTime * 18) * 0.68;
+      } else if (fidgetKind === 'tail_chase') {
+        const spinP = fp < 0.12 ? 0 : fp > 0.88 ? 1 : (fp - 0.12) / 0.76;
+        const spinEased = spinP * spinP * (3 - 2 * spinP);
+        targetPivotYaw += spinEased * Math.PI * 2;
+        targetHeadRotY = 0.85 * env;
+        targetHeadRotZ = 0.18 * env;
+        targetBodyRotZ = 0.12 * env;
+        const scamp = Math.sin(fidgetTime * 24) * 0.58 * env;
+        flX = scamp;
+        frX = -scamp;
+        blX = -scamp * 0.85;
+        brX = scamp * 0.85;
+        tailWag = Math.sin(fidgetTime * 22) * 0.85;
+        earLZ -= 0.24 * env;
+        earRZ += 0.24 * env;
+      } else if (fidgetKind === 'paw_tap') {
+        targetHeadRotZ = 0.38 * env; // ~22 deg curious tilt
+        targetHeadRotY = -0.14 * env;
+        const tap = Math.abs(Math.sin(fidgetTime * 11.5)) * 0.52 * env;
+        frX = -0.36 - tap;
+        flX = -0.1;
+        earLX = 0.18;
+        earRX = 0.04;
+        earRZ += 0.16 * env;
+        tailWag = Math.sin(fidgetTime * 14) * 0.52;
+      } else if (fidgetKind === 'ear_shake') {
+        const shakeWave = Math.sin(fidgetTime * 34) * env;
+        targetHeadRotZ = shakeWave * 0.42;
+        targetHeadRotY = shakeWave * 0.24;
+        targetBodyRotZ = Math.sin(fidgetTime * 34 - 0.8) * 0.18 * env;
+        earLX = 0.36;
+        earRX = 0.36;
+        earLZ = -0.32 - Math.abs(shakeWave) * 0.95;
+        earRZ = 0.32 + Math.abs(shakeWave) * 0.95;
+        tailWag = Math.sin(fidgetTime * 26) * 0.72;
+      }
+    }
+
+    this.squashPivot.rotation.set(0, targetPivotYaw, 0);
+    this.squashPivot.scale.set(
+      smoothBlend(this.squashPivot.scale.x, (1 + breathWave * 0.015) * tryOnSquashX, 12, safeDt),
+      smoothBlend(this.squashPivot.scale.y, (1 - breathWave * 0.012) * tryOnSquashY, 12, safeDt),
+      smoothBlend(this.squashPivot.scale.z, 1 + breathWave * 0.014, 12, safeDt)
+    );
+    this.bodyGroup.position.set(
+      smoothBlend(this.bodyGroup.position.x, 0, rate, safeDt),
+      smoothBlend(this.bodyGroup.position.y, targetBodyY, rate, safeDt),
+      smoothBlend(this.bodyGroup.position.z, 0, rate, safeDt)
+    );
+    this.blendEuler(this.bodyGroup.rotation, targetBodyRotX, 0, targetBodyRotZ, rate, safeDt);
+    this.blendHeadPos(0, 0.01 + breathWave * 0.008, breathWave * 0.005, rate, safeDt);
+    this.blendEuler(this.headGroup.rotation, targetHeadRotX, targetHeadRotY, targetHeadRotZ, rate, safeDt);
+    this.blendEuler(this.frontLeftLeg.rotation, flX, 0, 0.04, 14, safeDt);
+    this.blendEuler(this.frontRightLeg.rotation, frX, 0, -0.04, 14, safeDt);
+    this.blendEuler(this.backLeftLeg.rotation, blX, blY, 0.06, 14, safeDt);
+    this.blendEuler(this.backRightLeg.rotation, brX, brY, -0.06, 14, safeDt);
+    this.blendEuler(this.tailPivot.rotation, 0.14, tailWag, 0, 14, safeDt);
+    this.blendEuler(this.tailTipPivot.rotation, 0, tailWag * 0.55, 0, 14, safeDt);
+    this.blendEarRotations(earLX, 0, earLZ, earRX, 0, earRZ, 14, safeDt);
+  }
+
+  public getWardrobeShowcaseDebugState(): {
+    currentAccessory: AccessoryId;
+    pivotYawY: number;
+    bodyPosY: number;
+    bodyRotX: number;
+    headRotY: number;
+    headRotZ: number;
+    frontRightLegX: number;
+    backLeftLegX: number;
+    tailYawY: number;
+    earLeftZ: number;
+  } {
+    return {
+      currentAccessory: this.currentAccessory,
+      pivotYawY: this.squashPivot.rotation.y,
+      bodyPosY: this.bodyGroup.position.y,
+      bodyRotX: this.bodyGroup.rotation.x,
+      headRotY: this.headGroup.rotation.y,
+      headRotZ: this.headGroup.rotation.z,
+      frontRightLegX: this.frontRightLeg.rotation.x,
+      backLeftLegX: this.backLeftLeg.rotation.x,
+      tailYawY: this.tailPivot.rotation.y,
+      earLeftZ: this.leftEarPivot.rotation.z,
+    };
   }
 
   /**

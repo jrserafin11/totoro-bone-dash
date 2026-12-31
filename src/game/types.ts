@@ -41,7 +41,22 @@ export interface StageProfile {
   selected: StageId;
 }
 
-export type AccessoryId = 'none' | 'bandana' | 'goggles' | 'bowtie' | 'propeller' | 'crown';
+export type AccessoryId =
+  | 'none'
+  | 'bandana'
+  | 'goggles'
+  | 'bowtie'
+  | 'propeller'
+  | 'crown'
+  | 'cowboy'
+  | 'fedora'
+  | 'beanie'
+  | 'shades'
+  | 'chef';
+
+export type WardrobeFidgetKind = 'none' | 'sit_wag' | 'tail_chase' | 'paw_tap' | 'ear_shake';
+
+export type WardrobeCameraView = 'front' | 'back';
 
 export interface AccessoryDef {
   id: AccessoryId;
@@ -51,6 +66,7 @@ export interface AccessoryDef {
   costBones: number;
   costChickens: number;
   costSalmon: number;
+  allowTestUnlock?: boolean;
 }
 
 export type DogBreedId = 'dachshund' | 'corgi' | 'shiba' | 'frenchie' | 'husky';
@@ -554,6 +570,9 @@ export interface HudSnapshot {
   bank: TreatBank;
   dogRoster: DogRosterProfile;
   previewBreedId: DogBreedId;
+  previewAccessoryId: AccessoryId;
+  wardrobeRunPreview: boolean;
+  wardrobeCameraView: WardrobeCameraView;
   canAffordAnyDog: boolean;
   canAffordAnyAccessory: boolean;
   canAffordAnyUnlock: boolean;
