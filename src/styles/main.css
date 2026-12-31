@@ -5833,25 +5833,38 @@ div.picker-option.power-card.is-locked {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 3px;
+  background: #f1e7cc;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
 }
 
 .wardrobe-tab-btn {
+  flex: 1 1 0;
+  min-width: 0;
   appearance: none;
-  border: 2.5px solid var(--ink);
+  border: 2px solid transparent;
   border-radius: 999px;
-  background: #f1e7cc;
+  background: transparent;
   color: #495057;
   font-family: inherit;
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.06em;
-  padding: 4px 12px;
+  padding: 5px 10px;
   cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.1s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.wardrobe-tab-btn:active {
+  transform: scale(0.97);
 }
 
 .wardrobe-tab-btn.is-active {
   background: linear-gradient(180deg, #ff7a59 0%, #f94144 100%);
   color: #fff;
+  border-color: var(--ink);
   box-shadow: 0 2px 0 var(--ink);
 }
 

@@ -170,6 +170,7 @@ import {
   consumeItem,
   ensureStageMissions,
   equipDogBreedInProfile,
+  equipDogSkinInProfile,
   formatMissionReward,
   grantTestConsumablePack,
   loadConsumableInventory,
@@ -188,6 +189,7 @@ import {
   saveStageProfile,
   saveStampProfile,
   unlockDogBreedInProfile,
+  unlockDogSkinInProfile,
   unlockOrEquipAccessoryInBank,
   unlockPowerInProfile,
   unlockSlot2InProfile,
@@ -203,6 +205,7 @@ import type {
   ConsumablePackQty,
   DogBreedId,
   DogRosterProfile,
+  DogSkinId,
   GameState,
   HudSnapshot,
   JunctionKind,
@@ -385,6 +388,7 @@ export class GameEngine {
   private showcaseEmoteTimer = 0;
   private wardrobeOpen = false;
   private previewAccessoryId: AccessoryId = 'none';
+  private previewSkinId: DogSkinId = 'classic';
   private wardrobeRunPreview = false;
   private wardrobeCameraView: WardrobeCameraView = 'front';
   private wardrobeSpinAngle = 0;
@@ -481,6 +485,7 @@ export class GameEngine {
   private pendingExitPopup: { text: string; color: string } | null = null;
   private minigamePaused = false;
   private devPreferredMinigameId: string | undefined = undefined;
+  private devPreferredSkinId: DogSkinId | undefined = undefined;
   private devFreezeMotion = false;
   private boneStreak = 0;
   private footstepAccum = 0;
@@ -574,6 +579,7 @@ export class GameEngine {
     this.previewAccessoryId = this.bank.equipped;
     this.dogRoster = loadDogRosterProfile();
     this.previewBreedId = this.dogRoster.equipped;
+    this.previewSkinId = this.dogRoster.equippedSkin;
     this.missionState = loadMissionState(this.stageProfile.selected);
     this.stampProfile = loadStampProfile();
     this.qualityBudget = this.detectWebGLQualityBudget();
@@ -651,6 +657,7 @@ export class GameEngine {
     this.totoro = new Totoro();
     this.totoro.setBreed(this.dogRoster.equipped);
     this.totoro.setAccessory(this.bank.equipped);
+    this.totoro.setSkin(this.dogRoster.equippedSkin);
     this.scene.add(this.totoro.root);
 
     this.dogcatcher = new Dogcatcher();
@@ -747,6 +754,8 @@ export class GameEngine {
       onCloseWardrobe: () => this.closeWardrobe(),
       onPreviewAccessory: (id) => this.previewAccessory(id),
       onUnlockOrEquipAccessory: (id, instantTest) => this.unlockOrEquipAccessory(id, instantTest),
+      onPreviewDogSkin: (id) => this.previewDogSkin(id),
+      onUnlockOrEquipDogSkin: (id, instantTest) => this.unlockOrEquipDogSkin(id, instantTest),
       onToggleWardrobeRunPreview: () => this.toggleWardrobeRunPreview(),
       onToggleWardrobeCameraView: () => this.toggleWardrobeCameraView(),
       onWardrobeSpinDrag: (deltaRad, velRadPerSec) => this.nudgeWardrobeSpin(deltaRad, velRadPerSec),
@@ -864,9 +873,10 @@ export class GameEngine {
     return this.minigameHost;
   }
 
-  public triggerDevMinigame(stage?: BiomeId, minigameId?: string): void {
+  public triggerDevMinigame(stage?: BiomeId, minigameId?: string, devSkin?: DogSkinId): void {
     this.resetRunState();
     this.devPreferredMinigameId = minigameId;
+    this.devPreferredSkinId = devSkin;
     const targetStage: BiomeId = stage ?? this.stageProfile.selected;
     this.activeSegment = this.trackManager.reset(this.pace, targetStage);
     this.applyBiomeAtmosphere(targetStage, true);
@@ -1249,6 +1259,7 @@ export class GameEngine {
     }
     this.wardrobeOpen = true;
     this.previewAccessoryId = this.bank.equipped;
+    this.previewSkinId = this.dogRoster.equippedSkin;
     this.wardrobeRunPreview = false;
     this.wardrobeCameraView = 'front';
     this.wardrobeSpinAngle = 0;
@@ -1262,6 +1273,7 @@ export class GameEngine {
     this.totoro.root.position.set(0, 0.08, 0);
     this.totoro.setBreed(this.dogRoster.equipped);
     this.totoro.setAccessory(this.previewAccessoryId);
+    this.totoro.setSkin(this.previewSkinId);
     this.totoro.resetPose();
     this.syncShowcasePedestalAndLighting();
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
@@ -1279,6 +1291,52 @@ export class GameEngine {
       Math.random() * (WARDROBE_FIDGET_INTERVAL_MAX - WARDROBE_FIDGET_INTERVAL_MIN);
     this.sound.playCollectBone(1);
     this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.02, 0), 0xffe066);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private previewDogSkin(id: DogSkinId): void {
+    this.sound.unlock();
+    this.previewSkinId = id;
+    this.totoro.setSkin(id);
+    this.wardrobeTryOnSpinTimer = 0;
+    this.wardrobeFidgetKind = 'none';
+    this.wardrobeFidgetTimer = 0;
+    this.wardrobeFidgetCooldown =
+      WARDROBE_FIDGET_INTERVAL_MIN +
+      Math.random() * (WARDROBE_FIDGET_INTERVAL_MAX - WARDROBE_FIDGET_INTERVAL_MIN);
+    this.sound.playCollectBone(2);
+    this.particles.spawnTreatBurst(new THREE.Vector3(0, 0.96, 0), 0xffd43b);
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  private unlockOrEquipDogSkin(id: DogSkinId, instantTest = false): void {
+    this.sound.unlock();
+    if (this.dogRoster.unlockedSkins.includes(id)) {
+      const res = equipDogSkinInProfile(this.dogRoster, id);
+      if (!res.ok) return;
+      this.dogRoster = res.profile;
+      saveDogRosterProfile(this.dogRoster);
+      this.previewSkinId = id;
+      this.totoro.setSkin(id);
+      if (this.wardrobeOpen) this.wardrobeTryOnSpinTimer = 0;
+      this.sound.playCollectBone(3);
+      this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+      return;
+    }
+
+    const res = unlockDogSkinInProfile(this.dogRoster, id, this.bank.bones, instantTest);
+    if (!res.ok) return;
+    if (res.bonesSpent > 0) {
+      this.bank.bones -= res.bonesSpent;
+      this.saveBank();
+    }
+    this.dogRoster = res.profile;
+    saveDogRosterProfile(this.dogRoster);
+    this.previewSkinId = id;
+    this.totoro.setSkin(id);
+    if (this.wardrobeOpen) this.wardrobeTryOnSpinTimer = 0;
+    this.sound.playCollectSalmon();
+    this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
   }
 
@@ -1317,8 +1375,10 @@ export class GameEngine {
     this.wardrobeFidgetKind = 'none';
     this.wardrobeFidgetTimer = 0;
     this.previewAccessoryId = this.bank.equipped;
+    this.previewSkinId = this.dogRoster.equippedSkin;
     this.totoro.root.position.set(0, 0, 0);
     this.totoro.setAccessory(this.bank.equipped);
+    this.totoro.setSkin(this.dogRoster.equippedSkin);
     this.totoro.resetPose();
     this.readyBone.group.visible = true;
     this.dogcatcher.root.visible = true;
@@ -1332,7 +1392,9 @@ export class GameEngine {
     if (this.wardrobeOpen) {
       this.wardrobeOpen = false;
       this.previewAccessoryId = this.bank.equipped;
+      this.previewSkinId = this.dogRoster.equippedSkin;
       this.totoro.setAccessory(this.bank.equipped);
+      this.totoro.setSkin(this.dogRoster.equippedSkin);
       this.wardrobeRunPreview = false;
       this.wardrobeCameraView = 'front';
     }
@@ -2101,6 +2163,7 @@ export class GameEngine {
     this.wardrobeFidgetKind = 'none';
     this.wardrobeFidgetTimer = 0;
     this.previewAccessoryId = this.bank.equipped;
+    this.previewSkinId = this.dogRoster.equippedSkin;
     this.resetRunState();
     if (replaceCompletedMissions(this.missionState, this.stageProfile.selected)) {
       saveMissionState(this.missionState);
@@ -2117,6 +2180,7 @@ export class GameEngine {
     this.totoro.root.scale.setScalar(1);
     this.totoro.setBreed(this.dogRoster.equipped);
     this.totoro.setAccessory(this.bank.equipped);
+    this.totoro.setSkin(this.dogRoster.equippedSkin);
     this.totoro.setPoseReady(0);
     this.syncShowcasePedestalAndLighting();
 
@@ -2220,6 +2284,7 @@ export class GameEngine {
     this.pendingExitPopup = null;
     this.minigamePaused = false;
     this.devPreferredMinigameId = undefined;
+    this.devPreferredSkinId = undefined;
     this.minigameHost.abort();
     this.minigameHost.setFadeOpacity(0);
     this.boneStreak = 0;
@@ -2305,9 +2370,11 @@ export class GameEngine {
       this.wardrobeFidgetKind = 'none';
       this.wardrobeFidgetTimer = 0;
       this.previewAccessoryId = this.bank.equipped;
+      this.previewSkinId = this.dogRoster.equippedSkin;
       this.totoro.root.position.set(0, 0, 0);
       this.totoro.setBreed(this.dogRoster.equipped);
       this.totoro.setAccessory(this.bank.equipped);
+      this.totoro.setSkin(this.dogRoster.equippedSkin);
       this.readyBone.group.visible = true;
       this.dogcatcher.root.visible = true;
       this.syncShowcasePedestalAndLighting();
@@ -4212,7 +4279,9 @@ export class GameEngine {
         const mult = this.getScoreMultiplier();
         const bankMult = this.getTreatBankMultiplier();
         const preferredId = this.devPreferredMinigameId;
+        const preferredSkin = this.devPreferredSkinId;
         this.devPreferredMinigameId = undefined;
+        this.devPreferredSkinId = undefined;
         this.minigameHost.launch(
           this.currentBiome,
           mult,
@@ -4220,7 +4289,8 @@ export class GameEngine {
           this.sound,
           (result) => this.handleMinigameComplete(result),
           preferredId,
-          this.dogRoster.equipped
+          this.dogRoster.equipped,
+          preferredSkin ?? this.dogRoster.equippedSkin
         );
       }
       return;
@@ -6198,7 +6268,7 @@ export class GameEngine {
           }
         : null;
 
-    const canAffordAnyAccessoryFlag = canAffordAnyAccessory(this.bank);
+    const canAffordAnyAccessoryFlag = canAffordAnyAccessory(this.bank, this.dogRoster);
     const canAffordAnyDogFlag = canAffordAnyDogBreed(this.bank, this.dogRoster);
 
     return {
@@ -6221,11 +6291,14 @@ export class GameEngine {
       },
       bank: { ...this.bank, unlocked: [...this.bank.unlocked] },
       previewAccessoryId: this.previewAccessoryId,
+      previewSkinId: this.previewSkinId,
       wardrobeRunPreview: this.wardrobeRunPreview,
       wardrobeCameraView: this.wardrobeCameraView,
       dogRoster: {
         unlocked: [...this.dogRoster.unlocked],
         equipped: this.dogRoster.equipped,
+        unlockedSkins: [...this.dogRoster.unlockedSkins],
+        equippedSkin: this.dogRoster.equippedSkin,
       },
       previewBreedId: this.previewBreedId,
       canAffordAnyDog: canAffordAnyDogFlag,

@@ -17,7 +17,7 @@ import {
   BAZOOKA_TARGET_SCORE,
   getDogBreedDef,
 } from '../game/config';
-import type { BiomeId, DogBreedId } from '../game/types';
+import type { BiomeId, DogBreedId, DogSkinId } from '../game/types';
 import type { MinigameHandle, MinigameModule, MinigameResult } from './MinigameHost';
 
 export function getBazookaBreedStyle(breedId: DogBreedId = 'dachshund'): {
@@ -131,6 +131,7 @@ export interface BazookaSmokeRing {
 
 export interface BoneBazookaState {
   breedId: DogBreedId;
+  skinId: DogSkinId;
   score: number;
   targetScore: number;
   bonusBonesEarned: number;
@@ -201,9 +202,13 @@ function clampRange(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
-export function createBazookaState(breedId: DogBreedId = 'dachshund'): BoneBazookaState {
+export function createBazookaState(
+  breedId: DogBreedId = 'dachshund',
+  skinId: DogSkinId = 'classic'
+): BoneBazookaState {
   return {
     breedId,
+    skinId,
     score: 0,
     targetScore: BAZOOKA_TARGET_SCORE,
     bonusBonesEarned: 0,
@@ -1680,7 +1685,19 @@ function drawTotoroBazooka(
   h: number,
   state: BoneBazookaState
 ): void {
-  const breedStyle = getBazookaBreedStyle(state.breedId);
+  const baseBreedStyle = getBazookaBreedStyle(state.breedId);
+  const skinId: DogSkinId = state.skinId ?? 'classic';
+  const breedStyle =
+    skinId === 'golden'
+      ? {
+          ...baseBreedStyle,
+          primary: '#ffd43b',
+          secondary: '#ffe97d',
+          accent: '#f59f00',
+          innerEar: '#f59f00',
+          muzzle: '#ffe97d',
+        }
+      : baseBreedStyle;
   const scale = Math.min(w, h * 0.85) / 410;
   const lineW = Math.max(2.3, 3.0 * scale);
   const isJackpot = state.phase === 'ended' && state.endReason === 'jackpot';
@@ -1852,7 +1869,72 @@ function drawTotoroBazooka(
   }
 
   // Full chunky rounded breed-matched torso
-  ctx.fillStyle = coatFill;
+  ctx.fillStyle =
+    skinId === 'tuxedo'
+      ? '#1b1c22'
+      : skinId === 'nightswatch'
+        ? '#14161c'
+        : skinId === 'superhero'
+          ? '#1d4ed8'
+          : coatFill;
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = lineW;
+
+  // Hot Dog Bun toasted halves hugging left & right flanks behind torso!
+  if (skinId === 'hotdog') {
+    for (const sx of [-1, 1]) {
+      ctx.fillStyle = '#e59f4b';
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = lineW;
+      ctx.beginPath();
+      ctx.ellipse(sx * 31 * scale, -10 * scale, 13 * scale, 26 * scale, sx * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f8d79b';
+      ctx.beginPath();
+      ctx.ellipse(sx * 24 * scale, -10 * scale, 6 * scale, 21 * scale, sx * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Hero / Night's Watch billowing cape & cloak behind torso!
+  if (skinId === 'superhero') {
+    const sway = state.totoroLean * -18 * scale + Math.sin(state.animTime * 9) * 5 * scale;
+    ctx.fillStyle = '#e63946';
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = lineW;
+    ctx.beginPath();
+    ctx.moveTo(-22 * scale, -34 * scale);
+    ctx.quadraticCurveTo(-40 * scale + sway, -6 * scale, -36 * scale + sway, 18 * scale + recoil * 5 * scale);
+    ctx.lineTo(36 * scale + sway, 18 * scale + recoil * 5 * scale);
+    ctx.quadraticCurveTo(40 * scale + sway, -6 * scale, 22 * scale, -34 * scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (skinId === 'nightswatch') {
+    const sway = state.totoroLean * -14 * scale + Math.sin(state.animTime * 6) * 3.5 * scale;
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = lineW;
+    ctx.beginPath();
+    ctx.moveTo(-28 * scale, -34 * scale);
+    ctx.quadraticCurveTo(-48 * scale + sway, -4 * scale, -44 * scale + sway, 22 * scale);
+    ctx.lineTo(44 * scale + sway, 22 * scale);
+    ctx.quadraticCurveTo(48 * scale + sway, -4 * scale, 28 * scale, -34 * scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Redraw torso on top of buns/capes
+  ctx.fillStyle =
+    skinId === 'tuxedo'
+      ? '#1b1c22'
+      : skinId === 'nightswatch'
+        ? '#14161c'
+        : skinId === 'superhero'
+          ? '#1d4ed8'
+          : coatFill;
   ctx.strokeStyle = '#18181b';
   ctx.lineWidth = lineW;
   ctx.beginPath();
@@ -1870,12 +1952,88 @@ function drawTotoroBazooka(
   ctx.ellipse(-10 * scale, -12 * scale, 11 * scale, 17 * scale, -0.25, 0, Math.PI * 2);
   ctx.fill();
 
-  // Breed-matched flank & chest patch accents
-  for (const sx of [-1, 1]) {
-    ctx.fillStyle = breedStyle.secondary;
+  if (skinId === 'dappled') {
+    const spots: Array<[number, number, number, string]> = [
+      [-14, -20, 8, '#fff3d6'],
+      [15, -14, 7.5, '#5c3a21'],
+      [-12, 1, 9, '#d98236'],
+      [12, 2, 7, '#fff3d6'],
+      [0, -9, 6.5, '#5c3a21'],
+    ];
+    for (const [sx, sy, r, col] of spots) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(sx * scale, sy * scale, r * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (skinId === 'sweater') {
+    for (let row = 0; row < 4; row++) {
+      ctx.fillStyle = row % 2 === 0 ? '#d62828' : '#fff8e7';
+      ctx.fillRect(-29 * scale, (-28 + row * 10) * scale, 58 * scale, 9 * scale);
+    }
+  } else if (skinId === 'tuxedo') {
+    // Crisp white shirt collar strip & split tuxedo swallowtails
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = lineW * 0.7;
+    ctx.fillRect(-16 * scale, -34 * scale, 32 * scale, 8 * scale);
+    ctx.strokeRect(-16 * scale, -34 * scale, 32 * scale, 8 * scale);
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = Math.max(1.8, 2.2 * scale);
     ctx.beginPath();
-    ctx.ellipse(sx * 24 * scale, -4 * scale, 6.5 * scale, 11 * scale, sx * 0.25, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(0, -10 * scale);
+    ctx.lineTo(0, 12 * scale);
+    ctx.stroke();
+  } else if (skinId === 'hotdog') {
+    // Wavy bright-yellow cartoon mustard squiggle down the center back!
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = Math.max(6, 7.8 * scale);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i <= 12; i++) {
+      const f = i / 12;
+      const my = (-29 + f * 38) * scale;
+      const mx = Math.sin(f * Math.PI * 4) * 9 * scale;
+      if (i === 0) ctx.moveTo(mx, my);
+      else ctx.lineTo(mx, my);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = '#ffd43b';
+    ctx.lineWidth = Math.max(3.6, 4.8 * scale);
+    ctx.stroke();
+  } else if (skinId === 'superhero') {
+    // Gold shoulder clasps & emblem stripe
+    ctx.fillStyle = '#ffd43b';
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = lineW * 0.65;
+    for (const sx of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(sx * 19 * scale, -30 * scale, 5.2 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillRect(-26 * scale, 4 * scale, 52 * scale, 6 * scale);
+  } else if (skinId === 'nightswatch') {
+    // Chunky shaggy layered black wolf-fur mantle collar across shoulders!
+    ctx.fillStyle = '#1e2430';
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = lineW * 0.85;
+    for (let i = -3; i <= 3; i++) {
+      const fx = i * 9.5 * scale;
+      const fy = (-28 + Math.abs(i) * 2.2) * scale;
+      ctx.beginPath();
+      ctx.arc(fx, fy, (i % 2 === 0 ? 11.5 : 9.2) * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else {
+    // Breed-matched flank & chest patch accents
+    for (const sx of [-1, 1]) {
+      ctx.fillStyle = breedStyle.secondary;
+      ctx.beginPath();
+      ctx.ellipse(sx * 24 * scale, -4 * scale, 6.5 * scale, 11 * scale, sx * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // Expressive turning head (peeks snout, brow & cheek when leaning left/right!)
@@ -1901,11 +2059,24 @@ function drawTotoroBazooka(
     ctx.stroke();
     // Glossy black nose tip
     drawOutlinedCircle(ctx, dir * (snoutReach + 7 * scale), 0, 4.2 * scale, '#111017', lineW * 0.65);
-    // Eyebrow & cheek dot peeking on turned side
-    ctx.fillStyle = breedStyle.secondary;
-    ctx.beginPath();
-    ctx.ellipse(dir * (16 * scale), -11 * scale, 4.5 * scale, 2.8 * scale, dir * 0.3, 0, Math.PI * 2);
-    ctx.fill();
+    // Eyebrow & cheek dot peeking on turned side (dead-serious steeply furrowed brow on Night's Watch!)
+    if (skinId === 'nightswatch' && sootRatio <= 0) {
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = Math.max(3.4, 4.4 * scale);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(dir * (10 * scale), -14 * scale);
+      ctx.lineTo(dir * (23 * scale), -8 * scale);
+      ctx.stroke();
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = Math.max(1.3, 1.8 * scale);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = breedStyle.secondary;
+      ctx.beginPath();
+      ctx.ellipse(dir * (16 * scale), -11 * scale, 4.5 * scale, 2.8 * scale, dir * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
     // Shocked white eye peek during TNT soot gag (with Husky ice-blue iris)
     if (sootRatio > 0) {
       drawOutlinedCircle(ctx, dir * (17 * scale), -4 * scale, 5.2 * scale, '#fff', lineW * 0.65);
@@ -2296,7 +2467,7 @@ export function createBoneBazookaBlastMinigame(): MinigameModule {
     id: 'bone_bazooka_blast',
     label: 'Bone Bazooka Blast!',
     mount(ctx, complete): MinigameHandle {
-      const state = createBazookaState(ctx.breedId ?? 'dachshund');
+      const state = createBazookaState(ctx.breedId ?? 'dachshund', ctx.skinId ?? 'classic');
       const isPark = ctx.stageId === 'park';
       const isAlley = ctx.stageId === 'alley';
       const isAlps = ctx.stageId === 'alps';

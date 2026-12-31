@@ -1,6 +1,6 @@
 import type { SoundManager } from '../audio/SoundManager';
 import type { MinigameRewardResult } from '../game/config';
-import type { BiomeId, DogBreedId } from '../game/types';
+import type { BiomeId, DogBreedId, DogSkinId } from '../game/types';
 import { createBoneBazookaBlastMinigame } from './BoneBazookaBlast';
 import { createLongDogSnakeMinigame } from './LongDogSnake';
 
@@ -13,6 +13,7 @@ export interface MinigameContext {
   soundManager: SoundManager;
   container: HTMLElement;
   breedId?: DogBreedId;
+  skinId?: DogSkinId;
 }
 
 export interface MinigameHandle {
@@ -106,7 +107,8 @@ export class MinigameHost {
     soundManager: SoundManager,
     onComplete: (result: MinigameResult) => void,
     preferredId?: string,
-    breedId: DogBreedId = 'dachshund'
+    breedId: DogBreedId = 'dachshund',
+    skinId: DogSkinId = 'classic'
   ): string {
     this.abort();
 
@@ -160,6 +162,7 @@ export class MinigameHost {
       soundManager,
       container: this.hostRoot,
       breedId,
+      skinId,
     };
 
     this.activeHandle = chosen.mount(ctx, completeOnce);

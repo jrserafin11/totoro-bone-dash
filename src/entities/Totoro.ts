@@ -7,7 +7,7 @@ import {
   lerp,
   smoothBlend,
 } from '../game/config';
-import type { AccessoryId, DogBreedId, WardrobeFidgetKind } from '../game/types';
+import type { AccessoryId, DogBreedId, DogSkinId, WardrobeFidgetKind } from '../game/types';
 import {
   addCartoonOutline,
   createContactShadowTexture,
@@ -80,6 +80,10 @@ interface Breed3DSpec {
   shadesScale: number;
   rocketPos: [number, number, number];
   rocketScale: [number, number, number];
+  skinTorsoPos: [number, number, number];
+  skinTorsoScale: [number, number, number];
+  skinCollarPos: [number, number, number];
+  skinCollarScale: number;
   bubbleCenterY: number;
 }
 
@@ -135,6 +139,10 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     shadesScale: 1.0,
     rocketPos: [0, 0, 0],
     rocketScale: [1, 1, 1],
+    skinTorsoPos: [0, 0.42, 0.05],
+    skinTorsoScale: [1.0, 1.0, 1.0],
+    skinCollarPos: [0, 0.55, -0.37],
+    skinCollarScale: 1.0,
     bubbleCenterY: 0.48,
   },
   corgi: {
@@ -189,6 +197,10 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     shadesScale: 1.03,
     rocketPos: [0, 0.05, 0.02],
     rocketScale: [1.16, 1.0, 0.90],
+    skinTorsoPos: [0, 0.41, 0.03],
+    skinTorsoScale: [1.24, 1.05, 0.84],
+    skinCollarPos: [0, 0.54, -0.31],
+    skinCollarScale: 1.16,
     bubbleCenterY: 0.48,
   },
   shiba: {
@@ -243,6 +255,10 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     shadesScale: 1.01,
     rocketPos: [0, 0.10, 0.02],
     rocketScale: [0.98, 1.0, 0.80],
+    skinTorsoPos: [0, 0.53, 0.02],
+    skinTorsoScale: [0.99, 0.98, 0.76],
+    skinCollarPos: [0, 0.65, -0.27],
+    skinCollarScale: 1.0,
     bubbleCenterY: 0.56,
   },
   frenchie: {
@@ -299,6 +315,10 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     shadesScale: 1.12,
     rocketPos: [0, 0.07, 0.03],
     rocketScale: [1.24, 1.0, 0.74],
+    skinTorsoPos: [0, 0.45, 0.02],
+    skinTorsoScale: [1.30, 1.12, 0.66],
+    skinCollarPos: [0, 0.58, -0.21],
+    skinCollarScale: 1.22,
     bubbleCenterY: 0.50,
   },
   husky: {
@@ -353,6 +373,10 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     shadesScale: 1.02,
     rocketPos: [0, 0.14, 0.02],
     rocketScale: [1.04, 1.0, 0.90],
+    skinTorsoPos: [0, 0.55, 0.03],
+    skinTorsoScale: [1.05, 1.06, 0.88],
+    skinCollarPos: [0, 0.68, -0.32],
+    skinCollarScale: 1.08,
     bubbleCenterY: 0.58,
   },
 };
@@ -461,6 +485,25 @@ export class Totoro {
   private readonly propellerRotor: THREE.Group;
   private currentAccessory: AccessoryId = 'none';
 
+  // 3D Universal Dog Skins (mix-and-matchable with all 5 breeds & 11 hats)
+  private readonly skinGroups = new Map<DogSkinId, THREE.Group>();
+  private currentSkin: DogSkinId = 'classic';
+  private readonly goldenPrimaryMat: THREE.MeshToonMaterial;
+  private readonly goldenSecondaryMat: THREE.MeshToonMaterial;
+  private readonly goldenAccentMat: THREE.MeshToonMaterial;
+  private readonly breedExtraCoatMeshes: Array<{
+    mesh: THREE.Mesh;
+    origMat: THREE.Material;
+    tier: 'primary' | 'secondary' | 'innerEar';
+  }> = [];
+  private nightswatchCollarGroup!: THREE.Group;
+  private nightswatchCloakPivot!: THREE.Group;
+  private superheroCapePivot!: THREE.Group;
+  private readonly broodingBrowsGroup: THREE.Group;
+  private readonly broodingMouthGroup: THREE.Group;
+  private broodingFaceActive = false;
+  private capePhase = 0;
+
   private runPhase = 0;
   private earLag = 0;
   private sniffPhase = 0;
@@ -488,6 +531,9 @@ export class Totoro {
     const blackMat = getToonMaterial(0xffffff, { map: createTotoroBlackFurTexture() });
     const tanMat = getToonMaterial(0xffffff, { map: createTotoroTanFurTexture() });
     const innerEarMat = getToonMaterial(0xc57d47);
+    this.goldenPrimaryMat = getToonMaterial(0xffd43b, { emissive: 0x664400, emissiveIntensity: 0.16 });
+    this.goldenSecondaryMat = getToonMaterial(0xffe97d, { emissive: 0x664400, emissiveIntensity: 0.12 });
+    this.goldenAccentMat = getToonMaterial(0xf59f00, { emissive: 0x553300, emissiveIntensity: 0.12 });
     this.dachshundBlackMat = blackMat;
     this.dachshundTanMat = tanMat;
     this.darkMaskMat = getToonMaterial(0x25232b);
@@ -973,6 +1019,58 @@ export class Totoro {
       this.shockedMouthGroup.add(lowerTooth);
     }
     this.headGroup.add(this.shockedMouthGroup);
+
+    // Night's Watch dead-serious brooding eyebrows & frown mouth (shared cached geometries)
+    this.broodingBrowsGroup = new THREE.Group();
+    this.broodingBrowsGroup.name = 'broodingBrowsGroup';
+    this.broodingBrowsGroup.visible = false;
+    const broodBrowGeo = getSharedGeometry(
+      'totoro:brood_brow',
+      () => new THREE.BoxGeometry(0.155, 0.042, 0.05)
+    );
+    const broodBrowMat = getToonMaterial(0x18181b);
+    const broodTrimGeo = getSharedGeometry(
+      'totoro:brood_brow_trim',
+      () => new THREE.BoxGeometry(0.145, 0.015, 0.054)
+    );
+    const broodTrimMat = getToonMaterial(0x475569);
+    for (const side of [-1, 1]) {
+      const holder = new THREE.Group();
+      holder.position.set(side * 0.095, 0.144, -0.232);
+      holder.rotation.z = side * 0.40;
+      const bar = new THREE.Mesh(broodBrowGeo, broodBrowMat);
+      bar.receiveShadow = false;
+      const trim = new THREE.Mesh(broodTrimGeo, broodTrimMat);
+      trim.position.set(0, 0.018, -0.004);
+      trim.receiveShadow = false;
+      holder.add(bar, trim);
+      this.broodingBrowsGroup.add(holder);
+    }
+    this.headGroup.add(this.broodingBrowsGroup);
+
+    this.broodingMouthGroup = new THREE.Group();
+    this.broodingMouthGroup.name = 'broodingMouthGroup';
+    this.broodingMouthGroup.position.set(0, -0.104, -0.278);
+    this.broodingMouthGroup.visible = false;
+    const broodMouthBarGeo = getSharedGeometry(
+      'totoro:brood_mouth_bar',
+      () => new THREE.BoxGeometry(0.15, 0.028, 0.042)
+    );
+    const broodMouthCornerGeo = getSharedGeometry(
+      'totoro:brood_mouth_corner',
+      () => new THREE.BoxGeometry(0.05, 0.024, 0.042)
+    );
+    const broodBar = new THREE.Mesh(broodMouthBarGeo, broodBrowMat);
+    broodBar.receiveShadow = false;
+    this.broodingMouthGroup.add(broodBar);
+    for (const side of [-1, 1]) {
+      const corner = new THREE.Mesh(broodMouthCornerGeo, broodBrowMat);
+      corner.position.set(side * 0.082, -0.012, 0.002);
+      corner.rotation.z = side * -0.45;
+      corner.receiveShadow = false;
+      this.broodingMouthGroup.add(corner);
+    }
+    this.headGroup.add(this.broodingMouthGroup);
 
     // Floating arched comic surprise brows & sweat/motion drops
     this.surpriseBrowsGroup = new THREE.Group();
@@ -1694,7 +1792,60 @@ export class Totoro {
 
     this.bodyGroup.add(this.acmeRocketGroup);
 
-    // Ensure curved toon fur meshes never self-shadow (zero showcase shadow acne while keeping castShadow + contact shadow)
+    // Collect breed-specific coat/ear/tail/burrow-tail meshes so Solid Gold Legend swaps every breed completely
+    const primaryMatSet = new Set<THREE.Material>([
+      this.dachshundBlackMat,
+      ...Object.values(this.breedPrimaryMats),
+    ]);
+    const secondaryMatSet = new Set<THREE.Material>([
+      this.dachshundTanMat,
+      this.darkMaskMat,
+      ...Object.values(this.breedSecondaryMats),
+    ]);
+    const innerEarMatSet = new Set<THREE.Material>(Object.values(this.breedInnerEarMats));
+    const registerCoatGroup = (grp: THREE.Object3D): void => {
+      grp.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const mesh = obj as THREE.Mesh;
+        const mat = mesh.material;
+        if (Array.isArray(mat)) return;
+        // Skip BackSide ink outlines and already-tracked meshes
+        if (mat.side === THREE.BackSide) return;
+        if (
+          this.primaryCoatMeshes.includes(mesh) ||
+          this.secondaryCoatMeshes.includes(mesh) ||
+          this.innerEarMeshes.includes(mesh)
+        ) {
+          return;
+        }
+        if (innerEarMatSet.has(mat)) {
+          this.breedExtraCoatMeshes.push({ mesh, origMat: mat, tier: 'innerEar' });
+        } else if (primaryMatSet.has(mat)) {
+          this.breedExtraCoatMeshes.push({ mesh, origMat: mat, tier: 'primary' });
+        } else if (secondaryMatSet.has(mat)) {
+          this.breedExtraCoatMeshes.push({ mesh, origMat: mat, tier: 'secondary' });
+        }
+      });
+    };
+    registerCoatGroup(this.corgiBodyGroup);
+    registerCoatGroup(this.corgiFaceGroup);
+    registerCoatGroup(this.shibaBodyGroup);
+    registerCoatGroup(this.shibaFaceGroup);
+    registerCoatGroup(this.frenchieBodyGroup);
+    registerCoatGroup(this.frenchieFaceGroup);
+    registerCoatGroup(this.huskyBodyGroup);
+    registerCoatGroup(this.huskyFaceGroup);
+    for (const id of ['dachshund', 'corgi', 'shiba', 'frenchie', 'husky'] as const) {
+      for (const grp of this.earBreedGroups[id]) registerCoatGroup(grp);
+    }
+    for (const style of ['rat', 'nub', 'donut', 'stub', 'plume'] as const) {
+      registerCoatGroup(this.tailStyleGroups[style]);
+      registerCoatGroup(this.burrowTailStyleGroups[style]);
+    }
+
+    this.buildSkinCostumes();
+
+    // Ensure curved toon fur meshes & costumes never self-shadow (zero showcase shadow acne while keeping castShadow + contact shadow)
     this.bodyGroup.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         obj.receiveShadow = false;
@@ -2096,6 +2247,433 @@ export class Totoro {
     }
   }
 
+  private buildSkinCostumes(): void {
+    const creamMat = getToonMaterial(0xfff3d6);
+    const tanSpotMat = getToonMaterial(0xd98236);
+    const chocoSpotMat = getToonMaterial(0x5c3a21);
+    const sweaterRedMat = getToonMaterial(0xd62828);
+    const sweaterCreamMat = getToonMaterial(0xfff8e7);
+    const sweaterGoldMat = getToonMaterial(0xffd43b);
+    const tuxBlackMat = getToonMaterial(0x1b1c22);
+    const tuxLapelMat = getToonMaterial(0x2d303c);
+    const whiteMat = getToonMaterial(0xffffff);
+    const bowRedMat = getToonMaterial(0xe63946);
+    const bunCrustMat = getToonMaterial(0xe59f4b);
+    const bunCrumbMat = getToonMaterial(0xf8d79b);
+    const mustardMat = getToonMaterial(0xffd43b);
+    const nwBlackMat = getToonMaterial(0x14161c);
+    const nwSlateMat = getToonMaterial(0x252a36);
+    const nwFurDarkMat = getToonMaterial(0x1b1f27);
+    const nwFurLightMat = getToonMaterial(0x363d4a);
+    const nwSilverMat = getToonMaterial(0x94a3b8);
+    const heroBlueMat = getToonMaterial(0x1d4ed8);
+    const heroRedMat = getToonMaterial(0xe63946);
+    const heroGoldMat = getToonMaterial(0xffd43b);
+
+    // 1. Dappled Spots — low-profile cartoon spot ovals hugging torso top/flanks/rump
+    const dappledGroup = new THREE.Group();
+    dappledGroup.name = 'skin_dappled';
+    const spotGeo = getSharedGeometry('totoro:skin_spot', () => new THREE.SphereGeometry(0.11, 10, 8));
+    const spots: Array<[number, number, number, number, number, number, THREE.MeshToonMaterial]> = [
+      [-0.17, 0.14, -0.22, 1.05, 0.42, 1.25, creamMat],
+      [0.16, 0.16, -0.10, 0.92, 0.38, 1.08, tanSpotMat],
+      [-0.02, 0.23, 0.04, 1.18, 0.34, 1.35, chocoSpotMat],
+      [0.18, 0.06, 0.14, 0.95, 0.45, 1.15, creamMat],
+      [-0.19, 0.05, 0.22, 0.88, 0.42, 1.10, tanSpotMat],
+      [0.05, 0.22, 0.30, 1.10, 0.36, 1.05, creamMat],
+      [-0.10, 0.21, -0.34, 0.82, 0.36, 0.92, tanSpotMat],
+      [0.14, 0.14, 0.38, 0.86, 0.38, 0.88, chocoSpotMat],
+      [-0.21, 0.02, -0.05, 0.72, 0.42, 0.95, chocoSpotMat],
+      [0.21, 0.02, -0.28, 0.68, 0.40, 0.82, creamMat],
+    ];
+    for (const [x, y, z, sx, sy, sz, mat] of spots) {
+      const s = new THREE.Mesh(spotGeo, mat);
+      s.position.set(x, y, z);
+      s.scale.set(sx, sy, sz);
+      s.castShadow = true;
+      dappledGroup.add(s);
+    }
+    dappledGroup.visible = false;
+    this.bodyGroup.add(dappledGroup);
+    this.skinGroups.set('dappled', dappledGroup);
+
+    // 2. Alpine Sweater — cozy red & cream striped knit winter wrap
+    const sweaterGroup = new THREE.Group();
+    sweaterGroup.name = 'skin_sweater';
+    const swSleeveGeo = getSharedGeometry('totoro:skin_sw_sleeve', () => new THREE.CylinderGeometry(0.28, 0.28, 0.22, 18));
+    const swCollarGeo = getSharedGeometry('totoro:skin_sw_collar', () => new THREE.TorusGeometry(0.255, 0.055, 8, 20));
+    const swDiamondGeo = getSharedGeometry('totoro:skin_sw_diamond', () => new THREE.OctahedronGeometry(0.042, 0));
+    const stripeDefs: Array<[number, THREE.MeshToonMaterial, number]> = [
+      [-0.28, sweaterRedMat, 1.02],
+      [-0.08, sweaterCreamMat, 1.03],
+      [0.12, sweaterRedMat, 1.02],
+      [0.32, sweaterCreamMat, 0.98],
+    ];
+    for (const [z, mat, sc] of stripeDefs) {
+      const band = new THREE.Mesh(swSleeveGeo, mat);
+      band.rotation.x = Math.PI / 2;
+      band.position.set(0, 0, z);
+      band.scale.set(sc, 1.0, sc * 0.96);
+      band.castShadow = true;
+      addCartoonOutline(band, 1.055);
+      sweaterGroup.add(band);
+    }
+    const turtleNeck = new THREE.Mesh(swCollarGeo, sweaterCreamMat);
+    turtleNeck.rotation.x = Math.PI * 0.42;
+    turtleNeck.position.set(0, 0.04, -0.41);
+    turtleNeck.castShadow = true;
+    addCartoonOutline(turtleNeck, 1.08);
+    sweaterGroup.add(turtleNeck);
+    for (const side of [-1, 1]) {
+      for (const z of [-0.08, 0.32]) {
+        const gem = new THREE.Mesh(swDiamondGeo, sweaterGoldMat);
+        gem.position.set(side * 0.295, 0.02, z);
+        gem.scale.set(0.35, 1.0, 1.0);
+        sweaterGroup.add(gem);
+      }
+    }
+    sweaterGroup.visible = false;
+    this.bodyGroup.add(sweaterGroup);
+    this.skinGroups.set('sweater', sweaterGroup);
+
+    // 3. Midnight Tux — sleek black jacket, satin lapels, crisp white V-shirt & swallowtail flaps
+    const tuxGroup = new THREE.Group();
+    tuxGroup.name = 'skin_tuxedo';
+    const tuxJacketGeo = getSharedGeometry('totoro:skin_tux_jacket', () => new THREE.CylinderGeometry(0.278, 0.272, 0.78, 18));
+    const tuxShirtGeo = getSharedGeometry('totoro:skin_tux_shirt', () => new THREE.BoxGeometry(0.22, 0.26, 0.14));
+    const tuxLapelGeo = getSharedGeometry('totoro:skin_tux_lapel', () => new THREE.BoxGeometry(0.065, 0.28, 0.11));
+    const tuxBtnGeo = getSharedGeometry('totoro:skin_tux_btn', () => new THREE.SphereGeometry(0.022, 8, 6));
+    const tuxTailGeo = getSharedGeometry('totoro:skin_tux_tail', () => new THREE.BoxGeometry(0.18, 0.04, 0.34));
+    const jacket = new THREE.Mesh(tuxJacketGeo, tuxBlackMat);
+    jacket.rotation.x = Math.PI / 2;
+    jacket.position.set(0, 0.0, 0.02);
+    jacket.castShadow = true;
+    addCartoonOutline(jacket, 1.06);
+    tuxGroup.add(jacket);
+    const shirtFront = new THREE.Mesh(tuxShirtGeo, whiteMat);
+    shirtFront.position.set(0, -0.02, -0.39);
+    shirtFront.castShadow = true;
+    addCartoonOutline(shirtFront, 1.05);
+    tuxGroup.add(shirtFront);
+    const tuxBow = new THREE.Mesh(swDiamondGeo, bowRedMat);
+    tuxBow.position.set(0, 0.06, -0.47);
+    tuxBow.scale.set(1.6, 0.85, 0.65);
+    tuxGroup.add(tuxBow);
+    for (const side of [-1, 1]) {
+      const lapel = new THREE.Mesh(tuxLapelGeo, tuxLapelMat);
+      lapel.position.set(side * 0.115, 0.0, -0.40);
+      lapel.rotation.z = side * 0.24;
+      tuxGroup.add(lapel);
+      const tailFlap = new THREE.Mesh(tuxTailGeo, tuxBlackMat);
+      tailFlap.position.set(side * 0.12, 0.21, 0.48);
+      tailFlap.rotation.x = -0.22;
+      tailFlap.rotation.y = side * -0.14;
+      tailFlap.castShadow = true;
+      addCartoonOutline(tailFlap, 1.07);
+      tuxGroup.add(tailFlap);
+    }
+    for (const y of [-0.02, -0.085]) {
+      const btn = new THREE.Mesh(tuxBtnGeo, tuxBlackMat);
+      btn.position.set(0, y, -0.468);
+      tuxGroup.add(btn);
+    }
+    tuxGroup.visible = false;
+    this.bodyGroup.add(tuxGroup);
+    this.skinGroups.set('tuxedo', tuxGroup);
+
+    // 4. Hot Dog Bun — toasted golden bun halves hugging both flanks + bright wavy yellow mustard down the spine!
+    const hotdogGroup = new THREE.Group();
+    hotdogGroup.name = 'skin_hotdog';
+    const bunHalfGeo = getSharedGeometry('totoro:skin_bun_half', () => new THREE.CapsuleGeometry(0.165, 0.92, 10, 14));
+    const bunCrumbGeo = getSharedGeometry('totoro:skin_bun_crumb', () => new THREE.BoxGeometry(0.08, 0.22, 1.04));
+    const mustardBlobGeo = getSharedGeometry('totoro:skin_mustard_dot', () => new THREE.SphereGeometry(0.044, 8, 6));
+    for (const side of [-1, 1]) {
+      const bunHalf = new THREE.Mesh(bunHalfGeo, bunCrustMat);
+      bunHalf.rotation.x = Math.PI / 2;
+      bunHalf.scale.set(0.86, 1.0, 1.24);
+      bunHalf.position.set(side * 0.24, 0.01, 0.02);
+      bunHalf.rotation.z = side * -0.18;
+      bunHalf.castShadow = true;
+      addCartoonOutline(bunHalf, 1.065);
+      hotdogGroup.add(bunHalf);
+
+      const crumb = new THREE.Mesh(bunCrumbGeo, bunCrumbMat);
+      crumb.position.set(side * 0.145, 0.06, 0.02);
+      crumb.rotation.z = side * -0.18;
+      hotdogGroup.add(crumb);
+    }
+    // Wavy bright-yellow cartoon mustard squiggle running down the back
+    for (let i = 0; i < 11; i++) {
+      const t = i / 10;
+      const z = -0.38 + t * 0.80;
+      const waveX = Math.sin(t * Math.PI * 5) * 0.072;
+      const dot = new THREE.Mesh(mustardBlobGeo, mustardMat);
+      dot.position.set(waveX, 0.268, z);
+      dot.scale.set(1.12, 0.56, 1.38);
+      dot.castShadow = true;
+      addCartoonOutline(dot, 1.12);
+      hotdogGroup.add(dot);
+    }
+    hotdogGroup.visible = false;
+    this.bodyGroup.add(hotdogGroup);
+    this.skinGroups.set('hotdog', hotdogGroup);
+
+    // 5. Night's Watch Black Fur Cloak — shaggy layered wolf-fur mantle collar + sweeping heavy black velvet cloak
+    const nwGroup = new THREE.Group();
+    nwGroup.name = 'skin_nightswatch';
+    this.nightswatchCollarGroup = new THREE.Group();
+    this.nightswatchCollarGroup.position.set(0, 0.55, -0.37);
+
+    const nwCollarRingGeo = getSharedGeometry('totoro:skin_nw_ring', () => new THREE.TorusGeometry(0.285, 0.095, 8, 18));
+    const nwTuftGeo = getSharedGeometry('totoro:skin_nw_tuft', () => new THREE.ConeGeometry(0.088, 0.22, 6));
+    const nwClaspGeo = getSharedGeometry('totoro:skin_nw_clasp', () => new THREE.CylinderGeometry(0.045, 0.045, 0.032, 10));
+    const nwPanelGeo = getSharedGeometry('totoro:skin_nw_panel', () => new THREE.BoxGeometry(0.56, 0.048, 0.92));
+    const nwSidePanelGeo = getSharedGeometry('totoro:skin_nw_side', () => new THREE.BoxGeometry(0.26, 0.045, 0.84));
+
+    const furCollarRing = new THREE.Mesh(nwCollarRingGeo, nwFurDarkMat);
+    furCollarRing.rotation.x = Math.PI * 0.43;
+    furCollarRing.castShadow = true;
+    addCartoonOutline(furCollarRing, 1.07);
+    this.nightswatchCollarGroup.add(furCollarRing);
+
+    // Shaggy overlapping wolf-fur spikes around shoulders & neck
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const tuft = new THREE.Mesh(nwTuftGeo, i % 2 === 0 ? nwFurLightMat : nwFurDarkMat);
+      tuft.position.set(Math.sin(a) * 0.30, 0.02 + Math.cos(a) * 0.03, Math.cos(a) * 0.22);
+      tuft.rotation.x = 1.95 + Math.cos(a) * 0.35;
+      tuft.rotation.z = -Math.sin(a) * 0.55;
+      tuft.castShadow = true;
+      addCartoonOutline(tuft, 1.09);
+      this.nightswatchCollarGroup.add(tuft);
+    }
+
+    // Antique silver throat clasp
+    const clasp = new THREE.Mesh(nwClaspGeo, nwSilverMat);
+    clasp.rotation.x = Math.PI / 2;
+    clasp.position.set(0, -0.04, -0.34);
+    addCartoonOutline(clasp, 1.12);
+    this.nightswatchCollarGroup.add(clasp);
+
+    // Hinged sweeping heavy black velvet cloak billowing behind shoulders
+    this.nightswatchCloakPivot = new THREE.Group();
+    this.nightswatchCloakPivot.position.set(0, 0.14, 0.08);
+    const centerCloak = new THREE.Mesh(nwPanelGeo, nwBlackMat);
+    centerCloak.position.set(0, 0.0, 0.44);
+    centerCloak.rotation.x = -0.08;
+    centerCloak.castShadow = true;
+    addCartoonOutline(centerCloak, 1.055);
+    this.nightswatchCloakPivot.add(centerCloak);
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(nwSidePanelGeo, nwSlateMat);
+      wing.position.set(side * 0.27, -0.07, 0.42);
+      wing.rotation.x = -0.10;
+      wing.rotation.z = side * -0.58;
+      wing.rotation.y = side * 0.18;
+      wing.castShadow = true;
+      addCartoonOutline(wing, 1.06);
+      this.nightswatchCloakPivot.add(wing);
+    }
+    this.nightswatchCollarGroup.add(this.nightswatchCloakPivot);
+    nwGroup.add(this.nightswatchCollarGroup);
+    nwGroup.visible = false;
+    this.bodyGroup.add(nwGroup);
+    this.skinGroups.set('nightswatch', nwGroup);
+
+    // 6. Super-Pup Cape — royal-blue hero suit vest + gold chest emblem + fluttering red cartoon cape!
+    const heroGroup = new THREE.Group();
+    heroGroup.name = 'skin_superhero';
+    const heroVestGeo = getSharedGeometry('totoro:skin_hero_vest', () => new THREE.CylinderGeometry(0.275, 0.275, 0.72, 18));
+    const heroBeltGeo = getSharedGeometry('totoro:skin_hero_belt', () => new THREE.CylinderGeometry(0.285, 0.285, 0.09, 18));
+    const heroCapeGeo = getSharedGeometry('totoro:skin_hero_cape', () => new THREE.BoxGeometry(0.46, 0.036, 0.90));
+    const heroClaspGeo = getSharedGeometry('totoro:skin_hero_clasp', () => new THREE.SphereGeometry(0.052, 8, 8));
+
+    const vest = new THREE.Mesh(heroVestGeo, heroBlueMat);
+    vest.rotation.x = Math.PI / 2;
+    vest.position.set(0, 0, -0.02);
+    vest.castShadow = true;
+    addCartoonOutline(vest, 1.055);
+    heroGroup.add(vest);
+
+    const belt = new THREE.Mesh(heroBeltGeo, heroGoldMat);
+    belt.rotation.x = Math.PI / 2;
+    belt.position.set(0, 0, 0.30);
+    addCartoonOutline(belt, 1.06);
+    heroGroup.add(belt);
+
+    const chestCrest = new THREE.Mesh(swDiamondGeo, heroGoldMat);
+    chestCrest.position.set(0, 0.282, -0.14);
+    chestCrest.scale.set(1.85, 0.42, 1.85);
+    heroGroup.add(chestCrest);
+
+    for (const side of [-1, 1]) {
+      const stud = new THREE.Mesh(heroClaspGeo, heroGoldMat);
+      stud.position.set(side * 0.20, 0.24, -0.32);
+      addCartoonOutline(stud, 1.12);
+      heroGroup.add(stud);
+    }
+
+    this.superheroCapePivot = new THREE.Group();
+    this.superheroCapePivot.position.set(0, 0.255, -0.30);
+    const capeSheet = new THREE.Mesh(heroCapeGeo, heroRedMat);
+    capeSheet.position.set(0, 0.02, 0.45);
+    capeSheet.castShadow = true;
+    addCartoonOutline(capeSheet, 1.06);
+    this.superheroCapePivot.add(capeSheet);
+    heroGroup.add(this.superheroCapePivot);
+
+    heroGroup.visible = false;
+    this.bodyGroup.add(heroGroup);
+    this.skinGroups.set('superhero', heroGroup);
+
+    // Ensure every skin costume mesh never self-shadows (zero shadow acne!)
+    for (const grp of this.skinGroups.values()) {
+      grp.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          obj.receiveShadow = false;
+        }
+      });
+    }
+  }
+
+  public getSkin(): DogSkinId {
+    return this.currentSkin;
+  }
+
+  public setSkin(skinId: DogSkinId): void {
+    this.currentSkin = skinId;
+    this.applyCoatMaterials();
+    this.syncSkinOverlayVisibility(this.acmeRocketGroup.visible, this.burrowMoundGroup.visible);
+    if (skinId !== 'nightswatch') {
+      this.broodingFaceActive = false;
+      this.broodingBrowsGroup.visible = false;
+      this.broodingMouthGroup.visible = false;
+      this.leftBrow.visible = true;
+      this.rightBrow.visible = true;
+    }
+    this.applyFacialExpression('happy', 0, false);
+  }
+
+  private applyCoatMaterials(): void {
+    const spec = BREED_3D_SPECS[this.currentBreed] ?? BREED_3D_SPECS.dachshund;
+    const isGold = this.currentSkin === 'golden';
+    const primaryMat = isGold
+      ? this.goldenPrimaryMat
+      : spec.useDachshundFurTextures
+        ? this.dachshundBlackMat
+        : this.breedPrimaryMats[this.currentBreed];
+    const secondaryMat = isGold
+      ? this.goldenSecondaryMat
+      : spec.useDachshundFurTextures
+        ? this.dachshundTanMat
+        : this.breedSecondaryMats[this.currentBreed];
+    const innerEarMat = isGold ? this.goldenAccentMat : this.breedInnerEarMats[this.currentBreed];
+
+    for (const mesh of this.primaryCoatMeshes) {
+      mesh.material = primaryMat;
+    }
+    for (const mesh of this.secondaryCoatMeshes) {
+      mesh.material = secondaryMat;
+    }
+    for (const mesh of this.innerEarMeshes) {
+      mesh.material = innerEarMat;
+    }
+    this.muzzleLowerMesh.material = isGold
+      ? this.goldenSecondaryMat
+      : spec.muzzleUsesDarkMask
+        ? this.darkMaskMat
+        : secondaryMat;
+
+    for (const entry of this.breedExtraCoatMeshes) {
+      entry.mesh.material = isGold
+        ? entry.tier === 'primary'
+          ? this.goldenPrimaryMat
+          : entry.tier === 'innerEar'
+            ? this.goldenAccentMat
+            : this.goldenSecondaryMat
+        : entry.origMat;
+    }
+  }
+
+  private syncSkinOverlayVisibility(headstartActive = false, burrowActive = false): void {
+    const isBulkyBack =
+      this.currentSkin === 'hotdog' ||
+      this.currentSkin === 'nightswatch' ||
+      this.currentSkin === 'superhero';
+    for (const [id, grp] of this.skinGroups) {
+      if (id !== this.currentSkin) {
+        grp.visible = false;
+      } else if (burrowActive) {
+        grp.visible = false;
+      } else if (headstartActive && isBulkyBack) {
+        grp.visible = false;
+      } else {
+        grp.visible = true;
+      }
+    }
+  }
+
+  private updateSkinAnimations(dt: number, speed: number, isMoving: boolean, animTime: number): void {
+    if (this.currentSkin === 'superhero') {
+      this.capePhase += dt * (isMoving ? 10 + speed * 0.42 : 4.2);
+      const lift = isMoving ? 0.14 + Math.min(0.28, speed * 0.008) : 0.04;
+      this.superheroCapePivot.rotation.x =
+        lift + Math.sin(this.capePhase) * (isMoving ? 0.13 : 0.045);
+      this.superheroCapePivot.rotation.z =
+        Math.cos(this.capePhase * 0.65) * (isMoving ? 0.08 : 0.03);
+    } else if (this.currentSkin === 'nightswatch') {
+      this.capePhase += dt * (isMoving ? 7.5 + speed * 0.28 : 2.8);
+      const lift = isMoving ? 0.12 + Math.min(0.20, speed * 0.005) : 0.02;
+      this.nightswatchCloakPivot.rotation.x =
+        lift + Math.sin(this.capePhase + animTime * 0.2) * (isMoving ? 0.09 : 0.035);
+      this.nightswatchCloakPivot.rotation.z =
+        Math.sin(this.capePhase * 0.5) * (isMoving ? 0.05 : 0.02);
+    }
+  }
+
+  public getSkinDebugState(): {
+    skinId: DogSkinId;
+    visibleSkinGroup: DogSkinId | null;
+    bulkyBackOverlayVisible: boolean;
+    broodingFaceActive: boolean;
+    goldenCoatActive: boolean;
+    burrowTailGolden: boolean;
+    capePitchX: number;
+    cloakPitchX: number;
+  } {
+    let visibleSkinGroup: DogSkinId | null = null;
+    for (const [id, grp] of this.skinGroups) {
+      if (grp.visible) {
+        visibleSkinGroup = id;
+        break;
+      }
+    }
+    const bulkyBackOverlayVisible =
+      (this.skinGroups.get('hotdog')?.visible ?? false) ||
+      (this.skinGroups.get('nightswatch')?.visible ?? false) ||
+      (this.skinGroups.get('superhero')?.visible ?? false);
+    const activeStyle = BREED_3D_SPECS[this.currentBreed].tailStyle;
+    let burrowTailGolden = false;
+    this.burrowTailStyleGroups[activeStyle].traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mat = (obj as THREE.Mesh).material;
+        if (mat === this.goldenPrimaryMat || mat === this.goldenSecondaryMat) {
+          burrowTailGolden = true;
+        }
+      }
+    });
+    return {
+      skinId: this.currentSkin,
+      visibleSkinGroup,
+      bulkyBackOverlayVisible,
+      broodingFaceActive: this.broodingFaceActive,
+      goldenCoatActive: this.torsoMesh.material === this.goldenPrimaryMat,
+      burrowTailGolden,
+      capePitchX: this.superheroCapePivot.rotation.x,
+      cloakPitchX: this.nightswatchCloakPivot.rotation.x,
+    };
+  }
+
   public setAccessory(id: AccessoryId): void {
     this.currentAccessory = id;
     for (const [key, grp] of this.accessoryGroups) {
@@ -2112,24 +2690,7 @@ export class Totoro {
     this.currentBreed = breedId;
     this.earAnimMode = spec.earStyle;
 
-    const primaryMat = spec.useDachshundFurTextures
-      ? this.dachshundBlackMat
-      : this.breedPrimaryMats[breedId];
-    const secondaryMat = spec.useDachshundFurTextures
-      ? this.dachshundTanMat
-      : this.breedSecondaryMats[breedId];
-    const innerEarMat = this.breedInnerEarMats[breedId];
-
-    for (const mesh of this.primaryCoatMeshes) {
-      mesh.material = primaryMat;
-    }
-    for (const mesh of this.secondaryCoatMeshes) {
-      mesh.material = secondaryMat;
-    }
-    for (const mesh of this.innerEarMeshes) {
-      mesh.material = innerEarMat;
-    }
-    this.muzzleLowerMesh.material = spec.muzzleUsesDarkMask ? this.darkMaskMat : secondaryMat;
+    this.applyCoatMaterials();
 
     // Distinct body proportions & silhouette
     this.torsoMesh.position.set(...spec.torsoPos);
@@ -2249,10 +2810,20 @@ export class Totoro {
       shades.scale.setScalar(spec.shadesScale);
     }
 
-    // Rocket & Bubble Shield anchors
+    // Rocket, Skin Costumes & Bubble Shield anchors
+    for (const [skinId, grp] of this.skinGroups) {
+      if (skinId === 'nightswatch') {
+        this.nightswatchCollarGroup.position.set(...spec.skinCollarPos);
+        this.nightswatchCollarGroup.scale.setScalar(spec.skinCollarScale);
+      } else {
+        grp.position.set(...spec.skinTorsoPos);
+        grp.scale.set(...spec.skinTorsoScale);
+      }
+    }
     this.acmeRocketGroup.position.set(...spec.rocketPos);
     this.acmeRocketGroup.scale.set(...spec.rocketScale);
     this.bubbleShieldGroup.position.y = spec.bubbleCenterY;
+    this.syncSkinOverlayVisibility(this.acmeRocketGroup.visible, this.burrowMoundGroup.visible);
   }
 
   public getBreedDebugState(): {
@@ -2625,6 +3196,8 @@ export class Totoro {
     this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
     this.acmeRocketGroup.visible = false;
+    this.syncSkinOverlayVisibility(false, false);
+    this.updateSkinAnimations(0.016, 0, false, t);
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -2684,6 +3257,8 @@ export class Totoro {
     this.squashPivot.visible = true;
     this.burrowMoundGroup.visible = false;
     this.acmeRocketGroup.visible = false;
+    this.syncSkinOverlayVisibility(false, false);
+    this.updateSkinAnimations(safeDt, runPreview ? 18 : 0, runPreview || fidgetKind !== 'none', idleTime);
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -2887,6 +3462,8 @@ export class Totoro {
     this.squashPivot.visible = true;
     this.burrowMoundGroup.visible = false;
     this.acmeRocketGroup.visible = false;
+    this.syncSkinOverlayVisibility(false, false);
+    this.updateSkinAnimations(0.016, 0, false, idleTime);
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -3137,6 +3714,8 @@ export class Totoro {
     this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
     this.acmeRocketGroup.visible = false;
+    this.syncSkinOverlayVisibility(false, false);
+    this.updateSkinAnimations(0.016, 18, true, t);
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -3173,6 +3752,7 @@ export class Totoro {
     this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
     this.acmeRocketGroup.visible = false;
+    this.syncSkinOverlayVisibility(false, false);
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
     this.bubbleShieldGroup.visible = false;
@@ -3237,6 +3817,7 @@ export class Totoro {
       this.squashPivot.visible = false;
       this.burrowMoundGroup.visible = true;
       this.acmeRocketGroup.visible = false;
+      this.syncSkinOverlayVisibility(false, true);
       this.burrowPhase += dt * (14 + speed * 0.45);
       this.starHaloGroup.visible = false;
 
@@ -3276,6 +3857,8 @@ export class Totoro {
     this.squashPivot.visible = true;
     this.burrowMoundGroup.visible = false;
     this.acmeRocketGroup.visible = headstartActive;
+    this.syncSkinOverlayVisibility(headstartActive, false);
+    this.updateSkinAnimations(dt, speed, true, this.runPhase * 0.25);
 
     // Secondary motion: turn drift decay, lane banking roll, nose yaw lead, and ear/tail sway inertia
     if (this.turnDriftTimer > 0) {
@@ -3687,15 +4270,16 @@ export class Totoro {
     this.isIceSkatingVisual = false;
     this.resetMotionSprings();
     this.resetEyeBlink();
+    this.starHaloGroup.visible = true;
+    this.starHaloGroup.rotation.y = t * 9;
     this.applyFacialExpression('panicked', t);
     this.resetNosePose();
     this.squashPivot.visible = true;
     this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
     this.acmeRocketGroup.visible = false;
+    this.syncSkinOverlayVisibility(false, false);
     this.exclamationGroup.visible = false;
-    this.starHaloGroup.visible = true;
-    this.starHaloGroup.rotation.y = t * 9;
     this.auraRing.visible = false;
     this.bubbleShieldGroup.visible = false;
     this.setJumpHeight(0);
@@ -3751,6 +4335,7 @@ export class Totoro {
     this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
     this.acmeRocketGroup.visible = false;
+    this.syncSkinOverlayVisibility(false, false);
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -3784,6 +4369,8 @@ export class Totoro {
     this.squashPivot.visible = true;
     this.burrowMoundGroup.visible = false;
     this.acmeRocketGroup.visible = false;
+    this.syncSkinOverlayVisibility(false, false);
+    this.updateSkinAnimations(dt, 14, true, p * 10);
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -3879,6 +4466,7 @@ export class Totoro {
     this.squashPivot.visible = true;
     this.burrowMoundGroup.visible = false;
     this.acmeRocketGroup.visible = false;
+    this.syncSkinOverlayVisibility(false, false);
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
     this.auraRing.visible = false;
@@ -3989,6 +4577,7 @@ export class Totoro {
     this.squashPivot.rotation.set(0, 0, 0);
     this.burrowMoundGroup.visible = false;
     this.acmeRocketGroup.visible = false;
+    this.syncSkinOverlayVisibility(false, false);
     this.exclamationGroup.visible = false;
     this.starHaloGroup.visible = false;
 
@@ -4040,6 +4629,9 @@ export class Totoro {
   private applyFacialExpression(mood: TotoroMood, animTime: number, isBarking = false): void {
     const isShocked = mood === 'panicked';
     const isNervous = mood === 'nervous';
+    const broodingActive =
+      this.currentSkin === 'nightswatch' && !isShocked && !this.starHaloGroup.visible;
+    this.broodingFaceActive = broodingActive;
 
     const scleraScale = isShocked ? 1.36 : isNervous ? 1.20 : 1.0;
     const pupilScale = isShocked ? 0.48 : isNervous ? 0.68 : 1.0;
@@ -4053,6 +4645,32 @@ export class Totoro {
         h.scale.set(1, 1, 1);
       }
     }
+
+    if (broodingActive) {
+      this.broodingBrowsGroup.visible = true;
+      this.leftBrow.visible = false;
+      this.rightBrow.visible = false;
+      this.leftBlush.visible = false;
+      this.rightBlush.visible = false;
+      const showBark = isBarking;
+      this.broodingMouthGroup.visible = !showBark;
+      this.happyMouthGroup.visible = false;
+      this.shockedMouthGroup.visible = showBark;
+      if (showBark) {
+        const barkPulse = 1.06 + Math.sin(animTime * 26) * 0.16;
+        this.shockedMouthGroup.scale.set(1.12, barkPulse, 1.12);
+      } else {
+        this.shockedMouthGroup.scale.set(1, 1, 1);
+      }
+      this.surpriseBrowsGroup.visible = false;
+      this.sweatDropsGroup.visible = false;
+      return;
+    }
+
+    this.broodingBrowsGroup.visible = false;
+    this.broodingMouthGroup.visible = false;
+    this.leftBrow.visible = true;
+    this.rightBrow.visible = true;
 
     const browLift = isShocked ? 0.045 : isNervous ? 0.025 : 0;
     this.leftBrow.position.y = 0.175 + browLift;

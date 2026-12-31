@@ -4,8 +4,10 @@ import {
   canUseInstantBattery,
   CONSUMABLE_DEFS,
   DOG_BREEDS,
+  DOG_SKINS,
   GAMEOVER_SCORE_ROLL_SEC,
   getAccessoryDef,
+  getDogSkinDef,
   HEADSTART_DISTANCE_M,
   isHeadstartOfferAvailable,
   PACE_PRESETS,
@@ -34,6 +36,7 @@ import type {
   ConsumableId,
   ConsumablePackQty,
   DogBreedId,
+  DogSkinId,
   HudSnapshot,
   PaceMode,
   PowerLevelStats,
@@ -44,7 +47,7 @@ import type {
 } from '../game/types';
 import { renderDogIcon } from './DogIcons';
 import { renderPowerIcon } from './PowerIcons';
-import { renderWardrobeIcon } from './WardrobeIcons';
+import { renderWardrobeIcon, renderWardrobeSkinIcon } from './WardrobeIcons';
 
 export interface HudCallbacks {
   onSelectPace: (pace: PaceMode) => void;
@@ -64,6 +67,8 @@ export interface HudCallbacks {
   onCloseWardrobe: () => void;
   onPreviewAccessory: (id: AccessoryId) => void;
   onUnlockOrEquipAccessory: (id: AccessoryId, instantTest?: boolean) => void;
+  onPreviewDogSkin: (id: DogSkinId) => void;
+  onUnlockOrEquipDogSkin: (id: DogSkinId, instantTest?: boolean) => void;
   onToggleWardrobeRunPreview: () => void;
   onToggleWardrobeCameraView: () => void;
   onWardrobeSpinDrag: (deltaRad: number, velRadPerSec: number) => void;
@@ -135,11 +140,14 @@ export class HUD {
   private readonly wardrobeStageDrag: HTMLDivElement;
   private readonly wardrobeRunPreviewBtn: HTMLButtonElement;
   private readonly wardrobeCamViewBtn: HTMLButtonElement;
+  private readonly wardrobeTabSkinsBtn: HTMLButtonElement;
+  private readonly wardrobeTabHatsBtn: HTMLButtonElement;
   private readonly wardrobeHatStrip: HTMLDivElement;
   private readonly wardrobeItemName: HTMLDivElement;
   private readonly wardrobeItemDesc: HTMLDivElement;
   private readonly wardrobeItemCost: HTMLDivElement;
   private readonly wardrobeActionRow: HTMLDivElement;
+  private activeWardrobeTab: 'skins' | 'hats' = 'skins';
   private wardrobeDragPointerId: number | null = null;
   private wardrobeDragLastX = 0;
   private wardrobeDragLastTime = 0;
@@ -679,13 +687,14 @@ export class HUD {
       </div>
       <div class="wardrobe-dock" id="wardrobe-dock">
         <div class="wardrobe-tabs" role="tablist" aria-label="Wardrobe categories">
-          <button type="button" class="wardrobe-tab-btn is-active" role="tab" aria-selected="true" id="btn-wardrobe-tab-hats">🎩 HATS</button>
+          <button type="button" class="wardrobe-tab-btn is-active" role="tab" aria-selected="true" id="btn-wardrobe-tab-skins">🎨 SKINS</button>
+          <button type="button" class="wardrobe-tab-btn" role="tab" aria-selected="false" id="btn-wardrobe-tab-hats">🎩 HATS</button>
         </div>
-        <div class="wardrobe-hat-strip" id="wardrobe-hat-strip" role="tablist" aria-label="Accessories"></div>
+        <div class="wardrobe-hat-strip" id="wardrobe-hat-strip" role="tablist" aria-label="Wardrobe items"></div>
         <div class="wardrobe-info-row">
           <div class="wardrobe-item-copy">
-            <div class="wardrobe-item-name" id="wardrobe-item-name">None</div>
-            <div class="wardrobe-item-desc" id="wardrobe-item-desc">Classic clean pup!</div>
+            <div class="wardrobe-item-name" id="wardrobe-item-name">Natural Coat</div>
+            <div class="wardrobe-item-desc" id="wardrobe-item-desc">Each breed's iconic natural cartoon coat!</div>
           </div>
           <div class="wardrobe-item-cost" id="wardrobe-item-cost"></div>
         </div>
@@ -696,11 +705,26 @@ export class HUD {
     this.wardrobeStageDrag = this.wardrobeOverlay.querySelector('#wardrobe-stage-drag')!;
     this.wardrobeRunPreviewBtn = this.wardrobeOverlay.querySelector('#btn-wardrobe-run-preview')!;
     this.wardrobeCamViewBtn = this.wardrobeOverlay.querySelector('#btn-wardrobe-cam-view')!;
+    this.wardrobeTabSkinsBtn = this.wardrobeOverlay.querySelector('#btn-wardrobe-tab-skins')!;
+    this.wardrobeTabHatsBtn = this.wardrobeOverlay.querySelector('#btn-wardrobe-tab-hats')!;
     this.wardrobeHatStrip = this.wardrobeOverlay.querySelector('#wardrobe-hat-strip')!;
     this.wardrobeItemName = this.wardrobeOverlay.querySelector('#wardrobe-item-name')!;
     this.wardrobeItemDesc = this.wardrobeOverlay.querySelector('#wardrobe-item-desc')!;
     this.wardrobeItemCost = this.wardrobeOverlay.querySelector('#wardrobe-item-cost')!;
     this.wardrobeActionRow = this.wardrobeOverlay.querySelector('#wardrobe-action-row')!;
+
+    this.wardrobeTabSkinsBtn.addEventListener('click', () => {
+      if (this.activeWardrobeTab === 'skins') return;
+      this.activeWardrobeTab = 'skins';
+      this.lastWardrobeKey = '';
+      if (this.lastHudSnapshot) this.renderWardrobeOverlay(this.lastHudSnapshot);
+    });
+    this.wardrobeTabHatsBtn.addEventListener('click', () => {
+      if (this.activeWardrobeTab === 'hats') return;
+      this.activeWardrobeTab = 'hats';
+      this.lastWardrobeKey = '';
+      if (this.lastHudSnapshot) this.renderWardrobeOverlay(this.lastHudSnapshot);
+    });
 
     this.wardrobeOverlay.querySelector('#btn-wardrobe-back')!.addEventListener('click', () => {
       this.closeAllModals();
@@ -756,10 +780,12 @@ export class HUD {
         this.closeAllModals();
       } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
         e.preventDefault();
-        this.cyclePreviewAccessory(-1);
+        if (this.activeWardrobeTab === 'skins') this.cyclePreviewSkin(-1);
+        else this.cyclePreviewAccessory(-1);
       } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
         e.preventDefault();
-        this.cyclePreviewAccessory(1);
+        if (this.activeWardrobeTab === 'skins') this.cyclePreviewSkin(1);
+        else this.cyclePreviewAccessory(1);
       }
     });
     this.root.appendChild(this.wardrobeOverlay);
@@ -1472,9 +1498,24 @@ export class HUD {
     this.callbacks.onPreviewAccessory(next.id);
   }
 
+  private cyclePreviewSkin(delta: -1 | 1): void {
+    const currentId =
+      this.lastHudSnapshot?.previewSkinId ??
+      this.lastHudSnapshot?.dogRoster.equippedSkin ??
+      'classic';
+    const curIdx = Math.max(
+      0,
+      DOG_SKINS.findIndex((s) => s.id === currentId)
+    );
+    const nextIdx = (curIdx + delta + DOG_SKINS.length) % DOG_SKINS.length;
+    const next = DOG_SKINS[nextIdx];
+    this.callbacks.onPreviewDogSkin(next.id);
+  }
+
   private openReadyModal(id: ReadyModalId): void {
     this.activeReadyModal = id;
     if (id === 'closet') {
+      this.activeWardrobeTab = 'skins';
       this.lastWardrobeKey = '';
       this.callbacks.onOpenWardrobe();
     } else if (id === 'power') {
@@ -2389,10 +2430,13 @@ export class HUD {
 
   private renderWardrobeOverlay(snapshot: HudSnapshot): void {
     const bank = snapshot.bank;
+    const roster = snapshot.dogRoster;
     const previewId = snapshot.previewAccessoryId ?? bank.equipped;
+    const previewSkinId = snapshot.previewSkinId ?? roster.equippedSkin;
     const runPreview = snapshot.wardrobeRunPreview;
     const camView = snapshot.wardrobeCameraView;
-    const renderKey = `${previewId}:${runPreview ? 1 : 0}:${camView}:${bank.bones}:${bank.chickens}:${bank.salmon}:${bank.equipped}:${bank.unlocked.join(',')}`;
+    const tab = this.activeWardrobeTab;
+    const renderKey = `${tab}:${previewId}:${previewSkinId}:${runPreview ? 1 : 0}:${camView}:${bank.bones}:${bank.chickens}:${bank.salmon}:${bank.equipped}:${bank.unlocked.join(',')}:${roster.equippedSkin}:${roster.unlockedSkins.join(',')}`;
     if (renderKey === this.lastWardrobeKey) return;
     this.lastWardrobeKey = renderKey;
 
@@ -2401,6 +2445,11 @@ export class HUD {
       <span class="wallet-chip">🍗 <b>${bank.chickens}</b></span>
       <span class="wallet-chip">🐟 <b>${bank.salmon}</b></span>
     `;
+
+    this.wardrobeTabSkinsBtn.classList.toggle('is-active', tab === 'skins');
+    this.wardrobeTabSkinsBtn.setAttribute('aria-selected', String(tab === 'skins'));
+    this.wardrobeTabHatsBtn.classList.toggle('is-active', tab === 'hats');
+    this.wardrobeTabHatsBtn.setAttribute('aria-selected', String(tab === 'hats'));
 
     this.wardrobeRunPreviewBtn.classList.toggle('is-active', runPreview);
     this.wardrobeRunPreviewBtn.setAttribute('aria-pressed', String(runPreview));
@@ -2412,6 +2461,99 @@ export class HUD {
     this.wardrobeCamViewBtn.textContent = isBack ? '🔄 FRONT VIEW' : '🔄 BACK VIEW';
 
     this.wardrobeHatStrip.innerHTML = '';
+    this.wardrobeActionRow.innerHTML = '';
+
+    if (tab === 'skins') {
+      for (const skin of DOG_SKINS) {
+        const isSelected = skin.id === previewSkinId;
+        const isOwned = roster.unlockedSkins.includes(skin.id);
+        const isEquipped = roster.equippedSkin === skin.id;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `wardrobe-hat-btn${isSelected ? ' is-active' : ''}${isEquipped ? ' is-equipped' : ''}${isOwned ? ' is-owned' : ' is-locked'}`;
+        btn.dataset.skinId = skin.id;
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', String(isSelected));
+        btn.setAttribute('aria-label', `${skin.name}${isEquipped ? ' (Equipped)' : isOwned ? '' : ' (Locked)'}`);
+        const badge = isEquipped
+          ? `<span class="wardrobe-hat-badge is-check" aria-hidden="true">✓</span>`
+          : !isOwned
+            ? `<span class="wardrobe-hat-badge is-lock" aria-hidden="true">🔒</span>`
+            : '';
+        btn.innerHTML = `${renderWardrobeSkinIcon(skin.id)}${badge}`;
+        btn.addEventListener('click', () => this.callbacks.onPreviewDogSkin(skin.id));
+        this.wardrobeHatStrip.appendChild(btn);
+      }
+
+      const activeSkin = getDogSkinDef(previewSkinId);
+      const unlocked = roster.unlockedSkins.includes(activeSkin.id);
+      const equipped = roster.equippedSkin === activeSkin.id;
+      const affordable = activeSkin.costBones <= 0 || bank.bones >= activeSkin.costBones;
+
+      this.wardrobeItemName.textContent = activeSkin.name;
+      this.wardrobeItemDesc.textContent = activeSkin.desc;
+      if (equipped) {
+        this.wardrobeItemCost.textContent = '✓ WORN';
+        this.wardrobeItemCost.className = 'wardrobe-item-cost is-worn';
+      } else if (unlocked) {
+        this.wardrobeItemCost.textContent = 'OWNED';
+        this.wardrobeItemCost.className = 'wardrobe-item-cost is-owned';
+      } else {
+        this.wardrobeItemCost.textContent = `${activeSkin.costBones.toLocaleString()} 🦴`;
+        this.wardrobeItemCost.className = `wardrobe-item-cost${affordable ? ' is-ready' : ' is-locked'}`;
+      }
+
+      if (equipped) {
+        const eqBtn = document.createElement('button');
+        eqBtn.type = 'button';
+        eqBtn.id = 'btn-wardrobe-action';
+        eqBtn.className = 'ci-btn equipped wardrobe-main-btn';
+        eqBtn.textContent = '✓ EQUIPPED';
+        eqBtn.disabled = true;
+
+        const doneBtn = document.createElement('button');
+        doneBtn.type = 'button';
+        doneBtn.id = 'btn-wardrobe-run';
+        doneBtn.className = 'comic-btn primary wardrobe-run-btn';
+        doneBtn.textContent = "LET'S RUN!";
+        doneBtn.addEventListener('click', () => this.closeAllModals());
+
+        this.wardrobeActionRow.append(eqBtn, doneBtn);
+      } else if (unlocked) {
+        const equipBtn = document.createElement('button');
+        equipBtn.type = 'button';
+        equipBtn.id = 'btn-wardrobe-action';
+        equipBtn.dataset.skinId = activeSkin.id;
+        equipBtn.className = 'ci-btn equip wardrobe-main-btn';
+        equipBtn.textContent = 'EQUIP!';
+        equipBtn.addEventListener('click', () => this.callbacks.onUnlockOrEquipDogSkin(activeSkin.id, false));
+        this.wardrobeActionRow.appendChild(equipBtn);
+      } else {
+        const unlockBtn = document.createElement('button');
+        unlockBtn.type = 'button';
+        unlockBtn.id = 'btn-wardrobe-action';
+        unlockBtn.dataset.skinId = activeSkin.id;
+        unlockBtn.className = `ci-btn ${affordable ? 'buy' : 'locked'} wardrobe-main-btn`;
+        unlockBtn.textContent = `UNLOCK ${activeSkin.costBones.toLocaleString()} 🦴`;
+        unlockBtn.disabled = !affordable;
+        unlockBtn.addEventListener('click', () => this.callbacks.onUnlockOrEquipDogSkin(activeSkin.id, false));
+        this.wardrobeActionRow.appendChild(unlockBtn);
+
+        if (activeSkin.allowTestUnlock) {
+          const testBtn = document.createElement('button');
+          testBtn.type = 'button';
+          testBtn.id = 'btn-wardrobe-test';
+          testBtn.dataset.skinId = activeSkin.id;
+          testBtn.className = 'stage-test-btn wardrobe-test-btn';
+          testBtn.textContent = '⚡ TEST';
+          testBtn.addEventListener('click', () => this.callbacks.onUnlockOrEquipDogSkin(activeSkin.id, true));
+          this.wardrobeActionRow.appendChild(testBtn);
+        }
+      }
+      return;
+    }
+
     for (const acc of ACCESSORIES) {
       const isSelected = acc.id === previewId;
       const isOwned = bank.unlocked.includes(acc.id);
@@ -2455,7 +2597,6 @@ export class HUD {
       this.wardrobeItemCost.className = `wardrobe-item-cost${affordable ? ' is-ready' : ' is-locked'}`;
     }
 
-    this.wardrobeActionRow.innerHTML = '';
     if (equipped) {
       const eqBtn = document.createElement('button');
       eqBtn.type = 'button';

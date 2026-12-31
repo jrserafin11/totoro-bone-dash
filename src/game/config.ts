@@ -13,6 +13,8 @@ import type {
   DirIndex,
   DogBreedDef,
   DogBreedId,
+  DogSkinDef,
+  DogSkinId,
   GameState,
   JunctionKind,
   LanePlatformInstance,
@@ -951,6 +953,89 @@ export function isDogBreedId(value: unknown): value is DogBreedId {
 
 export function getDogBreedDef(id: DogBreedId): DogBreedDef {
   return DOG_BREEDS.find((d) => d.id === id) ?? DOG_BREEDS[0];
+}
+
+export const DOG_SKINS: readonly DogSkinDef[] = [
+  {
+    id: 'classic',
+    name: 'Natural Coat',
+    icon: '🐾',
+    desc: "Each breed's iconic natural cartoon coat!",
+    costBones: 0,
+  },
+  {
+    id: 'dappled',
+    name: 'Dappled Spots',
+    icon: '🎨',
+    desc: 'Playful cream, chocolate & tan cartoon spots!',
+    costBones: 2000,
+    allowTestUnlock: true,
+  },
+  {
+    id: 'sweater',
+    name: 'Alpine Sweater',
+    icon: '🧶',
+    desc: 'Cozy red-and-cream striped knit winter sweater!',
+    costBones: 4500,
+    allowTestUnlock: true,
+  },
+  {
+    id: 'tuxedo',
+    name: 'Midnight Tux',
+    icon: '🤵',
+    desc: 'Sleek black tuxedo jacket & crisp white shirt front!',
+    costBones: 6500,
+    allowTestUnlock: true,
+  },
+  {
+    id: 'hotdog',
+    name: 'Hot Dog Bun',
+    icon: '🌭',
+    desc: 'Toasted cartoon bun with a bright wavy mustard squiggle!',
+    costBones: 8000,
+    allowTestUnlock: true,
+  },
+  {
+    id: 'nightswatch',
+    name: "Night's Watch Cloak",
+    icon: '🐺',
+    desc: 'Shaggy black wolf-fur cloak & dead-serious brooding face!',
+    costBones: 15000,
+    allowTestUnlock: true,
+  },
+  {
+    id: 'superhero',
+    name: 'Super-Pup Cape',
+    icon: '🦸',
+    desc: 'Royal-blue hero suit & fluttering red cartoon cape!',
+    costBones: 18000,
+    allowTestUnlock: true,
+  },
+  {
+    id: 'golden',
+    name: 'Solid Gold Legend',
+    icon: '🏆',
+    desc: 'Gleaming solid cartoon gold coat, ears & trophy tail!',
+    costBones: 30000,
+    allowTestUnlock: true,
+  },
+];
+
+export function isDogSkinId(value: unknown): value is DogSkinId {
+  return (
+    value === 'classic' ||
+    value === 'dappled' ||
+    value === 'sweater' ||
+    value === 'tuxedo' ||
+    value === 'hotdog' ||
+    value === 'nightswatch' ||
+    value === 'superhero' ||
+    value === 'golden'
+  );
+}
+
+export function getDogSkinDef(id: DogSkinId): DogSkinDef {
+  return DOG_SKINS.find((s) => s.id === id) ?? DOG_SKINS[0];
 }
 
 export const CONSUMABLE_IDS: readonly ConsumableId[] = ['battery', 'headstart', 'biscuit'];

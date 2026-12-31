@@ -13,7 +13,7 @@ import {
   SNAKE_SWIPE_THRESHOLD_PX,
   SNAKE_TARGET_BONES,
 } from '../game/config';
-import type { DogBreedId } from '../game/types';
+import type { DogBreedId, DogSkinId } from '../game/types';
 import type { MinigameHandle, MinigameModule, MinigameResult } from './MinigameHost';
 
 export interface MinigameBreedVisualStyle {
@@ -68,6 +68,8 @@ export type SnakeEndReason = 'none' | 'jackpot' | 'timeout' | 'wall_bonk' | 'sel
 export type SnakePhase = 'lead_in' | 'playing' | 'ended';
 
 export interface LongDogSnakeState {
+  breedId: DogBreedId;
+  skinId: DogSkinId;
   gridSize: number;
   segments: SnakeCell[];
   prevSegments: SnakeCell[];
@@ -203,7 +205,11 @@ export function spawnSnakeBone(
   return free[idx];
 }
 
-export function createLongDogSnakeState(rng: () => number = Math.random): LongDogSnakeState {
+export function createLongDogSnakeState(
+  rng: () => number = Math.random,
+  breedId: DogBreedId = 'dachshund',
+  skinId: DogSkinId = 'classic'
+): LongDogSnakeState {
   const midY = Math.floor(SNAKE_GRID_SIZE / 2);
   const startSegments: SnakeCell[] = [
     { x: 4, y: midY },
@@ -219,6 +225,8 @@ export function createLongDogSnakeState(rng: () => number = Math.random): LongDo
     : preferredBone;
 
   return {
+    breedId,
+    skinId,
     gridSize: SNAKE_GRID_SIZE,
     segments: startSegments.map((s) => ({ ...s })),
     prevSegments: startSegments.map((s) => ({ ...s })),
@@ -443,7 +451,11 @@ export function createLongDogSnakeMinigame(): MinigameModule {
           : isAlps
             ? '❄️ GLACIER ICE CAVE'
             : '⛏️ ACME GOLD MINE';
-      const state = createLongDogSnakeState();
+      const state = createLongDogSnakeState(
+        Math.random,
+        ctx.breedId ?? 'dachshund',
+        ctx.skinId ?? 'classic'
+      );
       const mult = Math.max(1, ctx.scoreMultiplier);
 
       const shell = document.createElement('div');
@@ -504,7 +516,20 @@ export function createLongDogSnakeMinigame(): MinigameModule {
       };
       resizeCanvas();
 
-      const breedStyle = getSnakeBreedStyle(ctx.breedId ?? 'dachshund');
+      const baseBreedStyle = getSnakeBreedStyle(ctx.breedId ?? 'dachshund');
+      const skinId: DogSkinId = state.skinId;
+      const breedStyle: MinigameBreedVisualStyle =
+        skinId === 'golden'
+          ? {
+              ...baseBreedStyle,
+              primary: '#ffd43b',
+              secondary: '#ffe97d',
+              accent: '#f59f00',
+              innerEar: '#f59f00',
+              muzzle: '#ffe97d',
+              paw: '#f59f00',
+            }
+          : baseBreedStyle;
       const sparkles: SparkleParticle[] = [];
       const popups: FloatingPopup[] = [];
       let paused = false;
@@ -1055,22 +1080,192 @@ export function createLongDogSnakeMinigame(): MinigameModule {
           }
           ctx2d.stroke();
         };
+
+        // Hot Dog Bun toasted flank edges beneath the stretched sausage dog!
+        if (skinId === 'hotdog') {
+          ctx2d.strokeStyle = '#18181b';
+          ctx2d.lineWidth = bodyW + 14;
+          strokeBodyPath();
+          ctx2d.strokeStyle = '#e59f4b';
+          ctx2d.lineWidth = bodyW + 9;
+          strokeBodyPath();
+          ctx2d.strokeStyle = '#f8d79b';
+          ctx2d.lineWidth = bodyW + 4;
+          strokeBodyPath();
+        }
+
         ctx2d.strokeStyle = '#18181b';
         ctx2d.lineWidth = bodyW + 6;
         strokeBodyPath();
 
-        ctx2d.strokeStyle = breedStyle.primary;
-        ctx2d.lineWidth = bodyW;
-        strokeBodyPath();
+        if (skinId === 'tuxedo') {
+          ctx2d.strokeStyle = '#1b1c22';
+          ctx2d.lineWidth = bodyW;
+          strokeBodyPath();
+          ctx2d.strokeStyle = '#2d303c';
+          ctx2d.lineWidth = bodyW * 0.42;
+          strokeBodyPath();
+        } else if (skinId === 'nightswatch') {
+          ctx2d.strokeStyle = '#14161c';
+          ctx2d.lineWidth = bodyW + 2;
+          strokeBodyPath();
+          ctx2d.strokeStyle = '#252a36';
+          ctx2d.lineWidth = bodyW * 0.56;
+          strokeBodyPath();
+        } else if (skinId === 'superhero') {
+          ctx2d.strokeStyle = '#1d4ed8';
+          ctx2d.lineWidth = bodyW;
+          strokeBodyPath();
+          ctx2d.strokeStyle = '#e63946';
+          ctx2d.lineWidth = bodyW * 0.48;
+          strokeBodyPath();
+        } else {
+          ctx2d.strokeStyle = breedStyle.primary;
+          ctx2d.lineWidth = bodyW;
+          strokeBodyPath();
 
-        ctx2d.strokeStyle = breedStyle.secondary;
-        ctx2d.lineWidth = bodyW * 0.34;
-        strokeBodyPath();
+          ctx2d.strokeStyle = breedStyle.secondary;
+          ctx2d.lineWidth = bodyW * 0.34;
+          strokeBodyPath();
 
-        // Subtle accent belly highlight stripe
-        ctx2d.strokeStyle = breedStyle.accent;
-        ctx2d.lineWidth = bodyW * 0.12;
-        strokeBodyPath();
+          // Subtle accent belly highlight stripe
+          ctx2d.strokeStyle = breedStyle.accent;
+          ctx2d.lineWidth = bodyW * 0.12;
+          strokeBodyPath();
+        }
+
+        // Per-segment skin details along the stretched torso (zero extra paws!)
+        if (skinId === 'sweater') {
+          for (let i = points.length - 1; i >= 1; i--) {
+            const p0 = points[i];
+            const p1 = points[i - 1];
+            const mx = (p0.x + p1.x) * 0.5;
+            const my = (p0.y + p1.y) * 0.5;
+            const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+            ctx2d.save();
+            ctx2d.translate(mx, my);
+            ctx2d.rotate(ang);
+            ctx2d.fillStyle = i % 2 === 0 ? '#d62828' : '#fff8e7';
+            ctx2d.fillRect(-tile * 0.24, -bodyW * 0.48, tile * 0.48, bodyW * 0.96);
+            ctx2d.restore();
+          }
+        } else if (skinId === 'dappled') {
+          const spotPalette = ['#fff3d6', '#5c3a21', '#d98236'];
+          for (let i = 1; i < points.length; i++) {
+            const p = points[i];
+            ctx2d.fillStyle = spotPalette[i % spotPalette.length];
+            ctx2d.beginPath();
+            ctx2d.ellipse(
+              p.x + (i % 2 === 0 ? -1 : 1) * tile * 0.08,
+              p.y + (i % 3 === 0 ? -1 : 1) * tile * 0.07,
+              tile * 0.14,
+              tile * 0.1,
+              i * 0.7,
+              0,
+              Math.PI * 2
+            );
+            ctx2d.fill();
+          }
+        } else if (skinId === 'hotdog') {
+          // Bright wavy yellow cartoon mustard squiggle down the entire stretched back!
+          ctx2d.strokeStyle = '#18181b';
+          ctx2d.lineWidth = Math.max(4, bodyW * 0.28);
+          ctx2d.beginPath();
+          let started = false;
+          for (let i = points.length - 1; i >= 1; i--) {
+            const p0 = points[i];
+            const p1 = points[i - 1];
+            const dx = p1.x - p0.x;
+            const dy = p1.y - p0.y;
+            const len = Math.max(1e-4, Math.hypot(dx, dy));
+            const nx = -dy / len;
+            const ny = dx / len;
+            for (let s = 0; s < 4; s++) {
+              const f = s / 4;
+              const phase = (i + f) * Math.PI * 2.1;
+              const off = Math.sin(phase) * bodyW * 0.22;
+              const wx = p0.x + dx * f + nx * off;
+              const wy = p0.y + dy * f + ny * off;
+              if (!started) {
+                ctx2d.moveTo(wx, wy);
+                started = true;
+              } else {
+                ctx2d.lineTo(wx, wy);
+              }
+            }
+          }
+          ctx2d.stroke();
+          ctx2d.strokeStyle = '#ffd43b';
+          ctx2d.lineWidth = Math.max(2.5, bodyW * 0.18);
+          ctx2d.stroke();
+        } else if (skinId === 'tuxedo' && points.length >= 2) {
+          const sh = points[1];
+          const ang = Math.atan2(points[0].y - sh.y, points[0].x - sh.x);
+          ctx2d.save();
+          ctx2d.translate(sh.x, sh.y);
+          ctx2d.rotate(ang);
+          ctx2d.fillStyle = '#ffffff';
+          ctx2d.strokeStyle = '#18181b';
+          ctx2d.lineWidth = 1.8;
+          ctx2d.beginPath();
+          ctx2d.moveTo(tile * 0.18, -bodyW * 0.26);
+          ctx2d.lineTo(-tile * 0.14, 0);
+          ctx2d.lineTo(tile * 0.18, bodyW * 0.26);
+          ctx2d.closePath();
+          ctx2d.fill();
+          ctx2d.stroke();
+          ctx2d.restore();
+        } else if (skinId === 'superhero' && points.length >= 2) {
+          const sh = points[1];
+          const ang = Math.atan2(points[0].y - sh.y, points[0].x - sh.x);
+          ctx2d.save();
+          ctx2d.translate(sh.x, sh.y);
+          ctx2d.rotate(ang);
+          ctx2d.fillStyle = '#e63946';
+          ctx2d.strokeStyle = '#18181b';
+          ctx2d.lineWidth = 2.0;
+          const flutter = Math.sin(animTime * 16) * tile * 0.08;
+          ctx2d.beginPath();
+          ctx2d.moveTo(tile * 0.12, -bodyW * 0.44);
+          ctx2d.lineTo(-tile * 0.56, -bodyW * 0.56 + flutter);
+          ctx2d.lineTo(-tile * 0.56, bodyW * 0.56 + flutter);
+          ctx2d.lineTo(tile * 0.12, bodyW * 0.44);
+          ctx2d.closePath();
+          ctx2d.fill();
+          ctx2d.stroke();
+          ctx2d.fillStyle = '#ffd43b';
+          for (const sy of [-1, 1]) {
+            ctx2d.beginPath();
+            ctx2d.arc(tile * 0.12, sy * bodyW * 0.34, tile * 0.07, 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+          }
+          ctx2d.restore();
+        } else if (skinId === 'nightswatch' && points.length >= 2) {
+          // Shaggy layered black wolf-fur mantle collar behind head!
+          const sh = points[1];
+          const ang = Math.atan2(points[0].y - sh.y, points[0].x - sh.x);
+          ctx2d.save();
+          ctx2d.translate(sh.x, sh.y);
+          ctx2d.rotate(ang);
+          ctx2d.fillStyle = '#1e2430';
+          ctx2d.strokeStyle = '#09090b';
+          ctx2d.lineWidth = 2.2;
+          for (let i = -3; i <= 3; i++) {
+            const ry = i * (bodyW * 0.18);
+            const r = tile * (i % 2 === 0 ? 0.17 : 0.135);
+            ctx2d.beginPath();
+            ctx2d.arc(tile * 0.10, ry, r, 0, Math.PI * 2);
+            ctx2d.fill();
+            ctx2d.stroke();
+          }
+          ctx2d.fillStyle = '#94a3b8';
+          ctx2d.beginPath();
+          ctx2d.arc(tile * 0.14, 0, tile * 0.065, 0, Math.PI * 2);
+          ctx2d.fill();
+          ctx2d.stroke();
+          ctx2d.restore();
+        }
         ctx2d.restore();
 
         // Expressive breed-matched head
@@ -1081,7 +1276,7 @@ export function createLongDogSnakeMinigame(): MinigameModule {
             Math.abs(state.segments[0].y - state.bone.y) <=
             3;
         const isBonked = state.endReason === 'wall_bonk' || state.endReason === 'self_bonk';
-        const showTongue = (nearBone || happyTongueTimer > 0) && !isBonked;
+        const showTongue = (nearBone || happyTongueTimer > 0) && !isBonked && skinId !== 'nightswatch';
 
         ctx2d.save();
         ctx2d.translate(head.x, head.y);
@@ -1203,12 +1398,32 @@ export function createLongDogSnakeMinigame(): MinigameModule {
         ctx2d.arc(noseX - tile * 0.02, -tile * 0.028, tile * 0.025, 0, Math.PI * 2);
         ctx2d.fill();
 
-        // Breed eyebrows
-        ctx2d.fillStyle = breedStyle.secondary;
-        for (const side of [-1, 1]) {
-          ctx2d.beginPath();
-          ctx2d.ellipse(-tile * 0.04, side * tile * 0.16, tile * 0.075, tile * 0.045, 0, 0, Math.PI * 2);
-          ctx2d.fill();
+        // Breed eyebrows (overridden into dead-serious brooding V-brows on Night's Watch!)
+        if (skinId === 'nightswatch' && !isBonked) {
+          ctx2d.strokeStyle = '#18181b';
+          ctx2d.lineWidth = Math.max(3.4, tile * 0.11);
+          ctx2d.lineCap = 'round';
+          for (const side of [-1, 1]) {
+            ctx2d.beginPath();
+            ctx2d.moveTo(tile * 0.02, side * tile * 0.25);
+            ctx2d.lineTo(tile * 0.16, side * tile * 0.07);
+            ctx2d.stroke();
+          }
+          ctx2d.strokeStyle = '#475569';
+          ctx2d.lineWidth = Math.max(1.4, tile * 0.045);
+          for (const side of [-1, 1]) {
+            ctx2d.beginPath();
+            ctx2d.moveTo(tile * 0.02, side * tile * 0.25);
+            ctx2d.lineTo(tile * 0.16, side * tile * 0.07);
+            ctx2d.stroke();
+          }
+        } else {
+          ctx2d.fillStyle = breedStyle.secondary;
+          for (const side of [-1, 1]) {
+            ctx2d.beginPath();
+            ctx2d.ellipse(-tile * 0.04, side * tile * 0.16, tile * 0.075, tile * 0.045, 0, 0, Math.PI * 2);
+            ctx2d.fill();
+          }
         }
 
         // Cartoon eyes (spiral X's when bonked, Husky ice-blue iris when equipped)

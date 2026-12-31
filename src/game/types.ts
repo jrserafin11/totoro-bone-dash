@@ -87,9 +87,30 @@ export interface DogBreedDef {
   eyeIrisColor?: string;
 }
 
+export type DogSkinId =
+  | 'classic'
+  | 'dappled'
+  | 'sweater'
+  | 'tuxedo'
+  | 'hotdog'
+  | 'nightswatch'
+  | 'superhero'
+  | 'golden';
+
+export interface DogSkinDef {
+  id: DogSkinId;
+  name: string;
+  icon: string;
+  desc: string;
+  costBones: number;
+  allowTestUnlock?: boolean;
+}
+
 export interface DogRosterProfile {
   unlocked: DogBreedId[];
   equipped: DogBreedId;
+  unlockedSkins: DogSkinId[];
+  equippedSkin: DogSkinId;
 }
 
 export interface TreatBank {
@@ -571,6 +592,7 @@ export interface HudSnapshot {
   dogRoster: DogRosterProfile;
   previewBreedId: DogBreedId;
   previewAccessoryId: AccessoryId;
+  previewSkinId: DogSkinId;
   wardrobeRunPreview: boolean;
   wardrobeCameraView: WardrobeCameraView;
   canAffordAnyDog: boolean;

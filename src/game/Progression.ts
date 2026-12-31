@@ -2,12 +2,15 @@ import {
   ACCESSORIES,
   CONSUMABLE_IDS,
   DOG_BREEDS,
+  DOG_SKINS,
   getAccessoryDef,
   getConsumablePackCost,
   getDogBreedDef,
+  getDogSkinDef,
   getPowerUpDef,
   getPowerUpgradeCost,
   isDogBreedId,
+  isDogSkinId,
   PLAYABLE_BIOMES,
   POWER_MAX_LEVEL,
   POWER_UPS,
@@ -24,6 +27,7 @@ import type {
   ConsumablePackQty,
   DogBreedId,
   DogRosterProfile,
+  DogSkinId,
   MissionKind,
   MissionProgressState,
   PowerLoadoutProfile,
@@ -846,13 +850,20 @@ export function createDefaultDogRosterProfile(): DogRosterProfile {
   return {
     unlocked: ['dachshund'],
     equipped: 'dachshund',
+    unlockedSkins: ['classic'],
+    equippedSkin: 'classic',
   };
 }
 
 export function normalizeDogRosterProfile(raw: unknown): DogRosterProfile {
   const fallback = createDefaultDogRosterProfile();
   if (!raw || typeof raw !== 'object') return fallback;
-  const candidate = raw as { unlocked?: unknown; equipped?: unknown };
+  const candidate = raw as {
+    unlocked?: unknown;
+    equipped?: unknown;
+    unlockedSkins?: unknown;
+    equippedSkin?: unknown;
+  };
   const unlockedSet = new Set<DogBreedId>(['dachshund']);
   if (Array.isArray(candidate.unlocked)) {
     for (const item of candidate.unlocked) {
@@ -866,7 +877,22 @@ export function normalizeDogRosterProfile(raw: unknown): DogRosterProfile {
     isDogBreedId(candidate.equipped) && unlockedSet.has(candidate.equipped)
       ? candidate.equipped
       : 'dachshund';
-  return { unlocked, equipped };
+
+  const unlockedSkinsSet = new Set<DogSkinId>(['classic']);
+  if (Array.isArray(candidate.unlockedSkins)) {
+    for (const item of candidate.unlockedSkins) {
+      if (isDogSkinId(item)) {
+        unlockedSkinsSet.add(item);
+      }
+    }
+  }
+  const unlockedSkins = DOG_SKINS.map((s) => s.id).filter((id) => unlockedSkinsSet.has(id));
+  const equippedSkin =
+    isDogSkinId(candidate.equippedSkin) && unlockedSkinsSet.has(candidate.equippedSkin)
+      ? candidate.equippedSkin
+      : 'classic';
+
+  return { unlocked, equipped, unlockedSkins, equippedSkin };
 }
 
 export function loadDogRosterProfile(): DogRosterProfile {
@@ -916,7 +942,12 @@ export function unlockDogBreedInProfile(
   const unlocked = DOG_BREEDS.map((d) => d.id).filter((id) => unlockedSet.has(id));
   return {
     ok: true,
-    profile: { unlocked, equipped: breedId },
+    profile: {
+      unlocked,
+      equipped: breedId,
+      unlockedSkins: [...profile.unlockedSkins],
+      equippedSkin: profile.equippedSkin,
+    },
     bonesSpent: instantTest ? 0 : def.costBones,
   };
 }
@@ -933,6 +964,59 @@ export function equipDogBreedInProfile(
     profile: {
       unlocked: [...profile.unlocked],
       equipped: breedId,
+      unlockedSkins: [...profile.unlockedSkins],
+      equippedSkin: profile.equippedSkin,
+    },
+  };
+}
+
+export function unlockDogSkinInProfile(
+  profile: DogRosterProfile,
+  skinId: DogSkinId,
+  bankedBones: number,
+  instantTest = false
+): DogUnlockResult {
+  if (profile.unlockedSkins.includes(skinId)) {
+    return { ok: false, profile, bonesSpent: 0, reason: 'already_unlocked' };
+  }
+  const def = getDogSkinDef(skinId);
+  if (instantTest) {
+    if (!def.allowTestUnlock) {
+      return { ok: false, profile, bonesSpent: 0, reason: 'insufficient_bones' };
+    }
+  } else if (bankedBones < def.costBones) {
+    return { ok: false, profile, bonesSpent: 0, reason: 'insufficient_bones' };
+  }
+  const unlockedSkinsSet = new Set<DogSkinId>(profile.unlockedSkins);
+  unlockedSkinsSet.add('classic');
+  unlockedSkinsSet.add(skinId);
+  const unlockedSkins = DOG_SKINS.map((s) => s.id).filter((id) => unlockedSkinsSet.has(id));
+  return {
+    ok: true,
+    profile: {
+      unlocked: [...profile.unlocked],
+      equipped: profile.equipped,
+      unlockedSkins,
+      equippedSkin: skinId,
+    },
+    bonesSpent: instantTest ? 0 : def.costBones,
+  };
+}
+
+export function equipDogSkinInProfile(
+  profile: DogRosterProfile,
+  skinId: DogSkinId
+): { ok: boolean; profile: DogRosterProfile } {
+  if (!profile.unlockedSkins.includes(skinId)) {
+    return { ok: false, profile };
+  }
+  return {
+    ok: true,
+    profile: {
+      unlocked: [...profile.unlocked],
+      equipped: profile.equipped,
+      unlockedSkins: [...profile.unlockedSkins],
+      equippedSkin: skinId,
     },
   };
 }
@@ -992,14 +1076,31 @@ export function unlockOrEquipAccessoryInBank(
   };
 }
 
-export function canAffordAnyAccessory(bank: TreatBank): boolean {
-  return ACCESSORIES.some(
+export function canAffordAnyDogSkin(
+  bank: TreatBank,
+  dogRoster: DogRosterProfile
+): boolean {
+  return DOG_SKINS.some(
+    (s) =>
+      !dogRoster.unlockedSkins.includes(s.id) &&
+      s.costBones > 0 &&
+      bank.bones >= s.costBones
+  );
+}
+
+export function canAffordAnyAccessory(
+  bank: TreatBank,
+  dogRoster?: DogRosterProfile
+): boolean {
+  const hasHat = ACCESSORIES.some(
     (a) =>
       !bank.unlocked.includes(a.id) &&
       bank.bones >= a.costBones &&
       bank.chickens >= a.costChickens &&
       bank.salmon >= a.costSalmon
   );
+  if (hasHat) return true;
+  return dogRoster ? canAffordAnyDogSkin(bank, dogRoster) : false;
 }
 
 export function canAffordAnyDogBreed(
@@ -1018,7 +1119,7 @@ export function canAffordAnyClosetItem(
   bank: TreatBank,
   dogRoster: DogRosterProfile
 ): boolean {
-  return canAffordAnyAccessory(bank) || canAffordAnyDogBreed(bank, dogRoster);
+  return canAffordAnyAccessory(bank, dogRoster) || canAffordAnyDogBreed(bank, dogRoster);
 }
 
 

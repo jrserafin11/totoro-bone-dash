@@ -1,4 +1,5 @@
 import './styles/main.css';
+import { isDogSkinId } from './game/config';
 import { GameEngine } from './game/GameEngine';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
@@ -13,6 +14,8 @@ const engine = new GameEngine(canvas, hudRoot);
 if (import.meta.env.DEV) {
   const params = new URLSearchParams(window.location.search);
   const devStageRaw = params.get('devMinigame');
+  const devSkinRaw = params.get('devSkin');
+  const devSkin = isDogSkinId(devSkinRaw) ? devSkinRaw : undefined;
   if (devStageRaw) {
     const [stagePart, mgSuffix] = devStageRaw.split(':');
     const devMgRaw = mgSuffix ?? params.get('mg');
@@ -30,9 +33,9 @@ if (import.meta.env.DEV) {
       stagePart === 'alley' ||
       stagePart === 'alps'
     ) {
-      window.setTimeout(() => engine.triggerDevMinigame(stagePart, resolvedMgId), 120);
+      window.setTimeout(() => engine.triggerDevMinigame(stagePart, resolvedMgId, devSkin), 120);
     } else if (stagePart === 'bazooka') {
-      window.setTimeout(() => engine.triggerDevMinigame('park', 'bone_bazooka_blast'), 120);
+      window.setTimeout(() => engine.triggerDevMinigame('park', 'bone_bazooka_blast', devSkin), 120);
     }
   }
   const devContinue = params.get('devContinue');
