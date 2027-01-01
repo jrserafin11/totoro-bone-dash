@@ -54,6 +54,8 @@ export type AccessoryId =
   | 'shades'
   | 'chef';
 
+export type AccessoryEarMode = 'normal' | 'tucked' | 'cutout';
+
 export type WardrobeFidgetKind = 'none' | 'sit_wag' | 'tail_chase' | 'paw_tap' | 'ear_shake';
 
 export type WardrobeCameraView = 'front' | 'back';

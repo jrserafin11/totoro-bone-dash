@@ -7,7 +7,13 @@ import {
   lerp,
   smoothBlend,
 } from '../game/config';
-import type { AccessoryId, DogBreedId, DogSkinId, WardrobeFidgetKind } from '../game/types';
+import type {
+  AccessoryEarMode,
+  AccessoryId,
+  DogBreedId,
+  DogSkinId,
+  WardrobeFidgetKind,
+} from '../game/types';
 import {
   addCartoonOutline,
   createContactShadowTexture,
@@ -22,6 +28,26 @@ export type TotoroMood = 'happy' | 'excited' | 'nervous' | 'panicked';
 
 type BreedEarStyle = 'floppy' | 'upright' | 'bat';
 type BreedTailStyle = 'rat' | 'nub' | 'donut' | 'stub' | 'plume';
+type NonNoneAccessoryId = Exclude<AccessoryId, 'none'>;
+
+interface AccessoryFitTransform {
+  pos: [number, number, number];
+  scale: [number, number, number];
+  rot?: [number, number, number];
+}
+
+export function resolveBreedAccessoryEarMode(
+  breedId: DogBreedId,
+  accessoryId: AccessoryId
+): AccessoryEarMode {
+  if (accessoryId === 'cowboy' || accessoryId === 'fedora') {
+    return breedId === 'husky' || breedId === 'shiba' ? 'cutout' : 'tucked';
+  }
+  if (accessoryId === 'beanie' || accessoryId === 'chef') {
+    return 'tucked';
+  }
+  return 'normal';
+}
 
 interface Breed3DSpec {
   earStyle: BreedEarStyle;
@@ -64,20 +90,15 @@ interface Breed3DSpec {
   noseGlintPos: [number, number, number];
   earOffset: [number, number, number];
   earScale: [number, number, number];
+  tuckedEarOffset: [number, number, number];
+  tuckedFoldZ: number;
+  cutoutEarOffset: [number, number, number];
+  cutoutHolePos: {
+    cowboy: [number, number, number];
+    fedora: [number, number, number];
+  };
   tailPos: [number, number, number];
-  bandanaPos: [number, number, number];
-  bandanaScale: [number, number, number];
-  bowtiePos: [number, number, number];
-  gogglesPos: [number, number, number];
-  gogglesScale: number;
-  propellerPos: [number, number, number];
-  propellerScale: number;
-  crownPos: [number, number, number];
-  crownScale: number;
-  hatPos: [number, number, number];
-  hatScale: number;
-  shadesPos: [number, number, number];
-  shadesScale: number;
+  accessoryFits: Record<NonNoneAccessoryId, AccessoryFitTransform>;
   rocketPos: [number, number, number];
   rocketScale: [number, number, number];
   skinTorsoPos: [number, number, number];
@@ -123,20 +144,26 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     noseGlintPos: [-0.022, 0.022, -0.525],
     earOffset: [0.22, 0.12, 0.03],
     earScale: [1, 1, 1],
+    tuckedEarOffset: [0.028, -0.032, 0.008],
+    tuckedFoldZ: 0.26,
+    cutoutEarOffset: [0, 0, 0],
+    cutoutHolePos: {
+      cowboy: [0.16, 0.02, 0.03],
+      fedora: [0.16, 0.02, 0.03],
+    },
     tailPos: [0, 0.46, 0.63],
-    bandanaPos: [0, 0, 0],
-    bandanaScale: [1, 1, 1],
-    bowtiePos: [0, 0.45, -0.57],
-    gogglesPos: [0, 0, 0],
-    gogglesScale: 1,
-    propellerPos: [0, 0.22, -0.02],
-    propellerScale: 1,
-    crownPos: [0.03, 0.24, -0.02],
-    crownScale: 1,
-    hatPos: [0, 0.225, -0.015],
-    hatScale: 1.0,
-    shadesPos: [0, 0.074, -0.258],
-    shadesScale: 1.0,
+    accessoryFits: {
+      bandana: { pos: [0, 0.56, -0.39], scale: [1.0, 1.0, 1.0] },
+      bowtie: { pos: [0, 0.45, -0.585], scale: [1.0, 1.0, 1.0] },
+      goggles: { pos: [0, 0.0, -0.01], scale: [1.02, 1.0, 1.02] },
+      propeller: { pos: [0, 0.215, -0.02], scale: [1.0, 1.0, 1.0] },
+      crown: { pos: [0.025, 0.24, -0.018], scale: [1.0, 1.0, 1.0], rot: [0, 0, -0.14] },
+      cowboy: { pos: [0, 0.228, -0.012], scale: [1.02, 0.98, 1.02], rot: [0.05, 0, 0] },
+      fedora: { pos: [0, 0.224, -0.012], scale: [1.02, 0.98, 1.02], rot: [0.06, 0, 0] },
+      beanie: { pos: [0, 0.205, -0.008], scale: [1.02, 0.98, 1.04], rot: [0.07, 0, 0] },
+      shades: { pos: [0, 0.074, -0.308], scale: [1.06, 1.02, 1.0] },
+      chef: { pos: [0, 0.218, -0.010], scale: [1.02, 0.98, 1.02], rot: [0.05, 0, 0] },
+    },
     rocketPos: [0, 0, 0],
     rocketScale: [1, 1, 1],
     skinTorsoPos: [0, 0.42, 0.05],
@@ -181,20 +208,26 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     noseGlintPos: [-0.018, 0.016, -0.435],
     earOffset: [0.18, 0.17, 0.02],
     earScale: [1.18, 1.16, 1.06],
+    tuckedEarOffset: [0.075, -0.058, 0.005],
+    tuckedFoldZ: 1.06,
+    cutoutEarOffset: [0, 0, 0],
+    cutoutHolePos: {
+      cowboy: [0.16, 0.02, 0.03],
+      fedora: [0.16, 0.02, 0.03],
+    },
     tailPos: [0, 0.46, 0.56],
-    bandanaPos: [0, 0.0, 0.06],
-    bandanaScale: [1.20, 1.0, 1.08],
-    bowtiePos: [0, 0.45, -0.52],
-    gogglesPos: [0, 0.01, 0.01],
-    gogglesScale: 1.06,
-    propellerPos: [0, 0.22, -0.02],
-    propellerScale: 0.94,
-    crownPos: [0, 0.24, -0.01],
-    crownScale: 0.92,
-    hatPos: [0, 0.23, -0.01],
-    hatScale: 0.94,
-    shadesPos: [0, 0.074, -0.252],
-    shadesScale: 1.03,
+    accessoryFits: {
+      bandana: { pos: [0, 0.55, -0.38], scale: [1.24, 1.06, 1.24] },
+      bowtie: { pos: [0, 0.46, -0.638], scale: [1.06, 1.04, 1.04] },
+      goggles: { pos: [0, 0.008, -0.012], scale: [1.08, 1.02, 1.02] },
+      propeller: { pos: [0, 0.215, -0.026], scale: [0.80, 0.90, 0.82] },
+      crown: { pos: [0, 0.238, -0.014], scale: [0.84, 0.92, 0.84], rot: [0, 0, 0] },
+      cowboy: { pos: [0, 0.228, -0.008], scale: [1.06, 0.96, 1.00], rot: [0.06, 0, 0] },
+      fedora: { pos: [0, 0.226, -0.008], scale: [1.06, 0.96, 1.00], rot: [0.07, 0, 0] },
+      beanie: { pos: [0, 0.206, -0.006], scale: [1.08, 0.96, 1.02], rot: [0.07, 0, 0] },
+      shades: { pos: [0, 0.075, -0.304], scale: [1.14, 1.02, 1.0] },
+      chef: { pos: [0, 0.218, -0.006], scale: [1.06, 0.96, 1.00], rot: [0.05, 0, 0] },
+    },
     rocketPos: [0, 0.05, 0.02],
     rocketScale: [1.16, 1.0, 0.90],
     skinTorsoPos: [0, 0.41, 0.03],
@@ -239,20 +272,26 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     noseGlintPos: [-0.016, 0.010, -0.445],
     earOffset: [0.165, 0.18, 0.03],
     earScale: [1.00, 1.00, 1.00],
+    tuckedEarOffset: [0.068, -0.048, 0.005],
+    tuckedFoldZ: 1.22,
+    cutoutEarOffset: [0.022, 0.016, 0.000],
+    cutoutHolePos: {
+      cowboy: [0.184, 0.022, 0.026],
+      fedora: [0.180, 0.022, 0.022],
+    },
     tailPos: [0, 0.60, 0.46],
-    bandanaPos: [0, 0.11, 0.12],
-    bandanaScale: [1.02, 1.0, 1.0],
-    bowtiePos: [0, 0.56, -0.46],
-    gogglesPos: [0, 0.01, 0.02],
-    gogglesScale: 1.04,
-    propellerPos: [0, 0.23, -0.01],
-    propellerScale: 0.92,
-    crownPos: [0, 0.25, -0.01],
-    crownScale: 0.92,
-    hatPos: [0, 0.235, -0.01],
-    hatScale: 0.93,
-    shadesPos: [0, 0.074, -0.250],
-    shadesScale: 1.01,
+    accessoryFits: {
+      bandana: { pos: [0, 0.65, -0.31], scale: [1.08, 1.02, 1.12] },
+      bowtie: { pos: [0, 0.55, -0.548], scale: [1.0, 1.0, 1.0] },
+      goggles: { pos: [0, 0.008, -0.010], scale: [1.08, 1.02, 0.98] },
+      propeller: { pos: [0, 0.224, -0.026], scale: [0.80, 0.88, 0.82] },
+      crown: { pos: [0, 0.244, -0.016], scale: [0.84, 0.90, 0.84], rot: [0, 0, 0] },
+      cowboy: { pos: [0, 0.228, -0.012], scale: [1.04, 0.94, 0.96], rot: [0.06, 0, 0] },
+      fedora: { pos: [0, 0.226, -0.010], scale: [1.04, 0.94, 0.98], rot: [0.06, 0, 0] },
+      beanie: { pos: [0, 0.205, -0.006], scale: [1.06, 0.96, 1.00], rot: [0.07, 0, 0] },
+      shades: { pos: [0, 0.075, -0.304], scale: [1.14, 1.02, 1.0] },
+      chef: { pos: [0, 0.218, -0.008], scale: [1.05, 0.96, 0.98], rot: [0.05, 0, 0] },
+    },
     rocketPos: [0, 0.10, 0.02],
     rocketScale: [0.98, 1.0, 0.80],
     skinTorsoPos: [0, 0.53, 0.02],
@@ -299,20 +338,26 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     noseGlintPos: [-0.022, 0.008, -0.332],
     earOffset: [0.22, 0.19, 0.02],
     earScale: [1.26, 1.24, 1.08],
+    tuckedEarOffset: [0.068, -0.068, 0.005],
+    tuckedFoldZ: 1.20,
+    cutoutEarOffset: [0, 0, 0],
+    cutoutHolePos: {
+      cowboy: [0.16, 0.02, 0.03],
+      fedora: [0.16, 0.02, 0.03],
+    },
     tailPos: [0, 0.46, 0.42],
-    bandanaPos: [0, 0.04, 0.17],
-    bandanaScale: [1.28, 1.0, 1.04],
-    bowtiePos: [0, 0.49, -0.42],
-    gogglesPos: [0, 0.01, 0.03],
-    gogglesScale: 1.14,
-    propellerPos: [0, 0.25, -0.01],
-    propellerScale: 0.94,
-    crownPos: [0, 0.26, -0.01],
-    crownScale: 0.94,
-    hatPos: [0, 0.255, -0.005],
-    hatScale: 0.98,
-    shadesPos: [0, 0.074, -0.238],
-    shadesScale: 1.12,
+    accessoryFits: {
+      bandana: { pos: [0, 0.58, -0.26], scale: [1.34, 1.06, 1.20] },
+      bowtie: { pos: [0, 0.49, -0.515], scale: [1.08, 1.06, 1.04] },
+      goggles: { pos: [0, 0.025, -0.02], scale: [1.14, 1.02, 0.96] },
+      propeller: { pos: [0, 0.242, -0.022], scale: [0.90, 0.94, 0.86] },
+      crown: { pos: [0, 0.262, -0.012], scale: [0.92, 0.94, 0.86], rot: [0, 0, 0] },
+      cowboy: { pos: [0, 0.252, -0.006], scale: [1.10, 0.96, 0.96], rot: [0.05, 0, 0] },
+      fedora: { pos: [0, 0.248, -0.006], scale: [1.10, 0.96, 0.96], rot: [0.06, 0, 0] },
+      beanie: { pos: [0, 0.244, -0.004], scale: [1.16, 0.96, 1.04], rot: [0.05, 0, 0] },
+      shades: { pos: [0, 0.082, -0.302], scale: [1.26, 1.04, 0.98] },
+      chef: { pos: [0, 0.242, -0.005], scale: [1.10, 0.96, 0.96], rot: [0.04, 0, 0] },
+    },
     rocketPos: [0, 0.07, 0.03],
     rocketScale: [1.24, 1.0, 0.74],
     skinTorsoPos: [0, 0.45, 0.02],
@@ -357,20 +402,26 @@ const BREED_3D_SPECS: Record<DogBreedId, Breed3DSpec> = {
     noseGlintPos: [-0.020, 0.016, -0.488],
     earOffset: [0.145, 0.21, 0.03],
     earScale: [1.02, 1.24, 1.02],
+    tuckedEarOffset: [0.088, -0.078, 0.005],
+    tuckedFoldZ: 1.38,
+    cutoutEarOffset: [0.036, -0.012, -0.008],
+    cutoutHolePos: {
+      cowboy: [0.186, 0.022, 0.020],
+      fedora: [0.184, 0.022, 0.018],
+    },
     tailPos: [0, 0.61, 0.56],
-    bandanaPos: [0, 0.12, 0.05],
-    bandanaScale: [1.08, 1.0, 1.04],
-    bowtiePos: [0, 0.58, -0.52],
-    gogglesPos: [0, 0.01, 0.01],
-    gogglesScale: 1.04,
-    propellerPos: [0, 0.23, -0.02],
-    propellerScale: 0.94,
-    crownPos: [0, 0.25, -0.01],
-    crownScale: 0.92,
-    hatPos: [0, 0.24, -0.015],
-    hatScale: 0.94,
-    shadesPos: [0, 0.074, -0.258],
-    shadesScale: 1.02,
+    accessoryFits: {
+      bandana: { pos: [0, 0.68, -0.38], scale: [1.22, 1.08, 1.26] },
+      bowtie: { pos: [0, 0.59, -0.638], scale: [1.04, 1.04, 1.04] },
+      goggles: { pos: [0, 0.010, -0.014], scale: [1.05, 1.02, 1.04] },
+      propeller: { pos: [0, 0.236, -0.034], scale: [0.74, 0.84, 0.78] },
+      crown: { pos: [0, 0.258, -0.018], scale: [0.76, 0.86, 0.78], rot: [0, 0, 0] },
+      cowboy: { pos: [0, 0.238, -0.015], scale: [1.02, 0.96, 1.04], rot: [0.06, 0, 0] },
+      fedora: { pos: [0, 0.234, -0.012], scale: [1.02, 0.96, 1.04], rot: [0.07, 0, 0] },
+      beanie: { pos: [0, 0.214, -0.008], scale: [1.05, 0.98, 1.04], rot: [0.08, 0, 0] },
+      shades: { pos: [0, 0.076, -0.308], scale: [1.10, 1.02, 1.0] },
+      chef: { pos: [0, 0.226, -0.010], scale: [1.03, 0.96, 1.04], rot: [0.06, 0, 0] },
+    },
     rocketPos: [0, 0.14, 0.02],
     rocketScale: [1.04, 1.0, 0.90],
     skinTorsoPos: [0, 0.55, 0.03],
@@ -482,8 +533,13 @@ export class Totoro {
 
   // 3D Cosmetic Accessories
   private readonly accessoryGroups = new Map<AccessoryId, THREE.Group>();
+  private readonly hatEarCutoutGroups: Partial<Record<'cowboy' | 'fedora', THREE.Group>> = {};
+  private readonly hatEarCutoutHolders: Partial<
+    Record<'cowboy' | 'fedora', [THREE.Group, THREE.Group]>
+  > = {};
   private readonly propellerRotor: THREE.Group;
   private currentAccessory: AccessoryId = 'none';
+  private currentEarMode: AccessoryEarMode = 'normal';
 
   // 3D Universal Dog Skins (mix-and-matchable with all 5 breeds & 11 hats)
   private readonly skinGroups = new Map<DogSkinId, THREE.Group>();
@@ -1867,36 +1923,116 @@ export class Totoro {
     const blueMat = getToonMaterial(0x2f80ed);
     const greenMat = getToonMaterial(0x38b000);
     const goldMat = getToonMaterial(0xffd43b, { emissive: 0x664400, emissiveIntensity: 0.22 });
+    const inkOutlineBackMat = getSharedBasicMaterial({ color: 0x161221, side: THREE.BackSide });
+    const holeRecessMat = getToonMaterial(0x161221);
+    const cowboyHoleRimMat = getToonMaterial(0x7c4a21);
+    const fedoraHoleRimMat = getToonMaterial(0x161333);
 
-    // 1. Red Polka-Dot Bandana (around neck/chest)
+    // Helper for tailored dark-rimmed oval ear-hole cutouts on cowboy & fedora (Husky & Shiba only)
+    const holeRecessGeo = getSharedGeometry(
+      'totoro:ear_hole_recess',
+      () => new THREE.CylinderGeometry(0.068, 0.068, 0.022, 14)
+    );
+    const holeRimGeo = getSharedGeometry(
+      'totoro:ear_hole_rim',
+      () => new THREE.TorusGeometry(0.072, 0.017, 8, 16)
+    );
+    const holeTrimGeo = getSharedGeometry(
+      'totoro:ear_hole_trim',
+      () => new THREE.TorusGeometry(0.082, 0.008, 6, 16)
+    );
+    const createEarCutouts = (
+      hatId: 'cowboy' | 'fedora',
+      rimMat: THREE.Material,
+      accentMat: THREE.Material | null
+    ): THREE.Group => {
+      const grp = new THREE.Group();
+      grp.name = `ear_cutouts_${hatId}`;
+      grp.visible = false;
+      const holders: THREE.Group[] = [];
+      for (const side of [-1, 1] as const) {
+        const holder = new THREE.Group();
+        holder.position.set(side * 0.16, 0.022, 0.032);
+        holder.rotation.set(0.06, 0, side * -0.18);
+
+        const recess = new THREE.Mesh(holeRecessGeo, holeRecessMat);
+        recess.scale.set(0.95, 1.0, 1.24);
+        recess.position.y = 0.002;
+        recess.castShadow = false;
+        holder.add(recess);
+
+        const rim = new THREE.Mesh(holeRimGeo, rimMat);
+        rim.rotation.x = Math.PI / 2;
+        rim.scale.set(0.95, 1.24, 1.0);
+        rim.position.y = 0.012;
+        rim.castShadow = true;
+        addCartoonOutline(rim, 1.12);
+        holder.add(rim);
+
+        if (accentMat) {
+          const trim = new THREE.Mesh(holeTrimGeo, accentMat);
+          trim.rotation.x = Math.PI / 2;
+          trim.scale.set(0.95, 1.24, 0.8);
+          trim.position.y = 0.016;
+          holder.add(trim);
+        }
+
+        grp.add(holder);
+        holders.push(holder);
+      }
+      this.hatEarCutoutGroups[hatId] = grp;
+      this.hatEarCutoutHolders[hatId] = [holders[0], holders[1]];
+      return grp;
+    };
+
+    // 1. Red Polka-Dot Bandana (recentered around collar center (0,0,0) for exact per-breed chest clearance!)
     const bandanaGroup = new THREE.Group();
-    const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.048, 8, 18), redMat);
+    bandanaGroup.name = 'acc_bandana';
+    const wrapGeo = getSharedGeometry(
+      'totoro:acc_bandana_wrap',
+      () => new THREE.TorusGeometry(0.24, 0.048, 8, 18)
+    );
+    const wrap = new THREE.Mesh(wrapGeo, redMat);
     wrap.rotation.x = Math.PI * 0.36;
-    wrap.position.set(0, 0.56, -0.39);
+    wrap.castShadow = true;
     addCartoonOutline(wrap, 1.09);
     bandanaGroup.add(wrap);
 
-    const bib = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.25, 4), redMat);
-    bib.rotation.x = Math.PI * 0.92;
+    const bibGeo = getSharedGeometry(
+      'totoro:acc_bandana_bib',
+      () => new THREE.ConeGeometry(0.18, 0.25, 4)
+    );
+    const bib = new THREE.Mesh(bibGeo, redMat);
+    bib.rotation.x = Math.PI * 0.96;
     bib.rotation.y = Math.PI / 4;
-    bib.scale.set(1.15, 1.0, 0.36);
-    bib.position.set(0, 0.36, -0.56);
+    bib.scale.set(1.18, 1.04, 0.42);
+    bib.position.set(0, -0.18, -0.26);
+    bib.castShadow = true;
     addCartoonOutline(bib, 1.08);
     bandanaGroup.add(bib);
 
+    const dotGeo = getSharedGeometry(
+      'totoro:acc_bandana_dot',
+      () => new THREE.SphereGeometry(0.022, 6, 6)
+    );
     for (const [dx, dy, dz] of [
-      [-0.05, 0.38, -0.60],
-      [0.05, 0.37, -0.60],
-      [0, 0.30, -0.58],
+      [-0.055, -0.16, -0.305],
+      [0.055, -0.17, -0.305],
+      [0, -0.24, -0.292],
     ]) {
-      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 6), whiteMat);
+      const dot = new THREE.Mesh(dotGeo, whiteMat);
       dot.position.set(dx, dy, dz);
       bandanaGroup.add(dot);
     }
 
-    const knot = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 5), redMat);
-    knot.position.set(0, 0.63, -0.18);
-    knot.rotation.x = -0.9;
+    const knotGeo = getSharedGeometry(
+      'totoro:acc_bandana_knot',
+      () => new THREE.ConeGeometry(0.056, 0.16, 5)
+    );
+    const knot = new THREE.Mesh(knotGeo, redMat);
+    knot.position.set(0, 0.06, 0.265);
+    knot.rotation.x = -0.95;
+    knot.castShadow = true;
     addCartoonOutline(knot, 1.1);
     bandanaGroup.add(knot);
     bandanaGroup.visible = false;
@@ -1905,21 +2041,36 @@ export class Totoro {
 
     // 2. Vintage Aviator Goggles (on headGroup!)
     const gogglesGroup = new THREE.Group();
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.028, 6, 18), leatherMat);
+    gogglesGroup.name = 'acc_goggles';
+    const strapGeo = getSharedGeometry(
+      'totoro:acc_goggles_strap',
+      () => new THREE.TorusGeometry(0.258, 0.028, 6, 18)
+    );
+    const strap = new THREE.Mesh(strapGeo, leatherMat);
     strap.rotation.x = Math.PI * 0.44;
-    strap.position.set(0, 0.18, -0.02);
+    strap.position.set(0, 0.18, -0.018);
+    strap.castShadow = true;
     gogglesGroup.add(strap);
 
+    const rimGeo = getSharedGeometry(
+      'totoro:acc_goggles_rim',
+      () => new THREE.CylinderGeometry(0.072, 0.072, 0.048, 12)
+    );
+    const lensGeo = getSharedGeometry(
+      'totoro:acc_goggles_lens',
+      () => new THREE.CylinderGeometry(0.056, 0.056, 0.054, 10)
+    );
     for (const side of [-1, 1]) {
-      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.048, 12), brassMat);
+      const rim = new THREE.Mesh(rimGeo, brassMat);
       rim.rotation.x = Math.PI / 2;
-      rim.position.set(side * 0.095, 0.21, -0.22);
+      rim.position.set(side * 0.095, 0.21, -0.228);
+      rim.castShadow = true;
       addCartoonOutline(rim, 1.1);
       gogglesGroup.add(rim);
 
-      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.054, 10), lensMat);
+      const lens = new THREE.Mesh(lensGeo, lensMat);
       lens.rotation.x = Math.PI / 2;
-      lens.position.set(side * 0.095, 0.21, -0.222);
+      lens.position.set(side * 0.095, 0.21, -0.230);
       gogglesGroup.add(lens);
     }
     gogglesGroup.visible = false;
@@ -1928,16 +2079,27 @@ export class Totoro {
 
     // 3. Dapper Red Cartoon Bowtie (at chest)
     const bowtieGroup = new THREE.Group();
-    bowtieGroup.position.set(0, 0.45, -0.57);
-    const bowCenter = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), redMat);
+    bowtieGroup.name = 'acc_bowtie';
+    bowtieGroup.position.set(0, 0.45, -0.585);
+    const bowCenterGeo = getSharedGeometry(
+      'totoro:acc_bow_center',
+      () => new THREE.SphereGeometry(0.055, 8, 8)
+    );
+    const bowCenter = new THREE.Mesh(bowCenterGeo, redMat);
+    bowCenter.castShadow = true;
     addCartoonOutline(bowCenter, 1.12);
     bowtieGroup.add(bowCenter);
 
+    const bowWingGeo = getSharedGeometry(
+      'totoro:acc_bow_wing',
+      () => new THREE.ConeGeometry(0.095, 0.16, 4)
+    );
     for (const side of [-1, 1]) {
-      const wing = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.16, 4), redMat);
+      const wing = new THREE.Mesh(bowWingGeo, redMat);
       wing.rotation.z = side * (Math.PI / 2);
       wing.scale.set(1.0, 1.0, 0.45);
       wing.position.set(side * 0.095, 0, 0);
+      wing.castShadow = true;
       addCartoonOutline(wing, 1.1);
       bowtieGroup.add(wing);
     }
@@ -1947,36 +2109,58 @@ export class Totoro {
 
     // 4. Spinning Propeller Cap (on headGroup)
     const propGroup = new THREE.Group();
-    propGroup.position.set(0, 0.22, -0.02);
+    propGroup.name = 'acc_propeller';
+    propGroup.position.set(0, 0.215, -0.02);
     const domeColors = [redMat, blueMat, brassMat, greenMat];
     for (let i = 0; i < 4; i++) {
-      const panel = new THREE.Mesh(
-        new THREE.SphereGeometry(0.17, 10, 8, (i * Math.PI) / 2, Math.PI / 2, 0, Math.PI / 2),
-        domeColors[i]
+      const panelGeo = getSharedGeometry(
+        `totoro:acc_prop_panel_${i}`,
+        () => new THREE.SphereGeometry(0.17, 10, 8, (i * Math.PI) / 2, Math.PI / 2, 0, Math.PI / 2)
       );
+      const panel = new THREE.Mesh(panelGeo, domeColors[i]);
+      panel.castShadow = true;
       propGroup.add(panel);
     }
-    const capOutline = new THREE.Mesh(
-      new THREE.SphereGeometry(0.17, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x161221, side: THREE.BackSide })
+    const capOutlineGeo = getSharedGeometry(
+      'totoro:acc_prop_outline',
+      () => new THREE.SphereGeometry(0.17, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2)
     );
+    const capOutline = new THREE.Mesh(capOutlineGeo, inkOutlineBackMat);
     capOutline.scale.setScalar(1.09);
     propGroup.add(capOutline);
 
-    const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.024, 12, 1, false, -0.9, 1.8), blueMat);
+    const visorGeo = getSharedGeometry(
+      'totoro:acc_prop_visor',
+      () => new THREE.CylinderGeometry(0.16, 0.16, 0.024, 12, 1, false, -0.9, 1.8)
+    );
+    const visor = new THREE.Mesh(visorGeo, blueMat);
     visor.position.set(0, 0.015, -0.08);
     visor.rotation.y = Math.PI;
+    visor.castShadow = true;
     addCartoonOutline(visor, 1.08);
     propGroup.add(visor);
 
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.07, 6), brassMat);
+    const stemGeo = getSharedGeometry(
+      'totoro:acc_prop_stem',
+      () => new THREE.CylinderGeometry(0.018, 0.018, 0.07, 6)
+    );
+    const stem = new THREE.Mesh(stemGeo, brassMat);
     stem.position.y = 0.19;
     propGroup.add(stem);
 
     this.propellerRotor.position.y = 0.22;
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.016, 0.045), brassMat);
+    const bladeGeo = getSharedGeometry(
+      'totoro:acc_prop_blade',
+      () => new THREE.BoxGeometry(0.32, 0.016, 0.045)
+    );
+    const blade = new THREE.Mesh(bladeGeo, brassMat);
+    blade.castShadow = true;
     addCartoonOutline(blade, 1.1);
-    const hub = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), redMat);
+    const hubGeo = getSharedGeometry(
+      'totoro:acc_prop_hub',
+      () => new THREE.SphereGeometry(0.032, 8, 8)
+    );
+    const hub = new THREE.Mesh(hubGeo, redMat);
     this.propellerRotor.add(blade, hub);
     propGroup.add(this.propellerRotor);
 
@@ -1984,22 +2168,37 @@ export class Totoro {
     this.headGroup.add(propGroup);
     this.accessoryGroups.set('propeller', propGroup);
 
-    // 5. Golden Crown (on headGroup)
+    // 5. Golden Crown (on headGroup — jaunty tilt on Dachshund, centered between upright ears on other breeds)
     const crownGroup = new THREE.Group();
-    crownGroup.position.set(0.03, 0.24, -0.02);
-    crownGroup.rotation.z = -0.15;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.11, 0.09, 10), goldMat);
+    crownGroup.name = 'acc_crown';
+    crownGroup.position.set(0.025, 0.24, -0.018);
+    crownGroup.rotation.z = -0.14;
+    const crownBandGeo = getSharedGeometry(
+      'totoro:acc_crown_band',
+      () => new THREE.CylinderGeometry(0.135, 0.11, 0.09, 10)
+    );
+    const band = new THREE.Mesh(crownBandGeo, goldMat);
+    band.castShadow = true;
     addCartoonOutline(band, 1.09);
     crownGroup.add(band);
 
+    const crownSpikeGeo = getSharedGeometry(
+      'totoro:acc_crown_spike',
+      () => new THREE.ConeGeometry(0.036, 0.09, 5)
+    );
+    const crownJewelGeo = getSharedGeometry(
+      'totoro:acc_crown_jewel',
+      () => new THREE.SphereGeometry(0.02, 6, 6)
+    );
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.09, 5), goldMat);
+      const spike = new THREE.Mesh(crownSpikeGeo, goldMat);
       spike.position.set(Math.cos(a) * 0.115, 0.08, Math.sin(a) * 0.115);
+      spike.castShadow = true;
       addCartoonOutline(spike, 1.12);
       crownGroup.add(spike);
 
-      const jewel = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 6), redMat);
+      const jewel = new THREE.Mesh(crownJewelGeo, redMat);
       jewel.position.set(Math.cos(a) * 0.128, 0.01, Math.sin(a) * 0.128);
       crownGroup.add(jewel);
     }
@@ -2007,7 +2206,7 @@ export class Totoro {
     this.headGroup.add(crownGroup);
     this.accessoryGroups.set('crown', crownGroup);
 
-    // 6. Canyon Stetson Cowboy Hat (tan w/ red hatband & upturned wings)
+    // 6. Canyon Stetson Cowboy Hat (tan w/ red hatband, upturned wings & tailored ear-hole cutouts for Husky/Shiba)
     const cowboyTanMat = getToonMaterial(0xd49a5a);
     const cowboyDarkMat = getToonMaterial(0x9a6434);
     const cowboyGroup = new THREE.Group();
@@ -2054,11 +2253,13 @@ export class Totoro {
     addCartoonOutline(cbBuckle, 1.12);
     cowboyGroup.add(cbBuckle);
 
+    cowboyGroup.add(createEarCutouts('cowboy', cowboyHoleRimMat, null));
+
     cowboyGroup.visible = false;
     this.headGroup.add(cowboyGroup);
     this.accessoryGroups.set('cowboy', cowboyGroup);
 
-    // 7. Noir Detective Fedora (dark indigo w/ gold ribbon & sky-blue feather)
+    // 7. Noir Detective Fedora (dark indigo w/ gold ribbon, sky-blue feather & tailored ear-hole cutouts for Husky/Shiba)
     const fedoraMat = getToonMaterial(0x28245a);
     const fedoraDarkMat = getToonMaterial(0x1b1840);
     const featherMat = getToonMaterial(0x38bdf8);
@@ -2101,6 +2302,8 @@ export class Totoro {
     fdFeather.scale.set(0.55, 1.0, 1.0);
     addCartoonOutline(fdFeather, 1.12);
     fedoraGroup.add(fdFeather);
+
+    fedoraGroup.add(createEarCutouts('fedora', fedoraHoleRimMat, goldMat));
 
     fedoraGroup.visible = false;
     this.headGroup.add(fedoraGroup);
@@ -2145,8 +2348,9 @@ export class Totoro {
     this.headGroup.add(beanieGroup);
     this.accessoryGroups.set('beanie', beanieGroup);
 
-    // 9. Cool Cartoon Shades (glossy black frames, gold bridge & arms, diagonal white lens glints)
+    // 9. Cool Cartoon Shades (glossy black frames, gold bridge & widened temple arms clearing skull sides)
     const shadesBlackMat = getToonMaterial(0x16141d);
+    const shadesLensMat = getToonMaterial(0x0c0a12);
     const glintMat = getSharedBasicMaterial({ color: 0xffffff });
     const shadesGroup = new THREE.Group();
     shadesGroup.name = 'acc_shades';
@@ -2155,7 +2359,7 @@ export class Totoro {
     const shLensGeo = getSharedGeometry('totoro:sh_lens', () => new THREE.BoxGeometry(0.138, 0.088, 0.048));
     const shTrimGeo = getSharedGeometry('totoro:sh_trim', () => new THREE.BoxGeometry(0.178, 0.022, 0.046));
     const shGlintGeo = getSharedGeometry('totoro:sh_glint', () => new THREE.BoxGeometry(0.02, 0.072, 0.052));
-    const shArmGeo = getSharedGeometry('totoro:sh_arm', () => new THREE.BoxGeometry(0.022, 0.024, 0.22));
+    const shArmGeo = getSharedGeometry('totoro:sh_arm', () => new THREE.BoxGeometry(0.022, 0.024, 0.185));
 
     for (const side of [-1, 1] as const) {
       const frame = new THREE.Mesh(shFrameGeo, shadesBlackMat);
@@ -2165,7 +2369,7 @@ export class Totoro {
       addCartoonOutline(frame, 1.09);
       shadesGroup.add(frame);
 
-      const lens = new THREE.Mesh(shLensGeo, getToonMaterial(0x0c0a12));
+      const lens = new THREE.Mesh(shLensGeo, shadesLensMat);
       lens.position.set(side * 0.112, -0.002, -0.002);
       lens.rotation.y = side * -0.14;
       shadesGroup.add(lens);
@@ -2182,8 +2386,8 @@ export class Totoro {
       shadesGroup.add(glint);
 
       const arm = new THREE.Mesh(shArmGeo, goldMat);
-      arm.position.set(side * 0.198, 0.024, 0.095);
-      arm.rotation.y = side * 0.08;
+      arm.position.set(side * 0.218, 0.024, 0.105);
+      arm.rotation.y = side * 0.24;
       addCartoonOutline(arm, 1.1);
       shadesGroup.add(arm);
     }
@@ -2679,6 +2883,7 @@ export class Totoro {
     for (const [key, grp] of this.accessoryGroups) {
       grp.visible = key === id;
     }
+    this.syncAccessoryFitAndEars();
   }
 
   public getBreed(): DogBreedId {
@@ -2772,43 +2977,8 @@ export class Totoro {
       this.burrowTailStyleGroups[style].visible = show;
     }
 
-    // Accessory anchors per breed
-    const bandana = this.accessoryGroups.get('bandana');
-    if (bandana) {
-      bandana.position.set(...spec.bandanaPos);
-      bandana.scale.set(...spec.bandanaScale);
-    }
-    const bowtie = this.accessoryGroups.get('bowtie');
-    if (bowtie) {
-      bowtie.position.set(...spec.bowtiePos);
-    }
-    const goggles = this.accessoryGroups.get('goggles');
-    if (goggles) {
-      goggles.position.set(...spec.gogglesPos);
-      goggles.scale.setScalar(spec.gogglesScale);
-    }
-    const propeller = this.accessoryGroups.get('propeller');
-    if (propeller) {
-      propeller.position.set(...spec.propellerPos);
-      propeller.scale.setScalar(spec.propellerScale);
-    }
-    const crown = this.accessoryGroups.get('crown');
-    if (crown) {
-      crown.position.set(...spec.crownPos);
-      crown.scale.setScalar(spec.crownScale);
-    }
-    for (const hatId of ['cowboy', 'fedora', 'beanie', 'chef'] as const) {
-      const hat = this.accessoryGroups.get(hatId);
-      if (hat) {
-        hat.position.set(...spec.hatPos);
-        hat.scale.setScalar(spec.hatScale);
-      }
-    }
-    const shades = this.accessoryGroups.get('shades');
-    if (shades) {
-      shades.position.set(...spec.shadesPos);
-      shades.scale.setScalar(spec.shadesScale);
-    }
+    // Accessory anchors, ear-hole cutouts & breed×hat ear positions
+    this.syncAccessoryFitAndEars();
 
     // Rocket, Skin Costumes & Bubble Shield anchors
     for (const [skinId, grp] of this.skinGroups) {
@@ -2824,6 +2994,97 @@ export class Totoro {
     this.acmeRocketGroup.scale.set(...spec.rocketScale);
     this.bubbleShieldGroup.position.y = spec.bubbleCenterY;
     this.syncSkinOverlayVisibility(this.acmeRocketGroup.visible, this.burrowMoundGroup.visible);
+  }
+
+  private syncAccessoryFitAndEars(): void {
+    const spec = BREED_3D_SPECS[this.currentBreed] ?? BREED_3D_SPECS.dachshund;
+    const prevEarMode = this.currentEarMode;
+    this.currentEarMode = resolveBreedAccessoryEarMode(this.currentBreed, this.currentAccessory);
+
+    // Apply exact per-breed (pos, scale, rot) to all 10 non-'none' wearables
+    for (const accId of [
+      'bandana',
+      'bowtie',
+      'goggles',
+      'propeller',
+      'crown',
+      'cowboy',
+      'fedora',
+      'beanie',
+      'shades',
+      'chef',
+    ] as const) {
+      const grp = this.accessoryGroups.get(accId);
+      const fit = spec.accessoryFits[accId];
+      if (!grp || !fit) continue;
+      grp.position.set(...fit.pos);
+      grp.scale.set(...fit.scale);
+      if (fit.rot) {
+        grp.rotation.set(...fit.rot);
+      } else {
+        grp.rotation.set(0, 0, 0);
+      }
+    }
+
+    // Tailored dark-rimmed ear-hole cutouts visible ONLY for Husky & Shiba on cowboy/fedora
+    for (const hatId of ['cowboy', 'fedora'] as const) {
+      const cutoutGrp = this.hatEarCutoutGroups[hatId];
+      if (cutoutGrp) {
+        cutoutGrp.visible =
+          this.currentEarMode === 'cutout' && this.currentAccessory === hatId;
+      }
+      const holders = this.hatEarCutoutHolders[hatId];
+      if (holders) {
+        const [hx, hy, hz] = spec.cutoutHolePos[hatId];
+        holders[0].position.set(-hx, hy, hz);
+        holders[1].position.set(hx, hy, hz);
+      }
+    }
+
+    // Position ear pivots per earMode so tucked ears drop below brim/cuff & cutout ears align inside holes
+    const [ex, ey, ez] = spec.earOffset;
+    const offset =
+      this.currentEarMode === 'tucked'
+        ? spec.tuckedEarOffset
+        : this.currentEarMode === 'cutout'
+          ? spec.cutoutEarOffset
+          : ([0, 0, 0] as [number, number, number]);
+    this.leftEarPivot.position.set(-(ex + offset[0]), ey + offset[1], ez + offset[2]);
+    this.rightEarPivot.position.set(ex + offset[0], ey + offset[1], ez + offset[2]);
+    this.leftEarPivot.scale.set(...spec.earScale);
+    this.rightEarPivot.scale.set(...spec.earScale);
+
+    // Snap immediately when switching ear mode so hat try-ons & reverts feel crisp on frame 1
+    if (this.currentEarMode !== prevEarMode) {
+      this.setEarRotations(0.08, 0, -0.14, 0.08, 0, 0.14);
+    }
+  }
+
+  public getAccessoryFitDebugState(): {
+    breedId: DogBreedId;
+    accessoryId: AccessoryId;
+    earMode: AccessoryEarMode;
+    earCutoutsVisible: boolean;
+    leftEarPos: [number, number, number];
+    leftEarRotZ: number;
+    rightEarRotZ: number;
+  } {
+    const earCutoutsVisible = Boolean(
+      this.hatEarCutoutGroups.cowboy?.visible || this.hatEarCutoutGroups.fedora?.visible
+    );
+    return {
+      breedId: this.currentBreed,
+      accessoryId: this.currentAccessory,
+      earMode: this.currentEarMode,
+      earCutoutsVisible,
+      leftEarPos: [
+        this.leftEarPivot.position.x,
+        this.leftEarPivot.position.y,
+        this.leftEarPivot.position.z,
+      ],
+      leftEarRotZ: this.leftEarPivot.rotation.z,
+      rightEarRotZ: this.rightEarPivot.rotation.z,
+    };
   }
 
   public getBreedDebugState(): {
@@ -2867,6 +3128,69 @@ export class Totoro {
     );
   }
 
+  private computeTargetEarRotations(
+    lx: number,
+    ly: number,
+    lz: number,
+    rx: number,
+    ry: number,
+    rz: number
+  ): [number, number, number, number, number, number] {
+    if (this.currentEarMode === 'cutout') {
+      // Pointed ears rise cleanly through tailored hat holes with gentle micro-twitch
+      return [
+        clamp((lx - 0.14) * 0.18, -0.08, 0.10),
+        ly * 0.25,
+        clamp((lz + 0.14) * 0.18, -0.08, 0.08),
+        clamp((rx - 0.14) * 0.18, -0.08, 0.10),
+        ry * 0.25,
+        clamp((rz - 0.14) * 0.18, -0.08, 0.08),
+      ];
+    }
+
+    if (this.currentEarMode === 'tucked') {
+      const spec = BREED_3D_SPECS[this.currentBreed] ?? BREED_3D_SPECS.dachshund;
+      if (this.earAnimMode === 'floppy') {
+        // Dachshund keeps draped floppy bounce/sway with outward root bias below brim/cuff
+        return [
+          clamp(lx, -0.20, 0.85),
+          ly,
+          Math.min(-0.18, lz - 0.14),
+          clamp(rx, -0.20, 0.85),
+          ry,
+          Math.max(0.18, rz + 0.14),
+        ];
+      }
+      // Upright/bat ears fold outward & downward neatly beneath brim/cuff (left +Z, right -Z)
+      const fold = spec.tuckedFoldZ;
+      const bounceScale = this.earAnimMode === 'bat' ? 0.20 : 0.24;
+      const minOutward = Math.max(0.75, fold - 0.22);
+      const maxOutward = fold + 0.30;
+      return [
+        clamp((lx - 0.12) * 0.22 + 0.06, -0.10, 0.28),
+        ly * 0.3,
+        clamp(fold - (lz + 0.14) * bounceScale, minOutward, maxOutward),
+        clamp((rx - 0.12) * 0.22 + 0.06, -0.10, 0.28),
+        ry * 0.3,
+        clamp(-fold - (rz - 0.14) * bounceScale, -maxOutward, -minOutward),
+      ];
+    }
+
+    if (this.earAnimMode === 'floppy') {
+      return [lx, ly, lz, rx, ry, rz];
+    }
+    // Upright/bat ears stay perked cleanly without folding downward through the skull
+    const scale = this.earAnimMode === 'bat' ? 0.34 : 0.42;
+    return [
+      Math.max(-0.22, Math.min(0.45, (lx - 0.18) * scale)),
+      ly * 0.5,
+      Math.max(-0.75, Math.min(0.28, (lz + 0.18) * scale)),
+      Math.max(-0.22, Math.min(0.45, (rx - 0.18) * scale)),
+      ry * 0.5,
+      Math.max(-0.28, Math.min(0.75, (rz - 0.18) * scale)),
+    ];
+  }
+
   private setEarRotations(
     lx: number,
     ly: number,
@@ -2875,23 +3199,9 @@ export class Totoro {
     ry: number,
     rz: number
   ): void {
-    if (this.earAnimMode === 'floppy') {
-      this.leftEarPivot.rotation.set(lx, ly, lz);
-      this.rightEarPivot.rotation.set(rx, ry, rz);
-      return;
-    }
-    // Upright/bat ears stay perked cleanly without folding downward through the skull
-    const scale = this.earAnimMode === 'bat' ? 0.34 : 0.42;
-    this.leftEarPivot.rotation.set(
-      Math.max(-0.22, Math.min(0.45, (lx - 0.18) * scale)),
-      ly * 0.5,
-      Math.max(-0.75, Math.min(0.28, (lz + 0.18) * scale))
-    );
-    this.rightEarPivot.rotation.set(
-      Math.max(-0.22, Math.min(0.45, (rx - 0.18) * scale)),
-      ry * 0.5,
-      Math.max(-0.28, Math.min(0.75, (rz - 0.18) * scale))
-    );
+    const [nlx, nly, nlz, nrx, nry, nrz] = this.computeTargetEarRotations(lx, ly, lz, rx, ry, rz);
+    this.leftEarPivot.rotation.set(nlx, nly, nlz);
+    this.rightEarPivot.rotation.set(nrx, nry, nrz);
   }
 
   public setJumpHeight(posY: number, hidden = false): void {
@@ -3082,28 +3392,9 @@ export class Totoro {
     rate: number,
     dt: number
   ): void {
-    if (this.earAnimMode === 'floppy') {
-      this.blendEuler(this.leftEarPivot.rotation, lx, ly, lz, rate, dt);
-      this.blendEuler(this.rightEarPivot.rotation, rx, ry, rz, rate, dt);
-      return;
-    }
-    const scale = this.earAnimMode === 'bat' ? 0.34 : 0.42;
-    this.blendEuler(
-      this.leftEarPivot.rotation,
-      Math.max(-0.22, Math.min(0.45, (lx - 0.18) * scale)),
-      ly * 0.5,
-      Math.max(-0.75, Math.min(0.28, (lz + 0.18) * scale)),
-      rate,
-      dt
-    );
-    this.blendEuler(
-      this.rightEarPivot.rotation,
-      Math.max(-0.22, Math.min(0.45, (rx - 0.18) * scale)),
-      ry * 0.5,
-      Math.max(-0.28, Math.min(0.75, (rz - 0.18) * scale)),
-      rate,
-      dt
-    );
+    const [nlx, nly, nlz, nrx, nry, nrz] = this.computeTargetEarRotations(lx, ly, lz, rx, ry, rz);
+    this.blendEuler(this.leftEarPivot.rotation, nlx, nly, nlz, rate, dt);
+    this.blendEuler(this.rightEarPivot.rotation, nrx, nry, nrz, rate, dt);
   }
 
   public setBubbleShieldVisual(hitsLeft: number, time: number, iFrames = 0): void {
@@ -4193,11 +4484,20 @@ export class Totoro {
       : barkPulseStrength;
     if (sustainedBark > 0.01) {
       this.headGroup.rotation.x += sustainedBark * 0.32;
-      const earScale = this.earAnimMode === 'floppy' ? 1 : 0.4;
+      const baseScale = this.earAnimMode === 'floppy' ? 1 : 0.4;
+      const modeScale =
+        this.currentEarMode === 'cutout'
+          ? 0.15
+          : this.currentEarMode === 'tucked'
+            ? 0.25
+            : 1.0;
+      const earScale = baseScale * modeScale;
+      const zSign =
+        this.currentEarMode === 'tucked' && this.earAnimMode !== 'floppy' ? 1 : -1;
       this.leftEarPivot.rotation.x += sustainedBark * 0.4 * earScale;
-      this.leftEarPivot.rotation.z -= sustainedBark * 0.22 * earScale;
+      this.leftEarPivot.rotation.z += zSign * sustainedBark * 0.22 * earScale;
       this.rightEarPivot.rotation.x += sustainedBark * 0.4 * earScale;
-      this.rightEarPivot.rotation.z += sustainedBark * 0.22 * earScale;
+      this.rightEarPivot.rotation.z -= zSign * sustainedBark * 0.22 * earScale;
     }
 
     if (slowmoActive) {
