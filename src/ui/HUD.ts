@@ -1712,7 +1712,11 @@ export class HUD {
       }
       this.hudScoreVal.textContent = Math.floor(this.displayHudScore).toLocaleString();
       this.hudDistVal.textContent = `${Math.floor(snapshot.distance)}m`;
-      if (this.lastHudBonesVal >= 0 && snapshot.bones > this.lastHudBonesVal) {
+      if (
+        snapshot.state === 'PLAYING' &&
+        this.lastHudBonesVal >= 0 &&
+        snapshot.bones > this.lastHudBonesVal
+      ) {
         this.triggerBonePopPulse(this.hudBonesPill);
       }
       this.lastHudBonesVal = snapshot.bones;

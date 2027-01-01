@@ -5568,6 +5568,18 @@ div.picker-option.power-card.is-locked {
   }
 }
 
+@keyframes hud-bone-micro-pop {
+  0% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 @keyframes new-best-bounce {
   0% {
     opacity: 0;
@@ -5596,9 +5608,16 @@ div.picker-option.power-card.is-locked {
   animation: status-pill-bounce 0.28s cubic-bezier(0.34, 1.45, 0.64, 1);
 }
 
-#ready-bones-pill.is-bone-pop,
-.hud-bones-pill.is-bone-pop {
+#ready-bones-pill.is-bone-pop {
   animation: bone-count-pop 0.24s cubic-bezier(0.34, 1.55, 0.64, 1);
+}
+
+.hud-bones-pill {
+  transform-origin: center;
+}
+
+.hud-bones-pill.is-bone-pop {
+  animation: hud-bone-micro-pop 110ms cubic-bezier(0.22, 1.25, 0.36, 1);
 }
 
 #go-new-best.is-bounce {

@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import {
+  BONE_POP_DURATION_SEC,
+  BONE_POP_PEAK_SCALE,
+  BONE_POP_RISE_Y,
   claimScheduledSpecialTreat,
   cloneTreatSchedule,
   computeEndgameIntensity,
@@ -706,7 +709,17 @@ export class TrackManager {
       }
 
       for (const col of seg.collectibles) {
-        if (col.collected) continue;
+        if (col.collected) {
+          if (col.collectAnim !== undefined && col.collectAnim >= 0) {
+            col.collectAnim = this.stepBonePop(
+              col.mesh,
+              col.collectAnim,
+              col.collectStartY ?? col.baseY,
+              dt
+            );
+          }
+          continue;
+        }
         col.mesh.rotation.y += dt * (col.kind === 'bone' ? 2.6 : 3.2);
         if (!col.magnetized) {
           col.y = col.baseY + Math.sin(time * 4.2 + col.phase) * 0.14;
@@ -728,7 +741,17 @@ export class TrackManager {
 
       for (const detour of seg.secretDetours) {
         for (const tb of detour.trailBones) {
-          if (tb.collected) continue;
+          if (tb.collected) {
+            if (tb.collectAnim !== undefined && tb.collectAnim >= 0) {
+              tb.collectAnim = this.stepBonePop(
+                tb.mesh,
+                tb.collectAnim,
+                tb.collectStartY ?? tb.baseY,
+                dt
+              );
+            }
+            continue;
+          }
           tb.mesh.rotation.y += dt * 2.6;
           tb.mesh.position.y = tb.baseY + Math.sin(time * 4.2 + tb.phase) * 0.12;
         }
@@ -1306,6 +1329,28 @@ export class TrackManager {
 
     for (let i = this.retiredSegments.length - 1; i >= 0; i--) {
       const seg = this.retiredSegments[i];
+      for (const col of seg.collectibles) {
+        if (col.collected && col.collectAnim !== undefined && col.collectAnim >= 0) {
+          col.collectAnim = this.stepBonePop(
+            col.mesh,
+            col.collectAnim,
+            col.collectStartY ?? col.baseY,
+            dt
+          );
+        }
+      }
+      for (const detour of seg.secretDetours) {
+        for (const tb of detour.trailBones) {
+          if (tb.collected && tb.collectAnim !== undefined && tb.collectAnim >= 0) {
+            tb.collectAnim = this.stepBonePop(
+              tb.mesh,
+              tb.collectAnim,
+              tb.collectStartY ?? tb.baseY,
+              dt
+            );
+          }
+        }
+      }
       if (this.simTime - (seg.passedAt ?? this.simTime) > 1.9) {
         this.disposeSegment(seg);
         this.retiredSegments.splice(i, 1);
@@ -1313,6 +1358,49 @@ export class TrackManager {
     }
 
     return events;
+  }
+
+  private stepBonePop(
+    mesh: THREE.Group,
+    anim: number,
+    startY: number,
+    dt: number
+  ): number {
+    const next = anim + dt;
+    if (next >= BONE_POP_DURATION_SEC) {
+      mesh.visible = false;
+      mesh.scale.setScalar(1);
+      return -1;
+    }
+    const t = next / BONE_POP_DURATION_SEC;
+    const easeOut = 1 - (1 - t) * (1 - t);
+    mesh.position.y = startY + BONE_POP_RISE_Y * easeOut;
+    mesh.rotation.y += dt * 16.5;
+    const scale =
+      t < 0.35
+        ? 1 + (BONE_POP_PEAK_SCALE - 1) * (t / 0.35)
+        : BONE_POP_PEAK_SCALE * Math.max(0.001, 1 - (t - 0.35) / 0.65);
+    mesh.scale.setScalar(Math.max(0.001, scale));
+    return next;
+  }
+
+  private clearSegmentBonePops(seg: TrackSegment): void {
+    for (const col of seg.collectibles) {
+      if (col.collected && col.collectAnim !== undefined && col.collectAnim >= 0) {
+        col.collectAnim = -1;
+        col.mesh.visible = false;
+        col.mesh.scale.setScalar(1);
+      }
+    }
+    for (const detour of seg.secretDetours) {
+      for (const tb of detour.trailBones) {
+        if (tb.collected && tb.collectAnim !== undefined && tb.collectAnim >= 0) {
+          tb.collectAnim = -1;
+          tb.mesh.visible = false;
+          tb.mesh.scale.setScalar(1);
+        }
+      }
+    }
   }
 
   private segmentWorldPos(
@@ -1334,12 +1422,14 @@ export class TrackManager {
   public clearAll(): void {
     const seenGroups = new Set<THREE.Group>();
     for (const seg of this.segments) {
+      this.clearSegmentBonePops(seg);
       if (seenGroups.has(seg.group)) continue;
       seenGroups.add(seg.group);
       this.scene.remove(seg.group);
       disposeObject3DResources(seg.group);
     }
     for (const seg of this.retiredSegments) {
+      this.clearSegmentBonePops(seg);
       if (seenGroups.has(seg.group)) continue;
       seenGroups.add(seg.group);
       this.scene.remove(seg.group);
@@ -1821,6 +1911,7 @@ export class TrackManager {
   }
 
   private disposeSegment(seg: TrackSegment): void {
+    this.clearSegmentBonePops(seg);
     this.scene.remove(seg.group);
     disposeObject3DResources(seg.group);
     this.segmentPathDist.delete(seg.id);

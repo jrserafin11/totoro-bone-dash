@@ -417,6 +417,8 @@ export interface CollectibleInstance {
   y: number;
   baseY: number;
   collected: boolean;
+  collectAnim?: number;
+  collectStartY?: number;
   magnetized: boolean;
   phase: number;
 }
@@ -494,6 +496,8 @@ export interface DetourTrailBone {
   baseY: number;
   phase: number;
   collected: boolean;
+  collectAnim?: number;
+  collectStartY?: number;
 }
 
 export interface SecretDetourInstance {
