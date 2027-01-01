@@ -2809,7 +2809,7 @@ export class GameEngine {
       this.totoro.setPoseReadyBounce(beat.progress01, dt, isAirborne);
     }
 
-    this.particles.update(dt, this.camera.quaternion);
+    this.particles.update(dt);
     this.updateLightsAround(this.totoroWorldPos);
 
     if (beat.done) {
@@ -2957,7 +2957,7 @@ export class GameEngine {
       this.pedestalHalo.scale.set(haloScale, haloScale, 1);
 
       this.updateBiomeAtmosphereParticles(dt, 0, 0, 0, this.elapsed);
-      this.particles.update(dt, this.camera.quaternion);
+      this.particles.update(dt);
       this.trackManager.updateReadyScenery(dt, this.elapsed, this.activeSegment);
       this.updateLightsAround(new THREE.Vector3(0, 0, 0));
       this.applyWardrobeCamera(dt);
@@ -2973,7 +2973,7 @@ export class GameEngine {
       const haloScale = 1 + Math.sin(this.elapsed * 2.0) * 0.025;
       this.pedestalHalo.scale.set(haloScale, haloScale, 1);
       this.updateBiomeAtmosphereParticles(dt, 0, 0, 0, this.elapsed);
-      this.particles.update(dt, this.camera.quaternion);
+      this.particles.update(dt);
       this.trackManager.updateReadyScenery(dt, this.elapsed, this.activeSegment);
       this.updateLightsAround(new THREE.Vector3(0, 0, 0));
       this.applyCharacterSelectCamera(dt);
@@ -2992,7 +2992,7 @@ export class GameEngine {
     this.readyBone.ring.scale.setScalar(ringPulse);
 
     this.updateBiomeAtmosphereParticles(dt, 0, 0, 0, this.elapsed);
-    this.particles.update(dt, this.camera.quaternion);
+    this.particles.update(dt);
     this.trackManager.updateReadyScenery(dt, this.elapsed, this.activeSegment);
     this.updateLightsAround(new THREE.Vector3(0, 0, -2));
     this.applyReadyCamera(dt, false);
@@ -3072,7 +3072,7 @@ export class GameEngine {
 
     this.totoroWorldPos.set(0, 0, -this.totoroS);
     this.totoro.root.position.copy(this.totoroWorldPos);
-    this.particles.update(dt, this.camera.quaternion);
+    this.particles.update(dt);
     this.worldElapsed += dt;
     this.trackManager.update(
       dt,
@@ -3783,7 +3783,7 @@ export class GameEngine {
       isSliding,
       this.lastLaneVelocity,
       mood,
-      this.superMagnetTimer > 0,
+      this.magnetTimer > 0 || this.superMagnetTimer > 0,
       this.multiplierTimer > 0,
       this.stampProfile.grandSweepUnlocked,
       this.zoomiesTimer > 0,
@@ -3796,8 +3796,7 @@ export class GameEngine {
       clamp(this.glideFlapVisualTimer / 0.36, 0, 1),
       this.burrowTimer > 0,
       isAlpsIceSkating,
-      isHeadstartStillActive,
-      this.glideTimer > 0
+      isHeadstartStillActive
     );
     this.totoro.setBubbleShieldVisual(
       this.isBubbleActive() ? this.bubbleHitsLeft : 0,
@@ -3866,9 +3865,9 @@ export class GameEngine {
 
     if (this.stampProfile.grandSweepUnlocked) {
       this.goldenTrailAccum += realDt;
-      if (this.goldenTrailAccum >= 0.11) {
+      if (this.goldenTrailAccum >= 0.055) {
         this.goldenTrailAccum = 0;
-        this.particles.spawnStageMasterTrail(this.totoroWorldPos);
+        this.particles.spawnGoldenSparkle(this.totoroWorldPos);
       }
     }
 
@@ -4066,7 +4065,7 @@ export class GameEngine {
       this.sweepSonicBarkStream();
     }
 
-    this.particles.update(worldDt, this.camera.quaternion);
+    this.particles.update(worldDt);
 
     const prevTotoroSInSeg = didTurn ? Math.max(0, this.totoroS - ds) : this.totoroS - ds;
     if (this.tryTriggerBufferedDetour()) return;
@@ -4179,8 +4178,7 @@ export class GameEngine {
       for (const tb of detour.trailBones) {
         if (!tb.collected && u >= tb.t - 0.025) {
           tb.collected = true;
-          tb.collectAnim = 0;
-          tb.collectStartY = tb.mesh.position.y;
+          tb.mesh.visible = false;
           const rewards = computeTreatRewards('bone', mult, bankMult);
           this.bones += 1;
           this.bank.bones += rewards.bankBoneGain;
@@ -4210,7 +4208,7 @@ export class GameEngine {
             boneSample.x,
             boneSample.y + 0.55
           );
-          this.particles.spawnBoneGlint(boneWorld);
+          this.particles.spawnTreatBurst(boneWorld, 0xffd43b);
           this.recordMissionProgress('grab_bones', 1);
           this.chargePower(1);
         }
@@ -4224,7 +4222,7 @@ export class GameEngine {
         this.detourDustAccum = 0;
         this.particles.spawnDustPuff(this.totoroWorldPos, 3);
       }
-      this.particles.update(dt, this.camera.quaternion);
+      this.particles.update(dt);
       this.updateLightsAround(this.totoroWorldPos);
 
       // Smoothly pan, lower, and orbit the chase camera down into the hollow/ravine
@@ -4273,7 +4271,7 @@ export class GameEngine {
       this.detourPhaseTimer += dt;
       const alpha = clamp(this.detourPhaseTimer / DETOUR_FADE_SEC, 0, 1);
       this.minigameHost.setFadeOpacity(alpha);
-      this.particles.update(dt, this.camera.quaternion);
+      this.particles.update(dt);
       if (alpha >= 1) {
         this.detourPhase = 'active';
         this.detourPhaseTimer = 0;
@@ -4321,7 +4319,7 @@ export class GameEngine {
         false,
         this.stampProfile.grandSweepUnlocked
       );
-      this.particles.update(dt, this.camera.quaternion);
+      this.particles.update(dt);
       this.updateLightsAround(this.totoroWorldPos);
       this.applyChaseCamera(dt, false);
 
@@ -5468,13 +5466,8 @@ export class GameEngine {
         isCollectibleVerticallyReachable(this.posY, col.y, col.baseY, false, surfaceY)
       ) {
         col.collected = true;
+        col.mesh.visible = false;
         if (col.shadowMesh) col.shadowMesh.visible = false;
-        if (col.kind === 'bone') {
-          col.collectAnim = 0;
-          col.collectStartY = col.mesh.position.y;
-        } else {
-          col.mesh.visible = false;
-        }
         const worldPos = this.segmentPointToWorld(this.activeSegment, col.s, col.x, col.y);
         const rewards = computeTreatRewards(col.kind, mult, bankMult);
 
@@ -5486,7 +5479,7 @@ export class GameEngine {
           this.score += rewards.scoreGain;
           this.excitedTimer = Math.max(this.excitedTimer, 1.1);
           this.sound.playCollectBone(this.boneStreak);
-          this.particles.spawnBoneGlint(worldPos);
+          this.particles.spawnTreatBurst(worldPos, 0xffd43b);
           this.recordMissionProgress('grab_bones', 1);
           this.chargePower(1);
         } else if (col.kind === 'chicken') {
@@ -5624,7 +5617,7 @@ export class GameEngine {
 
   private updateCaptured(dt: number): void {
     this.capturedTimer += dt;
-    this.particles.update(dt, this.camera.quaternion);
+    this.particles.update(dt);
     this.cameraShake = Math.max(0, this.cameraShake - dt * 1.5);
 
     const fwd = new THREE.Vector3(-Math.sin(this.targetYaw), 0, -Math.cos(this.targetYaw));
@@ -5706,7 +5699,7 @@ export class GameEngine {
 
   private updateCaptureBackdrop(dt: number): void {
     this.capturedTimer += dt;
-    this.particles.update(dt, this.camera.quaternion);
+    this.particles.update(dt);
     this.totoro.setPosePinnedOnFloor(this.capturedTimer);
     this.dogcatcher.updateFloorSlam(
       this.capturedTimer,

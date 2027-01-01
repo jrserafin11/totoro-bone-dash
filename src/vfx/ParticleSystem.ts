@@ -1,13 +1,6 @@
 import * as THREE from 'three';
 import {
-  BONE_PICKUP_RING_DURATION_SEC,
-  BONE_PICKUP_RING_END_SCALE,
-  BONE_PICKUP_RING_POOL_SIZE,
-  BONE_PICKUP_RING_START_SCALE,
-} from '../game/config';
-import {
   createSnowPawPrintTexture,
-  getSharedBasicMaterial,
   getSharedGeometry,
 } from '../rendering/ToonMaterials';
 
@@ -42,15 +35,6 @@ interface SnowPawPrint {
   active: boolean;
 }
 
-interface PickupRing {
-  mesh: THREE.Mesh;
-  age: number;
-  life: number;
-  active: boolean;
-}
-
-const PICKUP_RING_FADE_OPACITIES = [0.60, 0.52, 0.44, 0.36, 0.28, 0.20, 0.12, 0.05] as const;
-
 export const SONIC_WAVE_POOL_SIZE = 12;
 export const PAW_PRINT_POOL_SIZE = 30;
 const PAW_PRINT_BASE_OPACITY = 0.72;
@@ -60,12 +44,9 @@ export class ParticleSystem {
   private readonly particles: Particle[] = [];
   private readonly sonicWaves: SonicWave[] = [];
   private readonly pawPrints: SnowPawPrint[] = [];
-  private readonly pickupRings: PickupRing[] = [];
-  private readonly pickupRingFadeMats: THREE.MeshBasicMaterial[] = [];
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly scene: THREE.Scene;
   private pawPrintCursor = 0;
-  private pickupRingCursor = 0;
   private readonly tmpDir = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, poolSize = 116) {
@@ -162,34 +143,6 @@ export class ParticleSystem {
         mat,
         life: 0,
         maxLife: PAW_PRINT_LIFETIME_SEC,
-        active: false,
-      });
-    }
-
-    // Pre-allocated pooled bone pickup twinkle rings (strictly shared geo + shared fade-ramp mats -> disposedShared = 0)
-    const pickupRingGeo = getSharedGeometry(
-      'vfx:bone_pickup_ring',
-      () => new THREE.RingGeometry(0.74, 1.0, 24)
-    );
-    for (const opacity of PICKUP_RING_FADE_OPACITIES) {
-      this.pickupRingFadeMats.push(
-        getSharedBasicMaterial({
-          color: 0xffe066,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity,
-          depthWrite: false,
-        })
-      );
-    }
-    for (let i = 0; i < BONE_PICKUP_RING_POOL_SIZE; i++) {
-      const mesh = new THREE.Mesh(pickupRingGeo, this.pickupRingFadeMats[0]);
-      mesh.visible = false;
-      scene.add(mesh);
-      this.pickupRings.push({
-        mesh,
-        age: 0,
-        life: BONE_PICKUP_RING_DURATION_SEC,
         active: false,
       });
     }
@@ -491,78 +444,6 @@ export class ParticleSystem {
     }
   }
 
-  public spawnBonePickupRing(pos: THREE.Vector3): void {
-    if (this.pickupRings.length === 0) return;
-    let slot = this.pickupRings.find((r) => !r.active);
-    if (!slot) {
-      slot = this.pickupRings[this.pickupRingCursor];
-      this.pickupRingCursor = (this.pickupRingCursor + 1) % this.pickupRings.length;
-    }
-    slot.active = true;
-    slot.age = 0;
-    slot.life = BONE_PICKUP_RING_DURATION_SEC;
-    slot.mesh.position.set(pos.x, pos.y + 0.14, pos.z);
-    slot.mesh.scale.setScalar(BONE_PICKUP_RING_START_SCALE);
-    slot.mesh.material = this.pickupRingFadeMats[0];
-    slot.mesh.visible = true;
-  }
-
-  public getPickupRingStats(): { poolSize: number; activeCount: number } {
-    let activeCount = 0;
-    for (const r of this.pickupRings) {
-      if (r.active) activeCount += 1;
-    }
-    return { poolSize: this.pickupRings.length, activeCount };
-  }
-
-  public spawnBoneGlint(pos: THREE.Vector3): void {
-    this.spawnBonePickupRing(pos);
-    const palette = [0xffd43b, 0xfff8d6, 0xffd43b, 0xfff8d6] as const;
-    const baseAngle = Math.random() * Math.PI * 2;
-    const count = 4;
-    for (let i = 0; i < count; i++) {
-      const a = baseAngle + (i / count) * Math.PI * 2;
-      const spd = 1.35 + Math.random() * 0.75;
-      this.spawnOne(
-        pos.x,
-        pos.y + 0.16,
-        pos.z,
-        Math.cos(a) * spd,
-        1.45 + Math.random() * 0.9,
-        Math.sin(a) * spd,
-        palette[i % palette.length],
-        0.20 + Math.random() * 0.04,
-        0.28,
-        0.03,
-        -7.0
-      );
-    }
-  }
-
-  public spawnStageMasterTrail(pos: THREE.Vector3): void {
-    this.spawnOne(
-      pos.x + (Math.random() - 0.5) * 0.42,
-      pos.y + 0.08 + Math.random() * 0.1,
-      pos.z + (Math.random() - 0.5) * 0.42,
-      (Math.random() - 0.5) * 0.7,
-      0.35 + Math.random() * 0.45,
-      (Math.random() - 0.5) * 0.7,
-      Math.random() < 0.5 ? 0xffd43b : 0xfff3bf,
-      0.24,
-      0.28,
-      0.03,
-      -0.8
-    );
-  }
-
-  public getActiveParticleCount(): number {
-    let activeCount = 0;
-    for (const p of this.particles) {
-      if (p.active) activeCount += 1;
-    }
-    return activeCount;
-  }
-
   public spawnAnvilImpact(pos: THREE.Vector3): void {
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2;
@@ -644,7 +525,7 @@ export class ParticleSystem {
     }
   }
 
-  public update(dt: number, cameraQuat?: THREE.Quaternion): void {
+  public update(dt: number): void {
     for (const p of this.particles) {
       if (!p.active) continue;
       p.age += dt;
@@ -693,28 +574,6 @@ export class ParticleSystem {
       }
       pp.mat.opacity = PAW_PRINT_BASE_OPACITY * Math.max(0, pp.life / pp.maxLife);
     }
-
-    const fadeMaxIdx = this.pickupRingFadeMats.length - 1;
-    for (const r of this.pickupRings) {
-      if (!r.active) continue;
-      r.age += dt;
-      if (r.age >= r.life) {
-        r.active = false;
-        r.mesh.visible = false;
-        continue;
-      }
-      const t = Math.min(1, r.age / r.life);
-      const easeOut = 1 - (1 - t) * (1 - t);
-      const scale =
-        BONE_PICKUP_RING_START_SCALE +
-        (BONE_PICKUP_RING_END_SCALE - BONE_PICKUP_RING_START_SCALE) * easeOut;
-      r.mesh.scale.setScalar(scale);
-      const matIdx = Math.min(fadeMaxIdx, Math.floor(t * this.pickupRingFadeMats.length));
-      r.mesh.material = this.pickupRingFadeMats[matIdx];
-      if (cameraQuat) {
-        r.mesh.quaternion.copy(cameraQuat);
-      }
-    }
   }
 
   public clearPawPrints(): void {
@@ -736,11 +595,6 @@ export class ParticleSystem {
       w.active = false;
       w.group.visible = false;
     }
-    this.pickupRingCursor = 0;
-    for (const r of this.pickupRings) {
-      r.active = false;
-      r.mesh.visible = false;
-    }
     this.clearPawPrints();
   }
 
@@ -759,10 +613,6 @@ export class ParticleSystem {
       this.scene.remove(pp.mesh);
       // Do NOT dispose pp.mat.map — createSnowPawPrintTexture() is shared & cached
       pp.mat.dispose();
-    }
-    for (const r of this.pickupRings) {
-      // Strictly shared geometry & fade-ramp materials — remove from scene only (disposedShared = 0)
-      this.scene.remove(r.mesh);
     }
     for (const geo of this.ownedGeometries) {
       geo.dispose();

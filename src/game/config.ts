@@ -57,15 +57,6 @@ export const SALMON_FIRST_MAX_M = 320;
 export const SALMON_MIN_SPACING_M = 280;
 export const SALMON_MAX_SPACING_M = 440;
 
-// Low-key bone "pop-collect" animation & pooled twinkle ring VFX
-export const BONE_POP_DURATION_SEC = 0.14;
-export const BONE_POP_RISE_Y = 0.38;
-export const BONE_POP_PEAK_SCALE = 1.22;
-export const BONE_PICKUP_RING_POOL_SIZE = 10;
-export const BONE_PICKUP_RING_DURATION_SEC = 0.18;
-export const BONE_PICKUP_RING_START_SCALE = 0.26;
-export const BONE_PICKUP_RING_END_SCALE = 0.70;
-
 export const OPENING_SAFE_RUNWAY_MIN_M = 28;
 export const OPENING_SAFE_RUNWAY_TURBO_MIN_M = 33;
 export const OPENING_SAFE_RUNWAY_JITTER_M = 6;
