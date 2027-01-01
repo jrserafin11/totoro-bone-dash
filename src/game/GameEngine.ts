@@ -3783,7 +3783,7 @@ export class GameEngine {
       isSliding,
       this.lastLaneVelocity,
       mood,
-      this.magnetTimer > 0 || this.superMagnetTimer > 0,
+      this.superMagnetTimer > 0,
       this.multiplierTimer > 0,
       this.stampProfile.grandSweepUnlocked,
       this.zoomiesTimer > 0,
@@ -3796,7 +3796,8 @@ export class GameEngine {
       clamp(this.glideFlapVisualTimer / 0.36, 0, 1),
       this.burrowTimer > 0,
       isAlpsIceSkating,
-      isHeadstartStillActive
+      isHeadstartStillActive,
+      this.glideTimer > 0
     );
     this.totoro.setBubbleShieldVisual(
       this.isBubbleActive() ? this.bubbleHitsLeft : 0,
@@ -3865,9 +3866,9 @@ export class GameEngine {
 
     if (this.stampProfile.grandSweepUnlocked) {
       this.goldenTrailAccum += realDt;
-      if (this.goldenTrailAccum >= 0.055) {
+      if (this.goldenTrailAccum >= 0.11) {
         this.goldenTrailAccum = 0;
-        this.particles.spawnGoldenSparkle(this.totoroWorldPos);
+        this.particles.spawnStageMasterTrail(this.totoroWorldPos);
       }
     }
 
@@ -4208,7 +4209,7 @@ export class GameEngine {
             boneSample.x,
             boneSample.y + 0.55
           );
-          this.particles.spawnTreatBurst(boneWorld, 0xffd43b);
+          this.particles.spawnBoneGlint(boneWorld);
           this.recordMissionProgress('grab_bones', 1);
           this.chargePower(1);
         }
@@ -5479,12 +5480,7 @@ export class GameEngine {
           this.score += rewards.scoreGain;
           this.excitedTimer = Math.max(this.excitedTimer, 1.1);
           this.sound.playCollectBone(this.boneStreak);
-          this.particles.spawnTreatBurst(worldPos, 0xffd43b);
-          this.hud.spawnPopup(
-            mult > 1 ? `+${rewards.scoreGain}!` : 'YUM!',
-            '#ffd43b',
-            worldPos
-          );
+          this.particles.spawnBoneGlint(worldPos);
           this.recordMissionProgress('grab_bones', 1);
           this.chargePower(1);
         } else if (col.kind === 'chicken') {

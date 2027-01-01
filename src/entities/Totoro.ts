@@ -3793,8 +3793,8 @@ export class Totoro {
     laneVelocity: number,
     mood: TotoroMood,
     magnetActive: boolean,
-    multiplierActive: boolean,
-    goldenTrailActive = false,
+    _multiplierActive: boolean,
+    _goldenTrailActive = false,
     zoomiesActive = false,
     barkActive = false,
     barkPulseStrength = 0,
@@ -3804,7 +3804,8 @@ export class Totoro {
     glideFlapBoost = 0,
     burrowActive = false,
     iceSkating = false,
-    headstartActive = false
+    headstartActive = false,
+    glidePowerActive = false
   ): void {
     this.exclamationGroup.visible = false;
     this.squashPivot.rotation.set(0, 0, 0);
@@ -4235,9 +4236,8 @@ export class Totoro {
       bubbleHitsLeft > 0 ||
       slowmoActive ||
       glideActive ||
-      multiplierActive ||
-      magnetActive ||
-      goldenTrailActive
+      glidePowerActive ||
+      magnetActive
     ) {
       this.auraRing.visible = true;
       const mat = this.auraRing.material as THREE.MeshBasicMaterial;
@@ -4252,11 +4252,9 @@ export class Totoro {
                 ? 0xfbbf24
                 : slowmoActive
                   ? 0x818cf8
-                  : glideActive
+                  : glideActive || glidePowerActive
                     ? 0x38bdf8
-                    : multiplierActive || goldenTrailActive
-                      ? 0xffd43b
-                      : 0xff7b54
+                    : 0xff7b54
       );
       const fastAura = zoomiesActive || barkActive || bubbleHitsLeft === 1;
       const pulse = 1 + Math.sin(this.runPhase * (fastAura ? 1.4 : 0.8)) * (fastAura ? 0.18 : 0.12);
@@ -4264,6 +4262,13 @@ export class Totoro {
     } else {
       this.auraRing.visible = false;
     }
+  }
+
+  public getAuraDebugState(): { visible: boolean; colorHex: number } {
+    return {
+      visible: this.auraRing.visible,
+      colorHex: (this.auraRing.material as THREE.MeshBasicMaterial).color.getHex(),
+    };
   }
 
   public setPosePinnedOnFloor(t: number): void {

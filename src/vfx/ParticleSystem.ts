@@ -444,6 +444,53 @@ export class ParticleSystem {
     }
   }
 
+  public spawnBoneGlint(pos: THREE.Vector3): void {
+    const palette = [0xfff3bf, 0xffd43b, 0xffffff] as const;
+    const baseAngle = Math.random() * Math.PI * 2;
+    const count = 3;
+    for (let i = 0; i < count; i++) {
+      const a = baseAngle + (i / count) * Math.PI * 2;
+      const spd = 1.6 + Math.random() * 0.9;
+      this.spawnOne(
+        pos.x,
+        pos.y + 0.18,
+        pos.z,
+        Math.cos(a) * spd,
+        1.5 + Math.random() * 1.1,
+        Math.sin(a) * spd,
+        palette[i % palette.length],
+        0.22 + Math.random() * 0.05,
+        0.34,
+        0.03,
+        -7.5
+      );
+    }
+  }
+
+  public spawnStageMasterTrail(pos: THREE.Vector3): void {
+    this.spawnOne(
+      pos.x + (Math.random() - 0.5) * 0.42,
+      pos.y + 0.08 + Math.random() * 0.1,
+      pos.z + (Math.random() - 0.5) * 0.42,
+      (Math.random() - 0.5) * 0.7,
+      0.35 + Math.random() * 0.45,
+      (Math.random() - 0.5) * 0.7,
+      Math.random() < 0.5 ? 0xffd43b : 0xfff3bf,
+      0.24,
+      0.28,
+      0.03,
+      -0.8
+    );
+  }
+
+  public getActiveParticleCount(): number {
+    let activeCount = 0;
+    for (const p of this.particles) {
+      if (p.active) activeCount += 1;
+    }
+    return activeCount;
+  }
+
   public spawnAnvilImpact(pos: THREE.Vector3): void {
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2;
