@@ -3081,3 +3081,101 @@ export function createBiomeMoteTexture(): THREE.CanvasTexture {
   biomeMoteTex = tex;
   return tex;
 }
+
+let sweaterKnitTex: THREE.CanvasTexture | null = null;
+export function createSweaterKnitTexture(): THREE.CanvasTexture {
+  if (sweaterKnitTex) return sweaterKnitTex;
+  const [canvas, ctx] = makeCanvas(256, 256);
+
+  // Horizontal Nordic band base colors (wraps around cylinder circumference via wrapS)
+  // Note: cylinder maps y=0..256 from back hem to front collar along cylinder axis
+  const drawBand = (y: number, h: number, color: string): void => {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, y, 256, h);
+  };
+
+  drawBand(0, 32, '#fff7e6');   // Cream ribbed front collar band
+  drawBand(32, 22, '#1d6f42');  // Pine-green accent stripe
+  drawBand(54, 14, '#ffd43b');  // Golden-amber trim
+  drawBand(68, 36, '#d62828');  // Cherry-red upper knit band
+  drawBand(104, 52, '#fff7e6'); // Cream Nordic motif center band
+  drawBand(156, 36, '#d62828'); // Cherry-red lower knit band
+  drawBand(192, 14, '#ffd43b'); // Golden-amber trim
+  drawBand(206, 22, '#1d6f42'); // Pine-green accent stripe
+  drawBand(228, 28, '#fff7e6'); // Cream ribbed bottom hem
+
+  // Crisp subtle ink dividers between knit stripes
+  ctx.fillStyle = '#18181b';
+  for (const y of [31, 53, 67, 103, 155, 191, 205, 227]) {
+    ctx.fillRect(0, y, 256, 2);
+  }
+
+  // Bold cartoon Nordic diamond motifs along center cream band
+  for (let i = 0; i < 4; i++) {
+    const cx = 32 + i * 64;
+    const cy = 130;
+    ctx.fillStyle = '#d62828';
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 20);
+    ctx.lineTo(cx + 22, cy);
+    ctx.lineTo(cx, cy + 20);
+    ctx.lineTo(cx - 22, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner golden diamond & cream snowflake dot
+    ctx.fillStyle = '#ffd43b';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 10);
+    ctx.lineTo(cx + 11, cy);
+    ctx.lineTo(cx, cy + 10);
+    ctx.lineTo(cx - 11, cy);
+    ctx.closePath();
+    ctx.fill();
+
+    // Flanking pine-green mini chevrons/dots
+    ctx.fillStyle = '#1d6f42';
+    ctx.beginPath();
+    ctx.arc(cx + 32, cy - 12, 4, 0, Math.PI * 2);
+    ctx.arc(cx + 32, cy + 12, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle repeated cartoon V-stitch knit texture across entire jumper
+  ctx.strokeStyle = 'rgba(24, 24, 27, 0.22)';
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  for (let y = 6; y < 252; y += 12) {
+    for (let x = 4; x < 256; x += 12) {
+      ctx.beginPath();
+      ctx.moveTo(x - 3.5, y - 3);
+      ctx.lineTo(x, y + 3.5);
+      ctx.lineTo(x + 3.5, y - 3);
+      ctx.stroke();
+    }
+  }
+
+  // Bold vertical ribbing on cream collar & hem bands
+  ctx.strokeStyle = 'rgba(24, 24, 27, 0.28)';
+  ctx.lineWidth = 2;
+  for (let x = 8; x < 256; x += 16) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 31);
+    ctx.moveTo(x, 228);
+    ctx.lineTo(x, 256);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  registerCrispTexture(tex);
+  sweaterKnitTex = tex;
+  return tex;
+}
+
