@@ -17,17 +17,24 @@ import {
   SLOT_2_UNLOCK_COST,
   STAGES,
   STAMP_CARD_SLOTS,
+  STORE_BONE_PACKS,
   clamp,
   clampPopupTopY,
+  computeBundlePayout,
   computeGameOverRollScore,
+  getActiveStoreBundles,
+  getDogBreedDef,
+  getDogStoreProduct,
   getPowerChargeDisplay,
   getPowerStatsForLevel,
   getPowerUpDef,
   getPowerUpgradeCost,
+  getSkinStoreProduct,
   stepRollingScore,
 } from '../game/config';
 import { createDevTapTracker } from '../game/DevMode';
 import { canAffordAnyPowerAction, formatMissionReward } from '../game/Progression';
+import { formatStorePurchaseToast, formatStoreRestoreToast } from '../game/StoreService';
 import type {
   AccessoryDef,
   AccessoryId,
@@ -45,6 +52,9 @@ import type {
   PowerUpId,
   StageDef,
   StageId,
+  StoreBundleDef,
+  StorePurchaseOutcome,
+  StoreRestoreOutcome,
 } from '../game/types';
 import { renderDogIcon } from './DogIcons';
 import { renderPowerIcon } from './PowerIcons';
@@ -88,6 +98,8 @@ export interface HudCallbacks {
   onSetSfxVolume: (volume: number) => void;
   onPreviewSfxVolume: () => void;
   onSetDevTestMode: (enabled: boolean) => void;
+  onPurchaseStoreSku: (sku: string) => Promise<StorePurchaseOutcome>;
+  onRestoreStorePurchases: () => Promise<StoreRestoreOutcome>;
   onTogglePause: () => void;
   onTurnLeft: () => void;
   onTurnRight: () => void;
@@ -107,7 +119,7 @@ interface PopupSlot {
   worldPos: THREE.Vector3;
 }
 
-type ReadyModalId = 'dogs' | 'goals' | 'closet' | 'stamps' | 'stages' | 'power' | 'pace';
+type ReadyModalId = 'dogs' | 'goals' | 'closet' | 'stamps' | 'stages' | 'power' | 'pace' | 'store';
 
 export class HUD {
   private readonly root: HTMLElement;
@@ -115,7 +127,7 @@ export class HUD {
 
   private readonly readyLayer: HTMLDivElement;
   private readonly titleKicker: HTMLDivElement;
-  private readonly readyBonesPill: HTMLDivElement;
+  private readonly readyBonesPill: HTMLButtonElement;
   private readonly readyBonesVal: HTMLElement;
   private readonly boneCalloutBtn: HTMLButtonElement;
   private readonly dogsRailIcon: HTMLSpanElement;
@@ -197,6 +209,26 @@ export class HUD {
 
   private readonly paceModal: HTMLDivElement;
   private readonly paceModalButtons = new Map<PaceMode, HTMLButtonElement>();
+
+  private readonly storeModal: HTMLDivElement;
+  private readonly storeDevBadge: HTMLSpanElement;
+  private readonly storeWalletBones: HTMLDivElement;
+  private readonly storeTabBundlesBtn: HTMLButtonElement;
+  private readonly storeTabBonesBtn: HTMLButtonElement;
+  private readonly storeScrollBody: HTMLDivElement;
+  private readonly storeBundlesList: HTMLDivElement;
+  private readonly storeBonesList: HTMLDivElement;
+  private readonly storeRestoreBtn: HTMLButtonElement;
+  private activeStoreTab: 'bundles' | 'bones' = 'bundles';
+  private lastStoreModalKey = '';
+  private storeBusy = false;
+
+  private readonly storePreviewDialog: HTMLDivElement;
+  private readonly storePreviewItemEl: HTMLDivElement;
+  private storePreviewOpen = false;
+
+  private readonly storeToast: HTMLDivElement;
+  private storeToastTimer = 0;
 
   private lastReadyMissionsKey = '';
   private lastPauseMissionsKey = '';
@@ -387,10 +419,17 @@ export class HUD {
     `;
     this.titleKicker = titleWrap.querySelector('.title-kicker')!;
 
-    const bonesPill = document.createElement('div');
+    const bonesPill = document.createElement('button');
+    bonesPill.type = 'button';
     bonesPill.id = 'ready-bones-pill';
     bonesPill.className = 'ready-bones-pill';
-    bonesPill.innerHTML = `🦴 <b id="ready-bones-val">0</b>`;
+    bonesPill.setAttribute('data-ui-control', 'true');
+    bonesPill.setAttribute('aria-label', 'Open Bone Shop');
+    bonesPill.innerHTML = `<span aria-hidden="true">🦴</span><b id="ready-bones-val">0</b><span class="wallet-plus-chip" id="btn-wallet-shop" aria-hidden="true">+</span>`;
+    bonesPill.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openStoreModal('bones');
+    });
     this.readyBonesPill = bonesPill;
     this.readyBonesVal = bonesPill.querySelector('#ready-bones-val')!;
 
@@ -471,9 +510,25 @@ export class HUD {
 
     leftRail.append(dogsBtn, goalsBtn, closetBtn, stampsBtn);
 
-    // Right Side Rail: Stages, Power, Pace
+    // Right Side Rail: Shop, Stages, Power, Pace (balanced 4x4 with left rail)
     const rightRail = document.createElement('div');
     rightRail.className = 'ready-rail ready-rail-right';
+
+    const shopBtn = document.createElement('button');
+    shopBtn.type = 'button';
+    shopBtn.id = 'btn-shop';
+    shopBtn.className = 'rail-btn';
+    shopBtn.setAttribute('data-ui-control', 'true');
+    shopBtn.innerHTML = `
+      <div class="rail-tile rail-shop">
+        <span class="rail-icon">🛒</span>
+      </div>
+      <span class="rail-label">Shop</span>
+    `;
+    shopBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.openStoreModal('bundles');
+    });
 
     const stagesBtn = document.createElement('button');
     stagesBtn.type = 'button';
@@ -522,7 +577,7 @@ export class HUD {
     this.paceRailBadge = paceBtn.querySelector('#rail-pace-badge')!;
     paceBtn.addEventListener('click', () => this.openReadyModal('pace'));
 
-    rightRail.append(stagesBtn, this.powerRailBtn, paceBtn);
+    rightRail.append(shopBtn, stagesBtn, this.powerRailBtn, paceBtn);
 
     const bottomHint = document.createElement('div');
     bottomHint.className = 'ready-bottom-hint';
@@ -938,12 +993,115 @@ export class HUD {
     });
     this.root.appendChild(this.paceModal);
 
+    // PRE-LAUNCH STOREFRONT MODAL ("ACME PUP SHOP")
+    this.storeModal = document.createElement('div');
+    this.storeModal.id = 'store-modal';
+    this.storeModal.className = 'modal-backdrop hidden';
+    this.storeModal.setAttribute('data-ui-control', 'true');
+    this.storeModal.innerHTML = `
+      <div class="comic-modal picker-card store-modal-card">
+        <div class="store-pinned-head">
+          <div class="store-header-top">
+            <div class="that-all-tag store-title-tag">ACME PUP SHOP</div>
+            <div class="store-header-right">
+              <span class="store-dev-badge hidden" id="store-dev-badge">🧪 TEST MODE</span>
+              <button type="button" class="store-x-btn" id="btn-store-x" aria-label="Close Shop">✕</button>
+            </div>
+          </div>
+          <div class="power-wallet-row store-wallet-row" id="store-wallet-bones"></div>
+          <div class="power-modal-tabs store-modal-tabs" role="tablist" aria-label="Shop Categories">
+            <button type="button" role="tab" class="power-tab-btn is-active" id="tab-store-bundles" aria-selected="true">🎁 BUNDLES</button>
+            <button type="button" role="tab" class="power-tab-btn" id="tab-store-bones" aria-selected="false">🦴 BONES</button>
+          </div>
+        </div>
+        <div class="store-scroll-body" id="store-scroll-body">
+          <div class="store-bundles-list" id="store-bundles-list"></div>
+          <div class="store-bones-list hidden" id="store-bones-list"></div>
+        </div>
+        <div class="store-modal-footer">
+          <button type="button" class="comic-btn secondary store-restore-btn" id="btn-store-restore">↻ Restore Purchases</button>
+          <button type="button" class="comic-btn primary store-done-btn" id="btn-store-close">DONE</button>
+        </div>
+      </div>
+    `;
+    this.storeDevBadge = this.storeModal.querySelector('#store-dev-badge')!;
+    this.storeWalletBones = this.storeModal.querySelector('#store-wallet-bones')!;
+    this.storeTabBundlesBtn = this.storeModal.querySelector('#tab-store-bundles')!;
+    this.storeTabBonesBtn = this.storeModal.querySelector('#tab-store-bones')!;
+    this.storeScrollBody = this.storeModal.querySelector('#store-scroll-body')!;
+    this.storeBundlesList = this.storeModal.querySelector('#store-bundles-list')!;
+    this.storeBonesList = this.storeModal.querySelector('#store-bones-list')!;
+    this.storeRestoreBtn = this.storeModal.querySelector('#btn-store-restore')!;
+
+    this.storeTabBundlesBtn.addEventListener('click', () => {
+      if (this.activeStoreTab === 'bundles') return;
+      this.activeStoreTab = 'bundles';
+      this.lastStoreModalKey = '';
+      this.storeScrollBody.scrollTop = 0;
+      if (this.lastHudSnapshot) this.renderStoreModal(this.lastHudSnapshot);
+    });
+    this.storeTabBonesBtn.addEventListener('click', () => {
+      if (this.activeStoreTab === 'bones') return;
+      this.activeStoreTab = 'bones';
+      this.lastStoreModalKey = '';
+      this.storeScrollBody.scrollTop = 0;
+      if (this.lastHudSnapshot) this.renderStoreModal(this.lastHudSnapshot);
+    });
+    this.storeModal.querySelector('#btn-store-x')!.addEventListener('click', () => {
+      this.closeAllModals();
+    });
+    this.storeModal.querySelector('#btn-store-close')!.addEventListener('click', () => {
+      this.closeAllModals();
+    });
+    this.storeRestoreBtn.addEventListener('click', () => {
+      void this.handleStoreRestoreClick();
+    });
+    this.root.appendChild(this.storeModal);
+
+    // HONEST PLAY STORE / APP STORE PREVIEW DIALOG
+    this.storePreviewDialog = document.createElement('div');
+    this.storePreviewDialog.id = 'store-preview-dialog';
+    this.storePreviewDialog.className = 'modal-backdrop store-preview-backdrop hidden';
+    this.storePreviewDialog.setAttribute('data-ui-control', 'true');
+    this.storePreviewDialog.setAttribute('role', 'dialog');
+    this.storePreviewDialog.setAttribute('aria-modal', 'true');
+    this.storePreviewDialog.setAttribute('aria-labelledby', 'store-preview-heading');
+    this.storePreviewDialog.innerHTML = `
+      <div class="comic-modal store-preview-card">
+        <div class="that-all-tag store-preview-tag">STORE PREVIEW</div>
+        <h2 class="store-preview-heading" id="store-preview-heading">COMING TO PLAY STORE &amp; APP STORE!</h2>
+        <div class="store-preview-item" id="store-preview-item"></div>
+        <p class="store-preview-copy">
+          No charge was made! Real in-app purchases will activate when Totoro's Bone Dash launches on Google Play and the Apple App Store. Every dog, skin, and hat can also be earned free by collecting Bones!
+        </p>
+        <button type="button" class="comic-btn primary store-preview-ok-btn" id="btn-store-preview-close">GOT IT!</button>
+      </div>
+    `;
+    this.storePreviewItemEl = this.storePreviewDialog.querySelector('#store-preview-item')!;
+    this.storePreviewDialog.querySelector('#btn-store-preview-close')!.addEventListener('click', () => {
+      this.closeStorePreviewDialog();
+    });
+    this.storePreviewDialog.addEventListener('click', (e) => {
+      if (e.target === this.storePreviewDialog) {
+        this.closeStorePreviewDialog();
+      }
+    });
+    this.root.appendChild(this.storePreviewDialog);
+
+    // SIMULATED DEV PURCHASE / RESTORE CONFIRMATION TOAST
+    this.storeToast = document.createElement('div');
+    this.storeToast.id = 'store-toast';
+    this.storeToast.className = 'store-toast hidden';
+    this.storeToast.setAttribute('aria-live', 'polite');
+    this.root.appendChild(this.storeToast);
+
     for (const modal of [
       this.goalsModal,
       this.stampsModal,
       this.stagesModal,
       this.powerModal,
       this.paceModal,
+      this.storeModal,
     ]) {
       modal.addEventListener('click', (e) => {
         if (e.target === modal) {
@@ -1473,13 +1631,22 @@ export class HUD {
   }
 
   public isAnyModalOpen(): boolean {
-    return this.activeReadyModal !== null;
+    return this.activeReadyModal !== null || this.storePreviewOpen;
+  }
+
+  public closeTopModal(): void {
+    if (this.storePreviewOpen) {
+      this.closeStorePreviewDialog();
+      return;
+    }
+    this.closeAllModals();
   }
 
   public closeAllModals(): void {
     const wasDogs = this.activeReadyModal === 'dogs';
     const wasCloset = this.activeReadyModal === 'closet';
     this.activeReadyModal = null;
+    this.closeStorePreviewDialog();
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -1488,6 +1655,84 @@ export class HUD {
     }
     if (wasCloset) {
       this.callbacks.onCloseWardrobe();
+    }
+  }
+
+  private openStoreModal(tab: 'bundles' | 'bones'): void {
+    this.activeStoreTab = tab;
+    this.lastStoreModalKey = '';
+    this.storeScrollBody.scrollTop = 0;
+    this.activeReadyModal = 'store';
+    this.storeModal.classList.remove('hidden');
+    if (this.lastHudSnapshot) {
+      this.renderStoreModal(this.lastHudSnapshot);
+    }
+  }
+
+  private openStorePreviewDialog(itemLabel: string): void {
+    this.storePreviewItemEl.textContent = itemLabel;
+    this.storePreviewOpen = true;
+    this.storePreviewDialog.classList.remove('hidden');
+  }
+
+  private closeStorePreviewDialog(): void {
+    this.storePreviewOpen = false;
+    this.storePreviewDialog.classList.add('hidden');
+  }
+
+  private showStoreToast(message: string, durationSec = 3.2): void {
+    this.storeToast.textContent = message;
+    this.storeToast.classList.remove('hidden');
+    this.storeToastTimer = durationSec;
+  }
+
+  private async handleStorePurchaseClick(
+    sku: string,
+    label: string,
+    priceLabel: string
+  ): Promise<void> {
+    if (this.storeBusy) return;
+    this.storeBusy = true;
+    try {
+      const outcome = await this.callbacks.onPurchaseStoreSku(sku);
+      if (outcome.billing.status === 'preview_unavailable') {
+        this.openStorePreviewDialog(`${label} · ${priceLabel}`);
+        return;
+      }
+      this.lastStoreModalKey = '';
+      this.lastDogsSelectKey = '';
+      this.lastWardrobeKey = '';
+      this.lastStagesKey = '';
+      this.lastPowerModalKey = '';
+      if (this.lastHudSnapshot) {
+        if (this.activeReadyModal === 'store') this.renderStoreModal(this.lastHudSnapshot);
+        if (this.activeReadyModal === 'dogs') this.renderDogsSelect(this.lastHudSnapshot);
+        if (this.activeReadyModal === 'closet') this.renderWardrobeOverlay(this.lastHudSnapshot);
+      }
+      this.showStoreToast(formatStorePurchaseToast(label, outcome), 3.6);
+    } finally {
+      this.storeBusy = false;
+    }
+  }
+
+  private async handleStoreRestoreClick(): Promise<void> {
+    if (this.storeBusy) return;
+    this.storeBusy = true;
+    try {
+      const outcome = await this.callbacks.onRestoreStorePurchases();
+      if (outcome.billing.status === 'preview_unavailable') {
+        this.openStorePreviewDialog('Restore Purchases');
+        return;
+      }
+      this.lastStoreModalKey = '';
+      this.lastDogsSelectKey = '';
+      this.lastWardrobeKey = '';
+      if (this.lastHudSnapshot && this.activeReadyModal === 'store') {
+        this.renderStoreModal(this.lastHudSnapshot);
+      }
+      this.showStoreToast(formatStoreRestoreToast(outcome), 3.2);
+    } finally {
+      this.storeBusy = false;
     }
   }
 
@@ -1540,6 +1785,10 @@ export class HUD {
   }
 
   private openReadyModal(id: ReadyModalId): void {
+    if (id === 'store') {
+      this.openStoreModal('bundles');
+      return;
+    }
     this.activeReadyModal = id;
     if (id === 'closet') {
       this.activeWardrobeTab = 'skins';
@@ -1575,6 +1824,12 @@ export class HUD {
   public update(snapshot: HudSnapshot, dt: number, camera: THREE.Camera): void {
     this.lastHudSnapshot = snapshot;
     this.lastDevTestMode = snapshot.devTestMode;
+    if (this.storeToastTimer > 0) {
+      this.storeToastTimer = Math.max(0, this.storeToastTimer - Math.max(0, dt));
+      if (this.storeToastTimer <= 0) {
+        this.storeToast.classList.add('hidden');
+      }
+    }
     const isReady = snapshot.state === 'READY';
     if (!isReady && this.activeReadyModal !== null) {
       this.closeAllModals();
@@ -1610,7 +1865,7 @@ export class HUD {
         this.triggerBonePopPulse(this.readyBonesPill);
       }
       this.lastReadyBonesVal = snapshot.bank.bones;
-      this.readyBonesVal.textContent = String(snapshot.bank.bones);
+      this.readyBonesVal.textContent = snapshot.bank.bones.toLocaleString();
 
       const equippedDog = snapshot.dogRoster.equipped;
       if (this.renderedRailDogId !== equippedDog) {
@@ -1717,6 +1972,13 @@ export class HUD {
       for (const [mode, btn] of this.paceModalButtons) {
         btn.classList.toggle('is-active', mode === snapshot.pace);
       }
+    }
+
+    // Storefront modal ("ACME PUP SHOP")
+    const showStore = isReady && this.activeReadyModal === 'store';
+    this.storeModal.classList.toggle('hidden', !showStore);
+    if (showStore) {
+      this.renderStoreModal(snapshot);
     }
 
     // Playing HUD
@@ -2366,7 +2628,7 @@ export class HUD {
     const bank = snapshot.bank;
     const roster = snapshot.dogRoster;
     const previewId = snapshot.previewBreedId ?? roster.equipped;
-    const renderKey = `${previewId}:${bank.bones}:${roster.equipped}:${roster.unlocked.join(',')}:${snapshot.devTestMode ? 1 : 0}`;
+    const renderKey = `${previewId}:${bank.bones}:${roster.equipped}:${roster.unlocked.join(',')}:${snapshot.devTestMode ? 1 : 0}:${snapshot.purchasedStoreSkus.join(',')}`;
     if (renderKey === this.lastDogsSelectKey) return;
     this.lastDogsSelectKey = renderKey;
 
@@ -2446,13 +2708,29 @@ export class HUD {
       unlockBtn.addEventListener('click', () => this.callbacks.onUnlockDogBreed(dog.id, false));
       this.dogsActionsRow.appendChild(unlockBtn);
 
+      const storeDog = getDogStoreProduct(dog.id);
+      if (storeDog) {
+        const usdBtn = document.createElement('button');
+        usdBtn.type = 'button';
+        usdBtn.id = 'btn-dog-buy-usd';
+        usdBtn.dataset.storeSku = storeDog.sku;
+        usdBtn.className = 'store-inline-usd-btn dog-select-usd-btn';
+        usdBtn.textContent = snapshot.devTestMode
+          ? `${storeDog.priceLabel} · TEST`
+          : `UNLOCK ${storeDog.priceLabel}`;
+        usdBtn.addEventListener('click', () => {
+          void this.handleStorePurchaseClick(storeDog.sku, storeDog.name, storeDog.priceLabel);
+        });
+        this.dogsActionsRow.appendChild(usdBtn);
+      }
+
       if (snapshot.devTestMode) {
         const testBtn = document.createElement('button');
         testBtn.type = 'button';
         testBtn.id = 'btn-dog-test';
         testBtn.dataset.dogId = dog.id;
         testBtn.className = 'stage-test-btn dog-select-test-btn';
-        testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
+        testBtn.textContent = '⚡ TEST';
         testBtn.addEventListener('click', () => this.callbacks.onUnlockDogBreed(dog.id, true));
         this.dogsActionsRow.appendChild(testBtn);
       }
@@ -2570,6 +2848,22 @@ export class HUD {
         unlockBtn.disabled = !affordable;
         unlockBtn.addEventListener('click', () => this.callbacks.onUnlockOrEquipDogSkin(activeSkin.id, false));
         this.wardrobeActionRow.appendChild(unlockBtn);
+
+        const storeSkin = getSkinStoreProduct(activeSkin.id);
+        if (storeSkin) {
+          const usdBtn = document.createElement('button');
+          usdBtn.type = 'button';
+          usdBtn.id = 'btn-skin-buy-usd';
+          usdBtn.dataset.storeSku = storeSkin.sku;
+          usdBtn.className = 'store-inline-usd-btn wardrobe-usd-btn';
+          usdBtn.textContent = snapshot.devTestMode
+            ? `${storeSkin.priceLabel} · TEST`
+            : `UNLOCK ${storeSkin.priceLabel}`;
+          usdBtn.addEventListener('click', () => {
+            void this.handleStorePurchaseClick(storeSkin.sku, storeSkin.name, storeSkin.priceLabel);
+          });
+          this.wardrobeActionRow.appendChild(usdBtn);
+        }
 
         if (snapshot.devTestMode && activeSkin.allowTestUnlock) {
           const testBtn = document.createElement('button');
@@ -3165,6 +3459,220 @@ export class HUD {
       card.append(topRow, buyRow, footerRow);
       this.boostPacksList.appendChild(card);
     }
+  }
+
+  private renderStoreModal(snapshot: HudSnapshot): void {
+    const bank = snapshot.bank;
+    const roster = snapshot.dogRoster;
+    const isBonesTab = this.activeStoreTab === 'bones';
+    const activeBundles = getActiveStoreBundles(Date.now(), snapshot.purchasedStoreSkus);
+
+    this.storeDevBadge.classList.toggle('hidden', !snapshot.devTestMode);
+    this.storeTabBundlesBtn.classList.toggle('is-active', !isBonesTab);
+    this.storeTabBundlesBtn.setAttribute('aria-selected', String(!isBonesTab));
+    this.storeTabBonesBtn.classList.toggle('is-active', isBonesTab);
+    this.storeTabBonesBtn.setAttribute('aria-selected', String(isBonesTab));
+    this.storeBundlesList.classList.toggle('hidden', isBonesTab);
+    this.storeBonesList.classList.toggle('hidden', !isBonesTab);
+
+    this.storeWalletBones.innerHTML = `<span class="wallet-chip">🦴 <b>${bank.bones.toLocaleString()}</b></span>`;
+
+    const key = [
+      this.activeStoreTab,
+      bank.bones,
+      snapshot.devTestMode ? 1 : 0,
+      snapshot.purchasedStoreSkus.join(','),
+      roster.unlocked.join(','),
+      roster.unlockedSkins.join(','),
+      bank.unlocked.join(','),
+      activeBundles.map((b) => b.sku).join(','),
+    ].join(':');
+    if (key === this.lastStoreModalKey) return;
+    this.lastStoreModalKey = key;
+
+    if (!isBonesTab) {
+      this.storeBundlesList.innerHTML = '';
+      if (activeBundles.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'store-empty-bundles';
+        empty.innerHTML = `
+          <div class="store-empty-icon" aria-hidden="true">🎉</div>
+          <div class="store-empty-title">All Featured Bundles Collected!</div>
+          <div class="store-empty-sub">Every one-time bundle in the shop is already yours. Stock up on extra bones anytime!</div>
+        `;
+        const switchBtn = document.createElement('button');
+        switchBtn.type = 'button';
+        switchBtn.className = 'comic-btn primary store-empty-btn';
+        switchBtn.textContent = 'Check Bone Packs →';
+        switchBtn.addEventListener('click', () => {
+          this.activeStoreTab = 'bones';
+          this.lastStoreModalKey = '';
+          this.storeScrollBody.scrollTop = 0;
+          if (this.lastHudSnapshot) this.renderStoreModal(this.lastHudSnapshot);
+        });
+        empty.appendChild(switchBtn);
+        this.storeBundlesList.appendChild(empty);
+        return;
+      }
+
+      for (const bundle of activeBundles) {
+        const isStarter = bundle.category === 'starter';
+        const isSeasonal = bundle.category === 'seasonal';
+        const payout = computeBundlePayout(
+          bundle,
+          roster.unlocked,
+          roster.unlockedSkins,
+          bank.unlocked
+        );
+
+        const card = document.createElement('div');
+        card.className = `store-bundle-card${isStarter ? ' is-starter' : ''}${isSeasonal ? ' is-seasonal' : ''}`;
+        card.dataset.storeSku = bundle.sku;
+
+        const ribbonText = isSeasonal ? '✨ LIMITED SEASONAL' : bundle.badge;
+        const ribbonHtml = ribbonText
+          ? `<div class="store-card-ribbon${isSeasonal ? ' is-seasonal' : isStarter ? ' is-starter' : ''}">${ribbonText}</div>`
+          : '';
+
+        const header = document.createElement('div');
+        header.className = 'store-bundle-head';
+        header.innerHTML = `
+          ${ribbonHtml}
+          <div class="store-bundle-title-row">
+            <span class="store-bundle-icon" aria-hidden="true">${isStarter ? '🐾' : isSeasonal ? '✨' : '🎁'}</span>
+            <div class="store-bundle-copy">
+              <div class="store-bundle-name">${bundle.name}</div>
+              <div class="store-bundle-sub">${bundle.subtitle}</div>
+            </div>
+          </div>
+        `;
+        card.appendChild(header);
+
+        const chipsWrap = document.createElement('div');
+        chipsWrap.className = 'store-item-chips';
+        for (const chip of this.buildBundleItemChips(bundle, snapshot)) {
+          chipsWrap.appendChild(chip);
+        }
+        card.appendChild(chipsWrap);
+
+        if (payout.duplicateBonusBones > 0) {
+          const dupCallout = document.createElement('div');
+          dupCallout.className = 'store-dup-callout';
+          const shortNotes = payout.duplicateNotes.map((n) => n.replace(' Bonus Bones', ' Bonus 🦴'));
+          dupCallout.textContent = `💰 ${shortNotes.join(' · ')}!`;
+          card.appendChild(dupCallout);
+        }
+
+        const buyBtn = document.createElement('button');
+        buyBtn.type = 'button';
+        buyBtn.id = `btn-store-buy-${bundle.sku}`;
+        buyBtn.dataset.storeSku = bundle.sku;
+        buyBtn.className = 'store-price-btn store-bundle-buy-btn';
+        buyBtn.textContent = snapshot.devTestMode
+          ? `${bundle.priceLabel} · TEST`
+          : bundle.priceLabel;
+        buyBtn.addEventListener('click', () => {
+          void this.handleStorePurchaseClick(bundle.sku, bundle.name, bundle.priceLabel);
+        });
+        card.appendChild(buyBtn);
+
+        this.storeBundlesList.appendChild(card);
+      }
+      return;
+    }
+
+    // 🦴 BONES TAB: 2-column grid + full-width 100,000 BEST VALUE Mega Chest
+    this.storeBonesList.innerHTML = '';
+    const grid = document.createElement('div');
+    grid.className = 'store-bones-grid';
+
+    for (const pack of STORE_BONE_PACKS) {
+      const isMega = pack.sku === 'bones_100000';
+      const isPopular = pack.badge === 'POPULAR';
+      const boneIcon =
+        pack.bones >= 100000
+          ? '👑'
+          : pack.bones >= 45000
+            ? '📦'
+            : pack.bones >= 18000
+              ? '🪣'
+              : pack.bones >= 8000
+                ? '🛍️'
+                : '🦴';
+
+      const card = document.createElement('div');
+      card.className = `store-bone-card${isMega ? ' is-mega-chest' : ''}${isPopular ? ' is-popular' : ''}`;
+      card.dataset.storeSku = pack.sku;
+
+      const ribbonHtml = pack.badge
+        ? `<div class="store-card-ribbon${isMega ? ' is-best' : ' is-popular'}">${pack.badge}</div>`
+        : '';
+
+      card.innerHTML = `
+        ${ribbonHtml}
+        <div class="store-bone-visual" aria-hidden="true">${boneIcon}</div>
+        <div class="store-bone-meta">
+          <div class="store-bone-amount">${pack.bones.toLocaleString()} 🦴</div>
+          <div class="store-bone-name">${pack.name}</div>
+        </div>
+      `;
+
+      const buyBtn = document.createElement('button');
+      buyBtn.type = 'button';
+      buyBtn.id = `btn-store-buy-${pack.sku}`;
+      buyBtn.dataset.storeSku = pack.sku;
+      buyBtn.className = 'store-price-btn store-bone-buy-btn';
+      buyBtn.textContent = snapshot.devTestMode
+        ? `${pack.priceLabel} · TEST`
+        : pack.priceLabel;
+      buyBtn.addEventListener('click', () => {
+        void this.handleStorePurchaseClick(pack.sku, pack.name, pack.priceLabel);
+      });
+      card.appendChild(buyBtn);
+      grid.appendChild(card);
+    }
+
+    this.storeBonesList.appendChild(grid);
+  }
+
+  private buildBundleItemChips(bundle: StoreBundleDef, snapshot: HudSnapshot): HTMLSpanElement[] {
+    const chips: HTMLSpanElement[] = [];
+    const makeChip = (label: string, owned = false): HTMLSpanElement => {
+      const span = document.createElement('span');
+      span.className = `store-item-chip${owned ? ' is-owned-chip' : ''}`;
+      span.textContent = owned ? `✓ ${label}` : label;
+      return span;
+    };
+
+    for (const breedId of bundle.items.dogBreeds ?? []) {
+      const def = getDogBreedDef(breedId);
+      chips.push(makeChip(`🐾 ${def.name}`, snapshot.dogRoster.unlocked.includes(breedId)));
+    }
+    for (const skinId of bundle.items.skins ?? []) {
+      const def = getDogSkinDef(skinId);
+      chips.push(makeChip(`🎨 ${def.name}`, snapshot.dogRoster.unlockedSkins.includes(skinId)));
+    }
+    for (const accId of bundle.items.accessories ?? []) {
+      const def = getAccessoryDef(accId);
+      chips.push(makeChip(`🎩 ${def.name}`, snapshot.bank.unlocked.includes(accId)));
+    }
+    if ((bundle.items.bones ?? 0) > 0) {
+      chips.push(makeChip(`🦴 ${(bundle.items.bones ?? 0).toLocaleString()}`));
+    }
+    const cons = bundle.items.consumables;
+    if (cons) {
+      const b = cons.battery ?? 0;
+      const h = cons.headstart ?? 0;
+      const k = cons.biscuit ?? 0;
+      if (b > 0 && b === h && h === k) {
+        chips.push(makeChip(`🎒 ${b}× Each Boost`));
+      } else {
+        if (b > 0) chips.push(makeChip(`⚡ ${b}× Battery`));
+        if (h > 0) chips.push(makeChip(`🚀 ${h}× Rocket`));
+        if (k > 0) chips.push(makeChip(`🍪 ${k}× Biscuit`));
+      }
+    }
+    return chips;
   }
 
   private formatPowerNextPreview(id: PowerUpId, nextLevel: number): string {

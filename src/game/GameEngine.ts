@@ -150,6 +150,7 @@ import {
   stepHeadstartOffer,
   syncPowerChargeGoalForDistance,
   stepGlideVerticalPhysics,
+  getStoreProductBySku,
   STORAGE_KEYS,
   testSweptRelativeS,
   TRACK_WIDTH,
@@ -827,6 +828,8 @@ export class GameEngine {
       onContinueWithBones: () => this.confirmBoneContinue(),
       onContinueDecline: () => this.declineContinue(),
       onSetDevTestMode: (enabled) => this.setDevTestModeEnabled(enabled),
+      onPurchaseStoreSku: (sku) => this.purchaseStoreSku(sku),
+      onRestoreStorePurchases: () => this.restoreStorePurchases(),
     });
 
     this.input = new InputManager(canvas, this.camera, {
@@ -852,7 +855,7 @@ export class GameEngine {
       isReadyState: () => this.state === 'READY' && !this.hud.isAnyModalOpen(),
       isModalOpen: () => this.hud.isAnyModalOpen(),
       onCloseModal: () => {
-        this.hud.closeAllModals();
+        this.hud.closeTopModal();
         this.hud.update(this.buildHudSnapshot(), 0, this.camera);
       },
       isGameOverState: () => this.state === 'GAMEOVER',
@@ -1699,18 +1702,39 @@ export class GameEngine {
     this.dogRoster = state.dogRoster;
     this.consumables = state.consumables;
     this.storeEntitlements = state.entitlements;
+
+    const product = getStoreProductBySku(sku);
+    let newlyEquippedDog: DogBreedId | null = null;
+    if (product?.kind === 'dog_unlock' && outcome.grantedDogBreeds.length === 1) {
+      const breedId = outcome.grantedDogBreeds[0];
+      this.dogRoster.equipped = breedId;
+      this.previewBreedId = breedId;
+      this.totoro.setBreed(breedId);
+      newlyEquippedDog = breedId;
+    } else if (product?.kind === 'skin_unlock' && outcome.grantedSkins.length === 1) {
+      const skinId = outcome.grantedSkins[0];
+      this.dogRoster.equippedSkin = skinId;
+      this.previewSkinId = skinId;
+      this.totoro.setSkin(skinId);
+      if (this.wardrobeOpen) {
+        this.wardrobeTryOnSpinTimer = 0;
+      }
+    }
+
     this.saveBank();
     saveDogRosterProfile(this.dogRoster);
     saveConsumableInventory(this.consumables);
     saveStoreEntitlements(this.storeEntitlements);
 
     this.unlockAudio();
-    if (outcome.grantedDogBreeds.length > 0 || outcome.grantedSkins.length > 0) {
+    if (newlyEquippedDog && this.dogsSelectOpen) {
+      this.triggerBreedShowcaseEmote(newlyEquippedDog);
+    } else if (outcome.grantedDogBreeds.length > 0 || outcome.grantedSkins.length > 0) {
       this.sound.playUpgradeLevelUp();
     } else {
       this.sound.playPackPurchase();
     }
-    if (this.state === 'READY') {
+    if (this.state === 'READY' && !(newlyEquippedDog && this.dogsSelectOpen)) {
       this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
     }
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);

@@ -275,21 +275,54 @@ body {
   }
 }
 
-/* Ready Top-Right Banked Bones Pill */
+/* Ready Top-Right Banked Bones Pill (tappable -> opens Bones shop tab) */
 .ready-bones-pill {
   position: absolute;
   top: max(18px, calc(env(safe-area-inset-top) + 4px));
   right: calc(max(14px, env(safe-area-inset-right)) + 116px);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   background: var(--cream);
+  color: var(--ink);
   border: 3px solid var(--ink);
   border-radius: 999px;
-  padding: 5px 12px;
+  padding: 4px 5px 4px 11px;
+  font-family: var(--font-display);
   font-size: 14px;
   font-weight: 900;
   box-shadow: 0 3px 0 var(--ink);
   font-variant-numeric: tabular-nums;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
   z-index: 25;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.12s ease;
+}
+
+.ready-bones-pill:hover {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+}
+
+.ready-bones-pill:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.wallet-plus-chip {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 1px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: linear-gradient(180deg, #4ade80 0%, #22c55e 100%);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 1.5px 0 var(--ink);
 }
 
 /* Ready Left & Right Side Icon Rails */
@@ -369,6 +402,10 @@ body {
 
 .rail-stamps {
   background: #fde68a;
+}
+
+.rail-shop {
+  background: linear-gradient(160deg, #86efac 0%, #fde047 100%);
 }
 
 .rail-stages {
@@ -3613,7 +3650,14 @@ div.picker-option.power-card.is-locked {
   .ready-bones-pill {
     top: max(68px, calc(env(safe-area-inset-top) + 60px));
     right: max(12px, calc(env(safe-area-inset-right) + 6px));
-    padding: 4px 10px;
+    padding: 3px 4px 3px 9px;
+    font-size: 12.5px;
+    gap: 4px;
+  }
+
+  .wallet-plus-chip {
+    width: 18px;
+    height: 18px;
     font-size: 12.5px;
   }
 
@@ -6197,6 +6241,644 @@ div.picker-option.power-card.is-locked {
 
 .pause-dev-disable-btn:active {
   transform: translateY(1px);
+}
+
+/* =========================================================================
+   Pre-Launch Storefront ("ACME PUP SHOP"), Inline $ Buttons & Preview Dialog
+   ========================================================================= */
+
+.store-modal-card {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 480px);
+  max-height: min(90dvh, 90vh);
+  padding: 14px 14px 12px;
+  gap: 8px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.store-pinned-head {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.store-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.store-title-tag {
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  background: linear-gradient(180deg, #ff6b6b 0%, #ef4444 100%);
+  color: #fff;
+}
+
+.store-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.store-dev-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #fef08a;
+  color: var(--ink);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.store-dev-badge.hidden {
+  display: none;
+}
+
+.store-x-btn {
+  width: 32px;
+  height: 32px;
+  border: 2.5px solid var(--ink);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.store-x-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 0 0 var(--ink);
+}
+
+.store-wallet-row {
+  margin: 0;
+  justify-content: center;
+}
+
+.store-modal-tabs {
+  background: #dcfce7;
+}
+
+.store-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 4px 2px 6px;
+}
+
+.store-bundles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.store-bundles-list.hidden,
+.store-bones-list.hidden {
+  display: none;
+}
+
+.store-bundle-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px 12px;
+  background: #fffdf5;
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+  box-shadow: 0 4px 0 var(--ink);
+  text-align: left;
+  min-width: 0;
+}
+
+.store-bundle-card.is-starter {
+  background: linear-gradient(180deg, #fef9c3 0%, #fffbeb 55%, #dcfce7 100%);
+  border-width: 3.5px;
+}
+
+.store-bundle-card.is-seasonal {
+  background: linear-gradient(180deg, #fae8ff 0%, #fff7ed 100%);
+}
+
+.store-card-ribbon {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 2px 9px;
+  margin-bottom: 4px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #fde047;
+  color: var(--ink);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.store-card-ribbon.is-starter,
+.store-card-ribbon.is-best {
+  background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
+}
+
+.store-card-ribbon.is-popular {
+  background: #67e8f9;
+}
+
+.store-card-ribbon.is-seasonal {
+  background: linear-gradient(180deg, #f472b6 0%, #c084fc 100%);
+  color: #fff;
+}
+
+.store-bundle-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.store-bundle-title-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.store-bundle-icon {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  border: 2.5px solid var(--ink);
+  border-radius: 13px;
+  background: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.store-bundle-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.store-bundle-name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+.store-bundle-sub {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #463c5c;
+  line-height: 1.25;
+  margin-top: 2px;
+}
+
+.store-item-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.store-item-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.store-item-chip.is-owned-chip {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #166534;
+}
+
+.store-dup-callout {
+  padding: 5px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 11px;
+  background: linear-gradient(180deg, #fef08a 0%, #fbbf24 100%);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1.25;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.store-price-btn {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 3px solid var(--ink);
+  border-radius: 13px;
+  background: linear-gradient(180deg, #4ade80 0%, #16a34a 100%);
+  color: #fff;
+  text-shadow: 0 1.5px 0 var(--ink);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--ink);
+  transition: transform 0.1s ease, filter 0.12s ease, box-shadow 0.1s ease;
+}
+
+.store-price-btn:hover {
+  filter: brightness(1.05);
+}
+
+.store-price-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.store-empty-bundles {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 24px 16px;
+  border: 3px dashed var(--ink);
+  border-radius: 18px;
+  background: #fefce8;
+}
+
+.store-empty-icon {
+  font-size: 36px;
+}
+
+.store-empty-title {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.store-empty-sub {
+  font-size: 12px;
+  font-weight: 700;
+  color: #4b4363;
+  max-width: 280px;
+}
+
+.store-empty-btn {
+  margin-top: 4px;
+  width: auto;
+  padding: 9px 18px;
+  font-size: 13px;
+}
+
+/* Bones Tab 2-Column Grid + Full-Width Mega Chest */
+.store-bones-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.store-bone-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 10px 9px 10px;
+  background: #fffdf5;
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: 0 3.5px 0 var(--ink);
+  text-align: center;
+  min-width: 0;
+}
+
+.store-bone-card .store-card-ribbon {
+  position: absolute;
+  top: -9px;
+  right: 8px;
+  align-self: auto;
+  margin-bottom: 0;
+  font-size: 8.5px;
+  padding: 2px 7px;
+}
+
+.store-bone-card.is-popular {
+  background: linear-gradient(180deg, #ecfeff 0%, #fffdf5 100%);
+}
+
+.store-bone-card.is-mega-chest {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  text-align: left;
+  padding: 14px 12px;
+  gap: 11px;
+  background: linear-gradient(135deg, #fef08a 0%, #fed7aa 52%, #fef9c3 100%);
+  border-width: 3.5px;
+}
+
+.store-bone-visual {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.store-bone-card.is-mega-chest .store-bone-visual {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  border: 2.5px solid var(--ink);
+  border-radius: 14px;
+  background: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.store-bone-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.store-bone-amount {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--ink);
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.store-bone-card.is-mega-chest .store-bone-amount {
+  font-size: 18px;
+}
+
+.store-bone-name {
+  font-size: 11px;
+  font-weight: 800;
+  color: #463c5c;
+  margin-top: 2px;
+}
+
+.store-bone-card.is-mega-chest .store-bone-buy-btn {
+  width: auto;
+  flex: 0 0 auto;
+  min-width: 88px;
+  padding: 8px 14px;
+}
+
+/* Storefront Pinned Footer */
+.store-modal-footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.store-modal-footer .store-restore-btn {
+  flex: 1.15 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.store-modal-footer .store-done-btn {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+
+/* Inline Direct $X.XX Unlock Buttons (Dog Select & Pup Wardrobe) */
+.store-inline-usd-btn {
+  width: auto;
+  flex: 1 1 0;
+  min-width: 0;
+  border: 2.5px solid var(--ink);
+  border-radius: 11px;
+  padding: 7px 8px;
+  background: linear-gradient(180deg, #4ade80 0%, #16a34a 100%);
+  color: #fff;
+  text-shadow: 0 1px 0 var(--ink);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2.5px 0 var(--ink);
+  transition: transform 0.1s ease, filter 0.12s ease, box-shadow 0.1s ease;
+}
+
+.store-inline-usd-btn:hover {
+  filter: brightness(1.06);
+}
+
+.store-inline-usd-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 0.5px 0 var(--ink);
+}
+
+.dog-select-actions .store-inline-usd-btn {
+  min-height: 36px;
+}
+
+.wardrobe-action-row .store-inline-usd-btn {
+  min-height: 40px;
+}
+
+/* Honest Play Store / App Store Preview Dialog */
+.store-preview-backdrop {
+  z-index: 60;
+}
+
+.store-preview-card {
+  width: min(100%, 390px);
+  padding: 18px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  background: linear-gradient(180deg, #fffbeb 0%, #fffdf5 100%);
+}
+
+.store-preview-tag {
+  margin: 0;
+  background: #67e8f9;
+  color: var(--ink);
+}
+
+.store-preview-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1.12;
+  color: var(--ink);
+}
+
+.store-preview-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 12px;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  background: #fef08a;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 900;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.store-preview-copy {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #3f3654;
+}
+
+.store-preview-ok-btn {
+  width: 100%;
+  min-height: 44px;
+  font-size: 15px;
+  margin-top: 2px;
+}
+
+/* Non-Blocking Simulated Dev Purchase / Restore Toast */
+.store-toast {
+  position: fixed;
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  pointer-events: none;
+  max-width: min(92vw, 420px);
+  padding: 9px 14px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fef08a 0%, #fbbf24 100%);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 900;
+  line-height: 1.25;
+  text-align: center;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.store-toast.hidden {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .store-modal-card {
+    width: min(100%, 440px);
+    max-height: min(92dvh, 92vh);
+    padding: 12px 11px 10px;
+  }
+
+  .store-title-tag {
+    font-size: 11.5px;
+    padding: 4px 9px;
+  }
+
+  .store-bundle-name {
+    font-size: 14.5px;
+  }
+
+  .store-bundle-sub {
+    font-size: 10.5px;
+  }
+
+  .store-item-chip {
+    font-size: 9.5px;
+    padding: 2px 6px;
+  }
+
+  .store-bone-amount {
+    font-size: 13.5px;
+  }
+
+  .store-bone-card.is-mega-chest .store-bone-amount {
+    font-size: 16px;
+  }
+
+  .store-modal-footer .store-restore-btn {
+    font-size: 10.5px;
+    padding: 8px 6px;
+  }
+
+  .dog-select-actions .store-inline-usd-btn,
+  .wardrobe-action-row .store-inline-usd-btn {
+    font-size: 10.5px;
+    padding: 6px 6px;
+    min-height: 36px;
+  }
+
+  .dog-select-actions .dog-select-main-btn,
+  .wardrobe-action-row .wardrobe-main-btn {
+    font-size: 10.5px;
+    padding: 6px 6px;
+  }
+
+  .dog-select-actions .dog-select-test-btn,
+  .wardrobe-action-row .wardrobe-test-btn {
+    font-size: 9.5px;
+    padding: 6px 7px;
+    min-height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ready-bones-pill,
+  .store-price-btn,
+  .store-inline-usd-btn,
+  .store-x-btn {
+    transition: none !important;
+  }
 }
 
 

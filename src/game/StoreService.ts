@@ -503,3 +503,52 @@ export function applyStoreRestore(
     },
   };
 }
+
+export function formatStorePurchaseToast(
+  productName: string,
+  outcome: StorePurchaseOutcome
+): string {
+  if (outcome.billing.status === 'already_owned') {
+    return '✓ Already owned!';
+  }
+  if (outcome.billing.status !== 'purchased') {
+    return outcome.billing.message ?? 'Purchase unavailable.';
+  }
+  if (outcome.payout) {
+    const parts: string[] = [`🎉 ${productName} Unlocked!`];
+    if (outcome.grantedBones > 0) {
+      parts.push(`+${outcome.grantedBones.toLocaleString()} 🦴`);
+    }
+    if (outcome.payout.duplicateBonusBones > 0) {
+      parts.push(
+        `(incl. +${outcome.payout.duplicateBonusBones.toLocaleString()} duplicate bonus!)`
+      );
+    } else {
+      const totalBoosts = Object.values(outcome.grantedConsumables).reduce(
+        (sum, qty) => sum + (qty ?? 0),
+        0
+      );
+      if (totalBoosts > 0) {
+        parts.push(`+${totalBoosts} Boosts`);
+      }
+    }
+    return parts.join(' ');
+  }
+  if (outcome.grantedDogBreeds.length > 0 || outcome.grantedSkins.length > 0) {
+    return `🎉 ${productName} Unlocked & Equipped!`;
+  }
+  if (outcome.grantedBones > 0) {
+    return `🎉 ${productName} Unlocked! +${outcome.grantedBones.toLocaleString()} 🦴`;
+  }
+  return `🎉 ${productName} Unlocked!`;
+}
+
+export function formatStoreRestoreToast(outcome: StoreRestoreOutcome): string {
+  const total =
+    outcome.newlyRestoredDogs.length +
+    outcome.newlyRestoredSkins.length +
+    outcome.newlyRestoredAccessories.length;
+  return total > 0
+    ? `✅ Restored ${total} unlock${total === 1 ? '' : 's'}!`
+    : '✅ All purchases are already up to date!';
+}
