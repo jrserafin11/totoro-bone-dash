@@ -26,10 +26,17 @@ import type {
   PowerLevelStats,
   PowerUpDef,
   PowerUpId,
+  BundlePayoutPreview,
+  SkinId,
   SkyPlatformInstance,
   SlopeProfile,
   StageDef,
   StampSlotDef,
+  StoreBonePackDef,
+  StoreBundleDef,
+  StoreDogUnlockDef,
+  StoreProductDef,
+  StoreSkinUnlockDef,
 } from './types';
 
 export const TRACK_WIDTH = 7.2;
@@ -606,7 +613,7 @@ export const ACCESSORIES: AccessoryDef[] = [
     name: 'Red Bandana',
     icon: '🧣',
     desc: 'Polka-dot canyon neckerchief',
-    costBones: 20,
+    costBones: 400,
     costChickens: 0,
     costSalmon: 0,
   },
@@ -615,7 +622,7 @@ export const ACCESSORIES: AccessoryDef[] = [
     name: 'Aviator Goggles',
     icon: '🕶️',
     desc: 'Vintage pilot shades for high-speed dashes',
-    costBones: 50,
+    costBones: 1200,
     costChickens: 0,
     costSalmon: 0,
   },
@@ -624,8 +631,8 @@ export const ACCESSORIES: AccessoryDef[] = [
     name: 'Dapper Bowtie',
     icon: '🎀',
     desc: 'Snazzy red cartoon bowtie',
-    costBones: 0,
-    costChickens: 3,
+    costBones: 750,
+    costChickens: 0,
     costSalmon: 0,
   },
   {
@@ -633,25 +640,25 @@ export const ACCESSORIES: AccessoryDef[] = [
     name: 'Propeller Cap',
     icon: '🧢',
     desc: 'Spins faster as Totoro speeds up!',
-    costBones: 100,
+    costBones: 2000,
     costChickens: 0,
-    costSalmon: 2,
+    costSalmon: 0,
   },
   {
     id: 'crown',
     name: 'Golden Crown',
     icon: '👑',
     desc: 'Royalty of the Looney Park',
-    costBones: 200,
+    costBones: 3500,
     costChickens: 0,
-    costSalmon: 5,
+    costSalmon: 0,
   },
   {
     id: 'cowboy',
     name: 'Canyon Stetson',
     icon: '🤠',
     desc: 'Classic tan Wild West cowboy hat w/ red hatband',
-    costBones: 800,
+    costBones: 2500,
     costChickens: 0,
     costSalmon: 0,
     allowTestUnlock: true,
@@ -661,7 +668,7 @@ export const ACCESSORIES: AccessoryDef[] = [
     name: 'Noir Fedora',
     icon: '🕵️',
     desc: 'Sleek dark-indigo detective fedora w/ gold ribbon',
-    costBones: 1800,
+    costBones: 4500,
     costChickens: 0,
     costSalmon: 0,
     allowTestUnlock: true,
@@ -671,7 +678,7 @@ export const ACCESSORIES: AccessoryDef[] = [
     name: 'Alpine Beanie',
     icon: '🧶',
     desc: 'Cozy red-and-white striped knit cap w/ fluffy pom-pom',
-    costBones: 2800,
+    costBones: 6500,
     costChickens: 0,
     costSalmon: 0,
     allowTestUnlock: true,
@@ -681,7 +688,7 @@ export const ACCESSORIES: AccessoryDef[] = [
     name: 'Cool Shades',
     icon: '😎',
     desc: 'Chunky glossy black-and-gold cartoon sunglasses',
-    costBones: 4500,
+    costBones: 9000,
     costChickens: 0,
     costSalmon: 0,
     allowTestUnlock: true,
@@ -691,7 +698,7 @@ export const ACCESSORIES: AccessoryDef[] = [
     name: 'Chef Toque',
     icon: '👨‍🍳',
     desc: 'Tall puffy white cartoon chef hat',
-    costBones: 6500,
+    costBones: 12000,
     costChickens: 0,
     costSalmon: 0,
     allowTestUnlock: true,
@@ -774,7 +781,7 @@ export const STAGES: StageDef[] = [
     color: '#e8590c',
     available: true,
     desc: 'Cacti, runaway mine carts, rolling boulders & Falling ACME Anvils!',
-    costBones: 30,
+    costBones: 250,
     costChickens: 0,
     costSalmon: 0,
   },
@@ -786,7 +793,7 @@ export const STAGES: StageDef[] = [
     color: '#5c7cfa',
     available: true,
     desc: 'Steam vents, rolling trash cans, falling pianos & city rooftop chase!',
-    costBones: 60,
+    costBones: 600,
     costChickens: 0,
     costSalmon: 0,
   },
@@ -798,7 +805,7 @@ export const STAGES: StageDef[] = [
     color: '#3bc9db',
     available: true,
     desc: 'Icy ski slopes, sliding penguins, falling icicles & ski-lift skyways!',
-    costBones: 90,
+    costBones: 1200,
     costChickens: 0,
     costSalmon: 0,
   },
@@ -863,6 +870,8 @@ export const STORAGE_KEYS = {
   powerLoadout: 'totoro_bone_dash_power_loadout_v1',
   consumables: 'totoro_bone_dash_consumables_v1',
   dogRoster: 'totoro_bone_dash_dogs_v1',
+  storeEntitlements: 'totoro_bone_dash_store_v1',
+  devTestMode: 'totoro_bone_dash_dev_test_v1',
 } as const;
 
 export const SHOWCASE_EMOTE_DURATION_SEC = 1.65;
@@ -968,7 +977,7 @@ export const DOG_SKINS: readonly DogSkinDef[] = [
     name: 'Dappled Spots',
     icon: '🎨',
     desc: 'Playful cream, chocolate & tan cartoon spots!',
-    costBones: 2000,
+    costBones: 4000,
     allowTestUnlock: true,
   },
   {
@@ -976,7 +985,7 @@ export const DOG_SKINS: readonly DogSkinDef[] = [
     name: 'Alpine Sweater',
     icon: '🧶',
     desc: 'Cozy red-and-cream striped knit winter sweater!',
-    costBones: 4500,
+    costBones: 8000,
     allowTestUnlock: true,
   },
   {
@@ -984,7 +993,7 @@ export const DOG_SKINS: readonly DogSkinDef[] = [
     name: 'Midnight Tux',
     icon: '🤵',
     desc: 'Sleek black tuxedo jacket & crisp white shirt front!',
-    costBones: 6500,
+    costBones: 15000,
     allowTestUnlock: true,
   },
   {
@@ -992,15 +1001,7 @@ export const DOG_SKINS: readonly DogSkinDef[] = [
     name: 'Hot Dog Bun',
     icon: '🌭',
     desc: 'Toasted cartoon bun with a bright wavy mustard squiggle!',
-    costBones: 8000,
-    allowTestUnlock: true,
-  },
-  {
-    id: 'nightswatch',
-    name: "Night's Watch Cloak",
-    icon: '🐺',
-    desc: 'Shaggy black wolf-fur cloak & dead-serious brooding face!',
-    costBones: 15000,
+    costBones: 22000,
     allowTestUnlock: true,
   },
   {
@@ -1008,7 +1009,15 @@ export const DOG_SKINS: readonly DogSkinDef[] = [
     name: 'Super-Pup Cape',
     icon: '🦸',
     desc: 'Royal-blue hero suit & fluttering red cartoon cape!',
-    costBones: 18000,
+    costBones: 32000,
+    allowTestUnlock: true,
+  },
+  {
+    id: 'nightswatch',
+    name: "Night's Watch Cloak",
+    icon: '🐺',
+    desc: 'Shaggy black wolf-fur cloak & dead-serious brooding face!',
+    costBones: 45000,
     allowTestUnlock: true,
   },
   {
@@ -1016,7 +1025,7 @@ export const DOG_SKINS: readonly DogSkinDef[] = [
     name: 'Solid Gold Legend',
     icon: '🏆',
     desc: 'Gleaming solid cartoon gold coat, ears & trophy tail!',
-    costBones: 30000,
+    costBones: 75000,
     allowTestUnlock: true,
   },
 ];
@@ -2824,4 +2833,332 @@ export function computeGameOverRollScore(
   const eased = 1 - Math.pow(1 - p, 3);
   return Math.floor(safeFinal * eased);
 }
+
+// =============================================================================
+// Data-Driven Seasonal-Ready Store Catalog & 50% Duplicate Bonus Bones Helpers
+// =============================================================================
+
+export const STORE_DUPLICATE_REFUND_RATE = 0.5;
+
+export const STORE_BONE_PACKS: readonly StoreBonePackDef[] = [
+  {
+    kind: 'bone_pack',
+    sku: 'bones_2500',
+    id: 'bones_2500',
+    name: 'Handful of Bones',
+    bones: 2500,
+    priceUsd: 0.99,
+    priceLabel: '$0.99',
+  },
+  {
+    kind: 'bone_pack',
+    sku: 'bones_8000',
+    id: 'bones_8000',
+    name: 'Bag of Bones',
+    bones: 8000,
+    priceUsd: 2.99,
+    priceLabel: '$2.99',
+  },
+  {
+    kind: 'bone_pack',
+    sku: 'bones_18000',
+    id: 'bones_18000',
+    name: 'Bucket of Bones',
+    bones: 18000,
+    priceUsd: 4.99,
+    priceLabel: '$4.99',
+  },
+  {
+    kind: 'bone_pack',
+    sku: 'bones_45000',
+    id: 'bones_45000',
+    name: 'Crate of Bones',
+    bones: 45000,
+    priceUsd: 9.99,
+    priceLabel: '$9.99',
+    badge: 'POPULAR',
+  },
+  {
+    kind: 'bone_pack',
+    sku: 'bones_100000',
+    id: 'bones_100000',
+    name: 'Vault of Bones',
+    bones: 100000,
+    priceUsd: 19.99,
+    priceLabel: '$19.99',
+    badge: 'BEST VALUE',
+  },
+];
+
+export const STORE_BUNDLES: readonly StoreBundleDef[] = [
+  {
+    kind: 'bundle',
+    sku: 'bundle_starter_pup',
+    id: 'bundle_starter_pup',
+    name: 'Starter Pup Pack',
+    subtitle: 'Biscuit the Corgi + 10,000 Bones + 5× each Boost!',
+    category: 'starter',
+    priceUsd: 3.99,
+    priceLabel: '$3.99',
+    badge: '3× VALUE · ONE-TIME',
+    oneTime: true,
+    enabled: true,
+    items: {
+      dogBreeds: ['corgi'],
+      bones: 10000,
+      consumables: {
+        battery: 5,
+        headstart: 5,
+        biscuit: 5,
+      },
+    },
+  },
+  {
+    kind: 'bundle',
+    sku: 'bundle_hero_legends',
+    id: 'bundle_hero_legends',
+    name: 'Hero Legends Pack',
+    subtitle: "Night's Watch Cloak + Super-Pup Cape + Golden Crown + 5,000 Bones!",
+    category: 'bundle',
+    priceUsd: 4.99,
+    priceLabel: '$4.99',
+    badge: 'FAN FAVORITE',
+    oneTime: true,
+    enabled: true,
+    items: {
+      skins: ['nightswatch', 'superhero'],
+      accessories: ['crown'],
+      bones: 5000,
+    },
+  },
+  {
+    kind: 'bundle',
+    sku: 'bundle_world_traveler',
+    id: 'bundle_world_traveler',
+    name: 'World Traveler Wardrobe',
+    subtitle: 'Canyon Stetson + Noir Fedora + Alpine Beanie + Sweater + 8,000 Bones!',
+    category: 'bundle',
+    priceUsd: 4.99,
+    priceLabel: '$4.99',
+    badge: '4-STAGE SET',
+    oneTime: true,
+    enabled: true,
+    items: {
+      accessories: ['cowboy', 'fedora', 'beanie'],
+      skins: ['sweater'],
+      bones: 8000,
+    },
+  },
+  // Disabled seasonal template — duplicate & set `enabled: true` + `activeWindow` to launch
+  // any future holiday or limited-time event bundle with a single config entry!
+  {
+    kind: 'bundle',
+    sku: 'bundle_seasonal_example',
+    id: 'bundle_seasonal_example',
+    name: 'Spooky Howl Pack',
+    subtitle: 'Limited-time seasonal template bundle (disabled by default).',
+    category: 'seasonal',
+    priceUsd: 3.99,
+    priceLabel: '$3.99',
+    badge: 'LIMITED TIME',
+    oneTime: true,
+    enabled: false,
+    activeWindow: {
+      startIso: '2027-10-15T00:00:00Z',
+      endIso: '2027-11-05T23:59:59Z',
+    },
+    items: {
+      bones: 6000,
+      consumables: {
+        battery: 3,
+        headstart: 3,
+        biscuit: 3,
+      },
+    },
+  },
+];
+
+export const STORE_DOG_UNLOCKS: readonly StoreDogUnlockDef[] = [
+  {
+    kind: 'dog_unlock',
+    sku: 'dog_corgi',
+    breedId: 'corgi',
+    name: 'Biscuit (Corgi)',
+    priceUsd: 2.99,
+    priceLabel: '$2.99',
+  },
+  {
+    kind: 'dog_unlock',
+    sku: 'dog_shiba',
+    breedId: 'shiba',
+    name: 'Mochi (Shiba Inu)',
+    priceUsd: 3.99,
+    priceLabel: '$3.99',
+  },
+  {
+    kind: 'dog_unlock',
+    sku: 'dog_frenchie',
+    breedId: 'frenchie',
+    name: 'Puddles (Frenchie)',
+    priceUsd: 4.99,
+    priceLabel: '$4.99',
+  },
+  {
+    kind: 'dog_unlock',
+    sku: 'dog_husky',
+    breedId: 'husky',
+    name: 'Luna (Husky)',
+    priceUsd: 5.99,
+    priceLabel: '$5.99',
+  },
+];
+
+export const STORE_SKIN_UNLOCKS: readonly StoreSkinUnlockDef[] = [
+  {
+    kind: 'skin_unlock',
+    sku: 'skin_hotdog',
+    skinId: 'hotdog',
+    name: 'Hot Dog Bun',
+    priceUsd: 1.99,
+    priceLabel: '$1.99',
+  },
+  {
+    kind: 'skin_unlock',
+    sku: 'skin_superhero',
+    skinId: 'superhero',
+    name: 'Super-Pup Cape',
+    priceUsd: 2.49,
+    priceLabel: '$2.49',
+  },
+  {
+    kind: 'skin_unlock',
+    sku: 'skin_nightswatch',
+    skinId: 'nightswatch',
+    name: "Night's Watch Cloak",
+    priceUsd: 2.99,
+    priceLabel: '$2.99',
+  },
+  {
+    kind: 'skin_unlock',
+    sku: 'skin_golden',
+    skinId: 'golden',
+    name: 'Solid Gold Legend',
+    priceUsd: 3.99,
+    priceLabel: '$3.99',
+  },
+];
+
+export function getStoreProductBySku(sku: string): StoreProductDef | null {
+  return (
+    STORE_BONE_PACKS.find((p) => p.sku === sku) ??
+    STORE_BUNDLES.find((b) => b.sku === sku) ??
+    STORE_DOG_UNLOCKS.find((d) => d.sku === sku) ??
+    STORE_SKIN_UNLOCKS.find((s) => s.sku === sku) ??
+    null
+  );
+}
+
+export function getDogStoreProduct(breedId: DogBreedId): StoreDogUnlockDef | null {
+  return STORE_DOG_UNLOCKS.find((d) => d.breedId === breedId) ?? null;
+}
+
+export function getSkinStoreProduct(skinId: SkinId): StoreSkinUnlockDef | null {
+  return STORE_SKIN_UNLOCKS.find((s) => s.skinId === skinId) ?? null;
+}
+
+export function isBundleActiveAt(bundle: StoreBundleDef, nowMs: number = Date.now()): boolean {
+  if (bundle.enabled === false) return false;
+  if (bundle.activeWindow) {
+    const startMs = Date.parse(bundle.activeWindow.startIso);
+    const endMs = Date.parse(bundle.activeWindow.endIso);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return false;
+    if (nowMs < startMs || nowMs > endMs) return false;
+  }
+  return true;
+}
+
+export function getActiveStoreBundles(
+  nowMs: number = Date.now(),
+  purchasedSkus: readonly string[] = []
+): StoreBundleDef[] {
+  const purchased = new Set(purchasedSkus);
+  return STORE_BUNDLES.filter((bundle) => {
+    if (!isBundleActiveAt(bundle, nowMs)) return false;
+    if (bundle.oneTime && purchased.has(bundle.sku)) return false;
+    return true;
+  });
+}
+
+export function computeBundlePayout(
+  bundle: StoreBundleDef,
+  ownedDogs: readonly DogBreedId[],
+  ownedSkins: readonly SkinId[],
+  ownedAccessories: readonly AccessoryId[]
+): BundlePayoutPreview {
+  const baseBones = Math.max(0, Math.floor(bundle.items.bones ?? 0));
+  const ownedDogSet = new Set<DogBreedId>(ownedDogs);
+  const ownedSkinSet = new Set<SkinId>(ownedSkins);
+  const ownedAccSet = new Set<AccessoryId>(ownedAccessories);
+
+  const newDogBreeds: DogBreedId[] = [];
+  const newSkins: SkinId[] = [];
+  const newAccessories: AccessoryId[] = [];
+  const duplicateNotes: string[] = [];
+  let duplicateBonusBones = 0;
+
+  for (const breedId of bundle.items.dogBreeds ?? []) {
+    if (ownedDogSet.has(breedId)) {
+      const def = getDogBreedDef(breedId);
+      const refund = Math.round(def.costBones * STORE_DUPLICATE_REFUND_RATE);
+      duplicateBonusBones += refund;
+      duplicateNotes.push(`Already own ${def.name} → +${refund.toLocaleString()} Bonus Bones`);
+    } else {
+      newDogBreeds.push(breedId);
+    }
+  }
+
+  for (const skinId of bundle.items.skins ?? []) {
+    if (ownedSkinSet.has(skinId)) {
+      const def = getDogSkinDef(skinId);
+      const refund = Math.round(def.costBones * STORE_DUPLICATE_REFUND_RATE);
+      duplicateBonusBones += refund;
+      duplicateNotes.push(`Already own ${def.name} → +${refund.toLocaleString()} Bonus Bones`);
+    } else {
+      newSkins.push(skinId);
+    }
+  }
+
+  for (const accId of bundle.items.accessories ?? []) {
+    if (ownedAccSet.has(accId)) {
+      const def = getAccessoryDef(accId);
+      const refund = Math.round(def.costBones * STORE_DUPLICATE_REFUND_RATE);
+      duplicateBonusBones += refund;
+      duplicateNotes.push(`Already own ${def.name} → +${refund.toLocaleString()} Bonus Bones`);
+    } else {
+      newAccessories.push(accId);
+    }
+  }
+
+  const consumables: Partial<Record<ConsumableId, number>> = {};
+  if (bundle.items.consumables) {
+    for (const [key, value] of Object.entries(bundle.items.consumables)) {
+      const qty = Math.max(0, Math.floor(value ?? 0));
+      if (qty > 0) {
+        consumables[key as ConsumableId] = qty;
+      }
+    }
+  }
+
+  return {
+    baseBones,
+    duplicateBonusBones,
+    totalBones: baseBones + duplicateBonusBones,
+    newDogBreeds,
+    newSkins,
+    newAccessories,
+    consumables,
+    duplicateNotes,
+  };
+}
+
 

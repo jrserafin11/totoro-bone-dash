@@ -99,6 +99,8 @@ export type DogSkinId =
   | 'superhero'
   | 'golden';
 
+export type SkinId = DogSkinId;
+
 export interface DogSkinDef {
   id: DogSkinId;
   name: string;
@@ -673,6 +675,8 @@ export interface HudSnapshot {
   resumeCountdownGoFlash: boolean;
   resumeCountdownMode: ResumeCountdownMode | null;
   resumeFadeFromBlackAlpha: number;
+  devTestMode: boolean;
+  purchasedStoreSkus: string[];
   stats: RunStats;
 }
 
@@ -681,4 +685,124 @@ export interface ComicPopupEvent {
   color: string;
   worldPos: THREE.Vector3;
   scale?: number;
+}
+
+export type StoreProductKind = 'bone_pack' | 'bundle' | 'dog_unlock' | 'skin_unlock';
+
+export type StoreBundleCategory = 'starter' | 'bundle' | 'seasonal';
+
+export interface StoreBundleItems {
+  bones?: number;
+  dogBreeds?: DogBreedId[];
+  skins?: SkinId[];
+  accessories?: AccessoryId[];
+  consumables?: Partial<Record<ConsumableId, number>>;
+}
+
+export interface StoreBonePackDef {
+  kind: 'bone_pack';
+  sku: string;
+  id: string;
+  name: string;
+  bones: number;
+  priceUsd: number;
+  priceLabel: string;
+  badge?: string;
+}
+
+export interface StoreBundleDef {
+  kind: 'bundle';
+  sku: string;
+  id: string;
+  name: string;
+  subtitle: string;
+  category: StoreBundleCategory;
+  priceUsd: number;
+  priceLabel: string;
+  badge?: string;
+  oneTime: boolean;
+  enabled?: boolean;
+  activeWindow?: {
+    startIso: string;
+    endIso: string;
+  };
+  items: StoreBundleItems;
+}
+
+export interface StoreDogUnlockDef {
+  kind: 'dog_unlock';
+  sku: string;
+  breedId: DogBreedId;
+  name: string;
+  priceUsd: number;
+  priceLabel: string;
+}
+
+export interface StoreSkinUnlockDef {
+  kind: 'skin_unlock';
+  sku: string;
+  skinId: SkinId;
+  name: string;
+  priceUsd: number;
+  priceLabel: string;
+}
+
+export type StoreProductDef =
+  | StoreBonePackDef
+  | StoreBundleDef
+  | StoreDogUnlockDef
+  | StoreSkinUnlockDef;
+
+export interface BundlePayoutPreview {
+  baseBones: number;
+  duplicateBonusBones: number;
+  totalBones: number;
+  newDogBreeds: DogBreedId[];
+  newSkins: SkinId[];
+  newAccessories: AccessoryId[];
+  consumables: Partial<Record<ConsumableId, number>>;
+  duplicateNotes: string[];
+}
+
+export interface StoreEntitlementsProfile {
+  purchasedSkus: string[];
+  lastRestoredAt?: number;
+}
+
+export type BillingMode = 'web_preview' | 'dev_simulated' | 'native';
+
+export interface BillingPurchaseResult {
+  status: 'purchased' | 'cancelled' | 'preview_unavailable' | 'already_owned' | 'error';
+  sku: string;
+  transactionId?: string;
+  message?: string;
+}
+
+export interface BillingRestoreResult {
+  status: 'restored' | 'preview_unavailable' | 'error';
+  restoredSkus: string[];
+  message?: string;
+}
+
+export interface BillingProvider {
+  readonly mode: BillingMode;
+  purchase(sku: string): Promise<BillingPurchaseResult>;
+  restorePurchases(): Promise<BillingRestoreResult>;
+}
+
+export interface StorePurchaseOutcome {
+  billing: BillingPurchaseResult;
+  payout?: BundlePayoutPreview;
+  grantedBones: number;
+  grantedDogBreeds: DogBreedId[];
+  grantedSkins: SkinId[];
+  grantedAccessories: AccessoryId[];
+  grantedConsumables: Partial<Record<ConsumableId, number>>;
+}
+
+export interface StoreRestoreOutcome {
+  billing: BillingRestoreResult;
+  newlyRestoredDogs: DogBreedId[];
+  newlyRestoredSkins: SkinId[];
+  newlyRestoredAccessories: AccessoryId[];
 }

@@ -6134,3 +6134,69 @@ div.picker-option.power-card.is-locked {
   }
 }
 
+/* Secret 5-tap Pause build stamp & Dev/Test Mode status chip */
+.pause-build-footer {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.pause-build-stamp {
+  border: 0;
+  background: transparent;
+  color: rgba(24, 24, 27, 0.58);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pause-build-stamp:active {
+  background: rgba(24, 24, 27, 0.08);
+  color: var(--ink);
+}
+
+.pause-dev-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  border: 2.5px solid var(--ink);
+  background: #fef08a;
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.pause-dev-chip.hidden {
+  display: none;
+}
+
+.pause-dev-disable-btn {
+  border: 2px solid var(--ink);
+  background: #ff6b6b;
+  color: #fff;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.pause-dev-disable-btn:active {
+  transform: translateY(1px);
+}
+
+

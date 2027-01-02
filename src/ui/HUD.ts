@@ -26,6 +26,7 @@ import {
   getPowerUpgradeCost,
   stepRollingScore,
 } from '../game/config';
+import { createDevTapTracker } from '../game/DevMode';
 import { canAffordAnyPowerAction, formatMissionReward } from '../game/Progression';
 import type {
   AccessoryDef,
@@ -86,6 +87,7 @@ export interface HudCallbacks {
   onSetMusicVolume: (volume: number) => void;
   onSetSfxVolume: (volume: number) => void;
   onPreviewSfxVolume: () => void;
+  onSetDevTestMode: (enabled: boolean) => void;
   onTogglePause: () => void;
   onTurnLeft: () => void;
   onTurnRight: () => void;
@@ -296,6 +298,11 @@ export class HUD {
   private readonly pauseSfxSlider: HTMLInputElement;
   private readonly pauseMusicPct: HTMLSpanElement;
   private readonly pauseSfxPct: HTMLSpanElement;
+  private readonly pauseBuildStampBtn: HTMLButtonElement;
+  private readonly pauseDevChip: HTMLDivElement;
+  private readonly pauseDevDisableBtn: HTMLButtonElement;
+  private readonly devTapTracker = createDevTapTracker(5, 3000);
+  private lastDevTestMode = false;
 
   private readonly resumeCountdownOverlay: HTMLDivElement;
   private readonly resumeCountdownKicker: HTMLDivElement;
@@ -1271,6 +1278,13 @@ export class HUD {
           <button type="button" class="comic-btn secondary pause-btn-restart" id="btn-pause-restart">RESTART RUN</button>
           <button type="button" class="comic-btn ghost pause-btn-title" id="btn-pause-title">BACK TO START</button>
         </div>
+        <div class="pause-build-footer">
+          <button type="button" class="pause-build-stamp" id="pause-build-stamp">v0.16 · Totoro's Bone Dash</button>
+          <div class="pause-dev-chip hidden" id="pause-dev-chip">
+            <span>🧪 DEV TEST MODE ON</span>
+            <button type="button" class="pause-dev-disable-btn" id="btn-disable-dev-test">TURN OFF</button>
+          </div>
+        </div>
       </div>
     `;
     this.pauseScoreVal = this.pauseModal.querySelector('#pause-score')!;
@@ -1307,6 +1321,19 @@ export class HUD {
     this.pauseSfxSlider = this.pauseModal.querySelector('#slider-pause-sfx')!;
     this.pauseMusicPct = this.pauseModal.querySelector('#pct-pause-music')!;
     this.pauseSfxPct = this.pauseModal.querySelector('#pct-pause-sfx')!;
+    this.pauseBuildStampBtn = this.pauseModal.querySelector('#pause-build-stamp')!;
+    this.pauseDevChip = this.pauseModal.querySelector('#pause-dev-chip')!;
+    this.pauseDevDisableBtn = this.pauseModal.querySelector('#btn-disable-dev-test')!;
+    this.pauseBuildStampBtn.addEventListener('click', () => {
+      const res = this.devTapTracker.tap();
+      if (res.activated) {
+        this.callbacks.onSetDevTestMode(!this.lastDevTestMode);
+      }
+    });
+    this.pauseDevDisableBtn.addEventListener('click', () => {
+      this.devTapTracker.reset();
+      this.callbacks.onSetDevTestMode(false);
+    });
     this.pauseMusicBtn.addEventListener('click', () => this.callbacks.onToggleMusic());
     this.pauseSfxBtn.addEventListener('click', () => this.callbacks.onToggleSfx());
     this.pauseMusicSlider.addEventListener('input', () => {
@@ -1547,6 +1574,7 @@ export class HUD {
 
   public update(snapshot: HudSnapshot, dt: number, camera: THREE.Camera): void {
     this.lastHudSnapshot = snapshot;
+    this.lastDevTestMode = snapshot.devTestMode;
     const isReady = snapshot.state === 'READY';
     if (!isReady && this.activeReadyModal !== null) {
       this.closeAllModals();
@@ -2053,6 +2081,7 @@ export class HUD {
       }
       this.pauseSfxSlider.style.setProperty('--vol-pct', `${sfxPct}%`);
       this.pauseSfxPct.textContent = `${sfxPct}%`;
+      this.pauseDevChip.classList.toggle('hidden', !snapshot.devTestMode);
     }
 
     // Unified 3-2-1 GO! Resume Countdown Overlay
@@ -2337,7 +2366,7 @@ export class HUD {
     const bank = snapshot.bank;
     const roster = snapshot.dogRoster;
     const previewId = snapshot.previewBreedId ?? roster.equipped;
-    const renderKey = `${previewId}:${bank.bones}:${roster.equipped}:${roster.unlocked.join(',')}`;
+    const renderKey = `${previewId}:${bank.bones}:${roster.equipped}:${roster.unlocked.join(',')}:${snapshot.devTestMode ? 1 : 0}`;
     if (renderKey === this.lastDogsSelectKey) return;
     this.lastDogsSelectKey = renderKey;
 
@@ -2415,16 +2444,18 @@ export class HUD {
       unlockBtn.textContent = `UNLOCK ${dog.costBones.toLocaleString()} 🦴`;
       unlockBtn.disabled = !affordable;
       unlockBtn.addEventListener('click', () => this.callbacks.onUnlockDogBreed(dog.id, false));
+      this.dogsActionsRow.appendChild(unlockBtn);
 
-      const testBtn = document.createElement('button');
-      testBtn.type = 'button';
-      testBtn.id = 'btn-dog-test';
-      testBtn.dataset.dogId = dog.id;
-      testBtn.className = 'stage-test-btn dog-select-test-btn';
-      testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
-      testBtn.addEventListener('click', () => this.callbacks.onUnlockDogBreed(dog.id, true));
-
-      this.dogsActionsRow.append(unlockBtn, testBtn);
+      if (snapshot.devTestMode) {
+        const testBtn = document.createElement('button');
+        testBtn.type = 'button';
+        testBtn.id = 'btn-dog-test';
+        testBtn.dataset.dogId = dog.id;
+        testBtn.className = 'stage-test-btn dog-select-test-btn';
+        testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
+        testBtn.addEventListener('click', () => this.callbacks.onUnlockDogBreed(dog.id, true));
+        this.dogsActionsRow.appendChild(testBtn);
+      }
     }
   }
 
@@ -2436,7 +2467,7 @@ export class HUD {
     const runPreview = snapshot.wardrobeRunPreview;
     const camView = snapshot.wardrobeCameraView;
     const tab = this.activeWardrobeTab;
-    const renderKey = `${tab}:${previewId}:${previewSkinId}:${runPreview ? 1 : 0}:${camView}:${bank.bones}:${bank.chickens}:${bank.salmon}:${bank.equipped}:${bank.unlocked.join(',')}:${roster.equippedSkin}:${roster.unlockedSkins.join(',')}`;
+    const renderKey = `${tab}:${previewId}:${previewSkinId}:${runPreview ? 1 : 0}:${camView}:${bank.bones}:${bank.chickens}:${bank.salmon}:${bank.equipped}:${bank.unlocked.join(',')}:${roster.equippedSkin}:${roster.unlockedSkins.join(',')}:${snapshot.devTestMode ? 1 : 0}`;
     if (renderKey === this.lastWardrobeKey) return;
     this.lastWardrobeKey = renderKey;
 
@@ -2540,7 +2571,7 @@ export class HUD {
         unlockBtn.addEventListener('click', () => this.callbacks.onUnlockOrEquipDogSkin(activeSkin.id, false));
         this.wardrobeActionRow.appendChild(unlockBtn);
 
-        if (activeSkin.allowTestUnlock) {
+        if (snapshot.devTestMode && activeSkin.allowTestUnlock) {
           const testBtn = document.createElement('button');
           testBtn.type = 'button';
           testBtn.id = 'btn-wardrobe-test';
@@ -2633,7 +2664,7 @@ export class HUD {
       unlockBtn.addEventListener('click', () => this.callbacks.onUnlockOrEquipAccessory(activeAcc.id, false));
       this.wardrobeActionRow.appendChild(unlockBtn);
 
-      if (activeAcc.allowTestUnlock) {
+      if (snapshot.devTestMode && activeAcc.allowTestUnlock) {
         const testBtn = document.createElement('button');
         testBtn.type = 'button';
         testBtn.id = 'btn-wardrobe-test';
@@ -2702,7 +2733,7 @@ export class HUD {
     const bank = snapshot.bank;
     const prof = snapshot.stageProfile;
     const stamps = snapshot.stamps;
-    const key = `${prof.unlocked.join(',')}:${prof.selected}:${bank.bones}:${bank.chickens}:${bank.salmon}:${stamps.collected.join(',')}`;
+    const key = `${prof.unlocked.join(',')}:${prof.selected}:${bank.bones}:${bank.chickens}:${bank.salmon}:${stamps.collected.join(',')}:${snapshot.devTestMode ? 1 : 0}`;
     if (key === this.lastStagesKey) return;
     this.lastStagesKey = key;
 
@@ -2788,18 +2819,20 @@ export class HUD {
           this.callbacks.onUnlockStage(sId, false);
           this.closeAllModals();
         });
+        actions.appendChild(unlockBtn);
 
-        const testBtn = document.createElement('button');
-        testBtn.type = 'button';
-        testBtn.id = `btn-unlock-${sId}-test`;
-        testBtn.className = 'stage-test-btn';
-        testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
-        testBtn.addEventListener('click', () => {
-          this.callbacks.onUnlockStage(sId, true);
-          this.closeAllModals();
-        });
-
-        actions.append(unlockBtn, testBtn);
+        if (snapshot.devTestMode) {
+          const testBtn = document.createElement('button');
+          testBtn.type = 'button';
+          testBtn.id = `btn-unlock-${sId}-test`;
+          testBtn.className = 'stage-test-btn';
+          testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
+          testBtn.addEventListener('click', () => {
+            this.callbacks.onUnlockStage(sId, true);
+            this.closeAllModals();
+          });
+          actions.appendChild(testBtn);
+        }
       }
 
       card.appendChild(actions);
@@ -2817,7 +2850,7 @@ export class HUD {
 
     const levelsKey = POWER_UPS.map((p) => prof.powerLevels[p.id] ?? 1).join(',');
     const consKey = `${cons.battery},${cons.headstart},${cons.biscuit}`;
-    const key = `${this.activePowerModalTab}:${bank.bones}:${prof.slot2Unlocked ? 1 : 0}:${prof.equippedLoadout.join(',')}:${prof.unlockedPowers.join(',')}:${levelsKey}:${consKey}:${this.editingPowerSlot}`;
+    const key = `${this.activePowerModalTab}:${bank.bones}:${prof.slot2Unlocked ? 1 : 0}:${prof.equippedLoadout.join(',')}:${prof.unlockedPowers.join(',')}:${levelsKey}:${consKey}:${this.editingPowerSlot}:${snapshot.devTestMode ? 1 : 0}`;
     if (key === this.lastPowerModalKey) return;
     this.lastPowerModalKey = key;
 
@@ -2899,19 +2932,21 @@ export class HUD {
         this.lastPowerModalKey = '';
         this.callbacks.onUnlockSlot2(false);
       });
+      lockedBox.appendChild(unlockBonesBtn);
 
-      const testUnlockBtn = document.createElement('button');
-      testUnlockBtn.type = 'button';
-      testUnlockBtn.id = 'btn-unlock-slot2-test';
-      testUnlockBtn.className = 'stage-test-btn slot-test-btn';
-      testUnlockBtn.textContent = '⚡ UNLOCK NOW (TEST)';
-      testUnlockBtn.addEventListener('click', () => {
-        this.editingPowerSlot = 1;
-        this.lastPowerModalKey = '';
-        this.callbacks.onUnlockSlot2(true);
-      });
-
-      lockedBox.append(unlockBonesBtn, testUnlockBtn);
+      if (snapshot.devTestMode) {
+        const testUnlockBtn = document.createElement('button');
+        testUnlockBtn.type = 'button';
+        testUnlockBtn.id = 'btn-unlock-slot2-test';
+        testUnlockBtn.className = 'stage-test-btn slot-test-btn';
+        testUnlockBtn.textContent = '⚡ UNLOCK NOW (TEST)';
+        testUnlockBtn.addEventListener('click', () => {
+          this.editingPowerSlot = 1;
+          this.lastPowerModalKey = '';
+          this.callbacks.onUnlockSlot2(true);
+        });
+        lockedBox.appendChild(testUnlockBtn);
+      }
       this.powerLoadoutSlots.appendChild(lockedBox);
     }
 
@@ -3037,18 +3072,20 @@ export class HUD {
           this.lastPowerModalKey = '';
           this.callbacks.onUnlockPower(def.id, false);
         });
+        actions.appendChild(buyBtn);
 
-        const testBtn = document.createElement('button');
-        testBtn.type = 'button';
-        testBtn.id = `btn-unlock-power-${def.id}-test`;
-        testBtn.className = 'stage-test-btn slot-test-btn';
-        testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
-        testBtn.addEventListener('click', () => {
-          this.lastPowerModalKey = '';
-          this.callbacks.onUnlockPower(def.id, true);
-        });
-
-        actions.append(buyBtn, testBtn);
+        if (snapshot.devTestMode) {
+          const testBtn = document.createElement('button');
+          testBtn.type = 'button';
+          testBtn.id = `btn-unlock-power-${def.id}-test`;
+          testBtn.className = 'stage-test-btn slot-test-btn';
+          testBtn.textContent = '⚡ UNLOCK NOW (TEST)';
+          testBtn.addEventListener('click', () => {
+            this.lastPowerModalKey = '';
+            this.callbacks.onUnlockPower(def.id, true);
+          });
+          actions.appendChild(testBtn);
+        }
         card.querySelector('.po-body')!.appendChild(actions);
         this.powerList.appendChild(card);
       }
@@ -3112,17 +3149,19 @@ export class HUD {
             ? 'Usable on Save Totoro Continue'
             : 'Tap 🚀 pill at run start (or [H])';
 
-      const testBtn = document.createElement('button');
-      testBtn.type = 'button';
-      testBtn.id = `btn-test-pack-${def.id}`;
-      testBtn.className = 'stage-test-btn pack-test-btn';
-      testBtn.textContent = '+3 TEST';
-      testBtn.addEventListener('click', () => {
-        this.lastPowerModalKey = '';
-        this.callbacks.onGrantTestConsumable(def.id);
-      });
-
-      footerRow.append(note, testBtn);
+      footerRow.appendChild(note);
+      if (snapshot.devTestMode) {
+        const testBtn = document.createElement('button');
+        testBtn.type = 'button';
+        testBtn.id = `btn-test-pack-${def.id}`;
+        testBtn.className = 'stage-test-btn pack-test-btn';
+        testBtn.textContent = '+3 TEST';
+        testBtn.addEventListener('click', () => {
+          this.lastPowerModalKey = '';
+          this.callbacks.onGrantTestConsumable(def.id);
+        });
+        footerRow.appendChild(testBtn);
+      }
       card.append(topRow, buyRow, footerRow);
       this.boostPacksList.appendChild(card);
     }

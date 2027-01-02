@@ -74,6 +74,9 @@ Permanent engineering guardrails for `/home/antigravity/totoro-runner`. Consult 
 - **Polish Pillar 1 (Motion & Feel)**: Spring lane banking, exponential joint pose blending, damped squash-and-stretch springs, dynamic chase camera FOV & micro-shake.
 - **Polish Pillar 2 (Visual Fidelity & Lighting)**: Living eye blinking & breathing across all 5 breeds, 3-point 4-biome cartoon rim lighting, height-responsive contact shadows, Showcase Pedestal, and unified 180-vertex biome motes.
 - **Polish Pillar 3 (Cohesive UI Motion & Looney Tunes Dog Medallions)**: Cohesive springy tactile UI motion, rolling score/bone counters, and authentic classic Looney Tunes pop-out concentric-bullseye WebP Dog Portrait Medallions.
+- **Regular-Bone Floating Popup Removal (`dff791a`)**: Regular-bone floating number popups removed while preserving original bone pickup sparkles & instant bone disappearance on main road and Secret Detours.
+- **11-Accessory Per-Breed 3D Fit & Ear Modes (`3b1fab2`)**: All 11 wardrobe accessories per-breed 3D fit + breed-specific ear modes (`normal` / `tucked` / `cutout` grommets) with strictly shared GPU resources (`disposedShared = 0`).
+- **8 Universal Skins Per-Breed Sculpt & Fit (`d4457e1`)**: All 8 Universal Skins sculpted per-breed fit (Night's Watch shaggy fur mantle & brooding brows, snug Hot Dog bun w/ mustard & ketchup, wide Super-Pup cape, Sweater, Tuxedo, Dappled, 24K Golden) with right-handed upward cape/cloak lift and split twin rear hem drapes.
 
 ---
 

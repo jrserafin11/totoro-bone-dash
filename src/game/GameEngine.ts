@@ -195,6 +195,15 @@ import {
   unlockSlot2InProfile,
   upgradePowerInProfile,
 } from './Progression';
+import { resolveInitialDevTestMode, setDevTestMode } from './DevMode';
+import {
+  StoreService,
+  applyStoreProductPurchase,
+  applyStoreRestore,
+  isStoreSkuAlreadyOwned,
+  loadStoreEntitlements,
+  saveStoreEntitlements,
+} from './StoreService';
 import type {
   AccessoryDef,
   AccessoryId,
@@ -220,6 +229,9 @@ import type {
   StageId,
   StageProfile,
   StampProfile,
+  StoreEntitlementsProfile,
+  StorePurchaseOutcome,
+  StoreRestoreOutcome,
   TrackSegment,
   TreatBank,
   WardrobeCameraView,
@@ -568,8 +580,14 @@ export class GameEngine {
   private qualityBudget: WebGLQualityBudget;
   private contextLost = false;
   private readonly unbindWebGLLifecycle: () => void;
+  private devTestMode = false;
+  private storeEntitlements: StoreEntitlementsProfile;
+  private readonly storeService: StoreService;
 
   constructor(canvas: HTMLCanvasElement, hudRoot: HTMLElement) {
+    this.devTestMode = resolveInitialDevTestMode();
+    this.storeEntitlements = loadStoreEntitlements();
+    this.storeService = new StoreService(() => this.storeEntitlements.purchasedSkus);
     this.pace = this.loadSavedPace();
     this.powerProfile = loadPowerLoadoutProfile();
     this.consumables = loadConsumableInventory();
@@ -808,6 +826,7 @@ export class GameEngine {
       onContinueWithBiscuit: () => this.confirmBiscuitContinue(),
       onContinueWithBones: () => this.confirmBoneContinue(),
       onContinueDecline: () => this.declineContinue(),
+      onSetDevTestMode: (enabled) => this.setDevTestModeEnabled(enabled),
     });
 
     this.input = new InputManager(canvas, this.camera, {
@@ -1229,6 +1248,7 @@ export class GameEngine {
   }
 
   private unlockOrEquipAccessory(id: AccessoryId, instantTest = false): void {
+    if (instantTest && !this.devTestMode) return;
     this.sound.unlock();
     const res = unlockOrEquipAccessoryInBank(this.bank, id, instantTest);
     if (!res.ok) return;
@@ -1310,6 +1330,7 @@ export class GameEngine {
   }
 
   private unlockOrEquipDogSkin(id: DogSkinId, instantTest = false): void {
+    if (instantTest && !this.devTestMode) return;
     this.sound.unlock();
     if (this.dogRoster.unlockedSkins.includes(id)) {
       const res = equipDogSkinInProfile(this.dogRoster, id);
@@ -1457,6 +1478,7 @@ export class GameEngine {
   }
 
   private unlockDogBreed(id: DogBreedId, instantTest = false): void {
+    if (instantTest && !this.devTestMode) return;
     this.sound.unlock();
     const res = unlockDogBreedInProfile(this.dogRoster, id, this.bank.bones, instantTest);
     if (!res.ok) return;
@@ -1552,6 +1574,7 @@ export class GameEngine {
   }
 
   private unlockSlot2(instantTest: boolean): void {
+    if (instantTest && !this.devTestMode) return;
     if (!unlockSlot2InProfile(this.powerProfile, this.bank, instantTest)) return;
     if (!instantTest) {
       this.saveBank();
@@ -1566,6 +1589,7 @@ export class GameEngine {
   }
 
   private unlockPower(powerId: PowerUpId, instantTest: boolean): void {
+    if (instantTest && !this.devTestMode) return;
     if (!unlockPowerInProfile(this.powerProfile, this.bank, powerId, instantTest)) return;
     if (!instantTest) {
       this.saveBank();
@@ -1618,6 +1642,7 @@ export class GameEngine {
   }
 
   private grantTestConsumables(id: ConsumableId): void {
+    if (!this.devTestMode) return;
     this.consumables = grantTestConsumablePack(this.consumables, id, 3);
     saveConsumableInventory(this.consumables);
     this.unlockAudio();
@@ -1626,6 +1651,99 @@ export class GameEngine {
       this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
     }
     this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  public setDevTestModeEnabled(enabled: boolean): void {
+    this.devTestMode = setDevTestMode(enabled);
+    this.unlockAudio();
+    this.sound.playLaneSwitch();
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+  }
+
+  public async purchaseStoreSku(sku: string): Promise<StorePurchaseOutcome> {
+    const currentState = {
+      bank: this.bank,
+      dogRoster: this.dogRoster,
+      consumables: this.consumables,
+      entitlements: this.storeEntitlements,
+    };
+    if (isStoreSkuAlreadyOwned(sku, currentState)) {
+      return {
+        billing: {
+          status: 'already_owned',
+          sku,
+          message: 'You already own this item.',
+        },
+        grantedBones: 0,
+        grantedDogBreeds: [],
+        grantedSkins: [],
+        grantedAccessories: [],
+        grantedConsumables: {},
+      };
+    }
+
+    const billing = await this.storeService.purchaseSku(sku, this.devTestMode);
+    if (billing.status !== 'purchased') {
+      return {
+        billing,
+        grantedBones: 0,
+        grantedDogBreeds: [],
+        grantedSkins: [],
+        grantedAccessories: [],
+        grantedConsumables: {},
+      };
+    }
+
+    const { state, outcome } = applyStoreProductPurchase(sku, currentState, billing);
+    this.bank = state.bank;
+    this.dogRoster = state.dogRoster;
+    this.consumables = state.consumables;
+    this.storeEntitlements = state.entitlements;
+    this.saveBank();
+    saveDogRosterProfile(this.dogRoster);
+    saveConsumableInventory(this.consumables);
+    saveStoreEntitlements(this.storeEntitlements);
+
+    this.unlockAudio();
+    if (outcome.grantedDogBreeds.length > 0 || outcome.grantedSkins.length > 0) {
+      this.sound.playUpgradeLevelUp();
+    } else {
+      this.sound.playPackPurchase();
+    }
+    if (this.state === 'READY') {
+      this.particles.spawnTreatBurst(new THREE.Vector3(0, 1.0, 0), 0xffd43b);
+    }
+    this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+    return outcome;
+  }
+
+  public async restoreStorePurchases(): Promise<StoreRestoreOutcome> {
+    const currentState = {
+      bank: this.bank,
+      dogRoster: this.dogRoster,
+      consumables: this.consumables,
+      entitlements: this.storeEntitlements,
+    };
+    const billing = await this.storeService.restorePurchases(this.devTestMode);
+    const { state, outcome } = applyStoreRestore(billing, currentState);
+    if (billing.status === 'restored') {
+      this.bank = state.bank;
+      this.dogRoster = state.dogRoster;
+      this.storeEntitlements = state.entitlements;
+      this.saveBank();
+      saveDogRosterProfile(this.dogRoster);
+      saveStoreEntitlements(this.storeEntitlements);
+      const totalRestored =
+        outcome.newlyRestoredDogs.length +
+        outcome.newlyRestoredSkins.length +
+        outcome.newlyRestoredAccessories.length;
+      if (totalRestored > 0) {
+        this.unlockAudio();
+        this.sound.playStampEarned();
+      }
+      this.hud.update(this.buildHudSnapshot(), 0, this.camera);
+    }
+    return outcome;
   }
 
   private isHeadstartActive(): boolean {
@@ -2019,6 +2137,7 @@ export class GameEngine {
   }
 
   private unlockStage(stage: StageId, instantTest: boolean): void {
+    if (instantTest && !this.devTestMode) return;
     const def = STAGES.find((s) => s.id === stage);
     if (!def || !def.available) return;
 
@@ -6270,6 +6389,8 @@ export class GameEngine {
       state: this.state,
       pace: this.pace,
       biome: this.currentBiome,
+      devTestMode: this.devTestMode,
+      purchasedStoreSkus: [...this.storeEntitlements.purchasedSkus],
       stageProfile: {
         unlocked: [...this.stageProfile.unlocked],
         selected: this.stageProfile.selected,
